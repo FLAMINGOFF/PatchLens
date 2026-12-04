@@ -30,6 +30,8 @@ Rust callers can open PLX with `plx::Plx::open` and read the program, functions,
 
 A session database (`.pldb`) stores the results of a comparison. [Session database v1 schema](schemas/pldb-v1.sql)
 
+Use `pldb::match_and_diff` in Rust or `patchlens._core.match_and_diff(old_plx, new_plx, out_pldb, "{}")` in Python to generate a session from two local PLX files. The changed-function views include both sides' structures and any stored pseudocode. The call returns match counts and timings. [Session JSON schema](schemas/pldb-v1.schema.json)
+
 ## Function features
 
 Rust callers can run `features::compute(&plx, &FeatureConfig::default())` to compute per-function and per-block signatures, CFG metrics, reference sets, and MinHash sketches. Run `RAYON_NUM_THREADS=8 cargo bench --locked -p features --bench compute_30k` for the Criterion benchmark on 30,000 generated functions.

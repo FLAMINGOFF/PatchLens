@@ -25,6 +25,7 @@ dev = [
     "pytest",
     "ruff",
     "types-jsonschema>=4.26.0.20261006",
+    "zstandard>=0.25",
 ]
 
 [tool.maturin]
@@ -48,6 +49,13 @@ cache-keys = [
     { file = "crates/plx/src/**/*.rs" },
     { file = "crates/features/Cargo.toml" },
     { file = "crates/features/src/**/*.rs" },
+    { file = "crates/matcher/Cargo.toml" },
+    { file = "crates/matcher/src/**/*.rs" },
+    { file = "crates/differ/Cargo.toml" },
+    { file = "crates/differ/src/**/*.rs" },
+    { file = "crates/pldb/Cargo.toml" },
+    { file = "crates/pldb/src/**/*.rs" },
+    { file = "schemas/pldb-v1.sql" },
     { file = "schemas/plx-v1.sql" },
 ]
 

@@ -11,7 +11,7 @@ use thiserror::Error;
 
 pub use model::{
     Block, Call, CallGraph, Edge, FuncId, FunctionChunk, FunctionDetail, FunctionInfo, Instruction,
-    IrSummary, Program, Reference, Tag,
+    IrSummary, Program, Pseudocode, Reference, Tag,
 };
 pub use validation::Issue;
 

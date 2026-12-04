@@ -21,6 +21,25 @@ pub struct CalleeMap {
     pub old_to_new: BTreeMap<FuncId, FuncId>,
 }
 
+/// Borrows a callee map and indexes its reverse pairs once for a batch of diffs.
+pub struct CalleeLookup<'a> {
+    map: &'a CalleeMap,
+    new_to_old: BTreeMap<FuncId, FuncId>,
+}
+
+impl CalleeMap {
+    pub fn lookup(&self) -> CalleeLookup<'_> {
+        let mut new_to_old = BTreeMap::new();
+        for (&old, &new) in &self.old_to_new {
+            new_to_old.entry(new).or_insert(old);
+        }
+        CalleeLookup {
+            map: self,
+            new_to_old,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct DiffConfig {
     /// Maximum number of candidates retained per old block before assignment.

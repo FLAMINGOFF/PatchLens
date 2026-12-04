@@ -1,14 +1,33 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, Params, Row};
 
 use crate::{
     Block, Call, CallGraph, Edge, FuncId, FunctionChunk, FunctionDetail, FunctionInfo, Instruction,
-    IrSummary, Plx, PlxError, Program, Reference, Tag,
+    IrSummary, Plx, PlxError, Program, Pseudocode, Reference, Tag,
 };
 
 impl Plx {
+    /// Reads pseudocode already stored by the analysis backend.
+    pub fn pseudocode(&self) -> Result<BTreeMap<FuncId, Pseudocode>, PlxError> {
+        let rows = read_rows(
+            &self.connection,
+            "SELECT function_id, status, text_zst FROM pseudocode ORDER BY function_id",
+            [],
+            |row| {
+                Ok((
+                    FuncId(row.get(0)?),
+                    Pseudocode {
+                        status: row.get(1)?,
+                        text_zst: row.get(2)?,
+                    },
+                ))
+            },
+        )?;
+        Ok(rows.into_iter().collect())
+    }
+
     /// Reads the program metadata, which must contain exactly one row.
     pub fn program(&self) -> Result<Program, PlxError> {
         let program = self

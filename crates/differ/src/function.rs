@@ -7,8 +7,8 @@ use crate::edges;
 use crate::instructions;
 use crate::prepare::prepare;
 use crate::{
-    BlockMatch, BlockStatus, CallSite, CalleeMap, DiffConfig, DiffSummary, EdgeChangeKind,
-    EditKind, FunctionDiff, Prepared, PreparedInsn,
+    BlockMatch, BlockStatus, CallSite, CalleeLookup, CalleeMap, DiffConfig, DiffSummary,
+    EdgeChangeKind, EditKind, FunctionDiff, Prepared, PreparedInsn,
 };
 
 /// Compares CFGs and their normalized instructions without modifying either input.
@@ -17,6 +17,27 @@ pub fn diff_function(
     old: &FunctionDetail,
     new: &FunctionDetail,
     callees: &CalleeMap,
+    config: &DiffConfig,
+) -> FunctionDiff {
+    compare(old, new, &callees.lookup(), config)
+}
+
+impl CalleeLookup<'_> {
+    /// Compares one pair while reusing the callee index for the two artifacts.
+    pub fn diff_function(
+        &self,
+        old: &FunctionDetail,
+        new: &FunctionDetail,
+        config: &DiffConfig,
+    ) -> FunctionDiff {
+        compare(old, new, self, config)
+    }
+}
+
+fn compare(
+    old: &FunctionDetail,
+    new: &FunctionDetail,
+    callees: &CalleeLookup<'_>,
     config: &DiffConfig,
 ) -> FunctionDiff {
     let config = valid_config(*config);

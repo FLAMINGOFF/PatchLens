@@ -847,6 +847,13 @@ CREATE INDEX finding_rank ON finding(rank);
 会话库自包含：有变化的函数对在 function_view 里存一份两侧的块、边、指令和伪代码，发给同事时不需要附带 PLX。
 确定性：同样的输入和配置，除 meta.created_at 外，每张表按主键（没有主键的按全部列）排序后逐行一致。回归测试以此为准。
 所有 JSON 字段在 schemas/ 下都有对应的 JSON Schema。
+
+M1-09 会话写入约定
+
+- Rust `pldb::match_and_diff` 和 Python `_core.match_and_diff` 校验两个本地 PLX，在两侧各自的只读快照中计算特征、函数配对和结构差异。批量比较复用同一份被调函数反向索引。会话按稳定配对顺序分配行号，并在同目录事务文件中完整写入后原子发布。输出路径必须与两个输入不同，父目录须已存在。
+- `config_json` 接收带可选 `features`、`matcher`、`differ` 三节的 JSON 对象，`{}` 采用 Rust 各模块默认值。`schemas/pldb-v1.schema.json` 描述本阶段写入的配置、程序元数据、匹配证据、摘要数组及函数视图。阶段耗时通过返回值报告，写入会话库的是配置、版本及分析数据。
+- 变化函数及仅发生布局变化的函数在 `function_view` 中保存 `patchlens.function_view/v1`，使用 zstd level 3 压缩 UTF-8 JSON。视图保存两侧函数、块、边、指令、调用、引用及标签，同时保存结构差异和已有伪代码。新增及删除函数使用单侧视图，非一对一关系保留真实端点。输入未提供伪代码时以空值表达。按需反编译由 M1-14 提供。
+- `diff_summary` 的调用数组存目标名并保留出现次数。仅布局变化通过视图标识，`function_match.changed` 记录归一化后的变化。已知噪声标签在摘要中排序保存，噪声比例由后续噪声过滤任务计算。未提供缓存根目录的核心调用将 `side.plx_path` 留空。
 Rust 核心接口
 crate 之间只能单向依赖：plx 在最底层；features、differ 依赖 plx；matcher 依赖 features；pldb 依赖 plx、matcher、differ；score 依赖 pldb；pyo3-core 依赖全部。下面是各 crate 的公开接口，结构体可以加字段，签名改动要同步改本文。
 
@@ -901,6 +908,8 @@ pub fn diff_ast(old: &[AstNode], new: &[AstNode]) -> Vec<AstEdit>;  // GumTree �
 // crates/pldb
 pub fn write_session(path: &Path, pair: &PairInput, result: &MatchResult,
                      diffs: &[FunctionDiff], config_json: &str) -> Result<(), PldbError>;
+pub fn match_and_diff(old: &Path, new: &Path, out: &Path,
+                      config_json: &str) -> Result<RunSummary, PldbError>;
 
 // crates/score
 pub fn score(session: &SessionView, hits: &[RuleHit], weights: &ScoreWeights) -> Vec<Finding>;

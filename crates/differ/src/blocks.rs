@@ -566,7 +566,7 @@ mod tests {
     }
 
     fn anchor_pairs(old: &FunctionDetail, new: &FunctionDetail) -> Vec<Pair> {
-        let (old, new) = prepare(old, new, &CalleeMap::default());
+        let (old, new) = prepare(old, new, &CalleeMap::default().lookup());
         let config = DiffConfig {
             top_k: 0,
             ..DiffConfig::default()
@@ -641,7 +641,7 @@ mod tests {
             &[(10, &["jmp bb:1"]), (20, &["cmp ecx 0x20"])],
             &[(10, 20, "jump", -1)],
         );
-        let (old, new) = prepare(&old, &new, &CalleeMap::default());
+        let (old, new) = prepare(&old, &new, &CalleeMap::default().lookup());
         let pairs = match_blocks(&old, &new, &DiffConfig::default());
         assert_eq!(pairs.len(), 1);
         assert_eq!(pairs[&1].0, 10);
@@ -657,7 +657,7 @@ mod tests {
             .collect();
         let old = function(&old_bodies, &[]);
         let new = function(&new_bodies, &[]);
-        let (old, new) = prepare(&old, &new, &CalleeMap::default());
+        let (old, new) = prepare(&old, &new, &CalleeMap::default().lookup());
         let old = Graph::new(&old);
         let new = Graph::new(&new);
         let result = claims(
@@ -697,7 +697,7 @@ mod tests {
         new_bodies.reverse();
         let old = function(&old_bodies, &[]);
         let new = function(&new_bodies, &[]);
-        let (old, new) = prepare(&old, &new, &CalleeMap::default());
+        let (old, new) = prepare(&old, &new, &CalleeMap::default().lookup());
         let old = Graph::new(&old);
         let new = Graph::new(&new);
         let result = claims(

@@ -1,0 +1,478 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens session JSON payloads v1",
+  "description": "FunctionView describes decoded function_view.view_zst. Use Config for meta.config_json, Program for side.program_json, Evidence for function_match.evidence, NameList for diff_summary.calls_added and calls_removed, and NoiseTags for diff_summary.noise_tags.",
+  "$ref": "#/$defs/FunctionView",
+  "$defs": {
+    "Id": {"type": "integer", "minimum": 1},
+    "Count": {"type": "integer", "minimum": 0},
+    "NullableId": {"type": ["integer", "null"], "minimum": 1},
+    "NullableCount": {"type": ["integer", "null"], "minimum": 0},
+    "NullableString": {"type": ["string", "null"]},
+    "Hash64": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "UnitNumber": {"type": "number", "minimum": 0, "maximum": 1},
+    "NameList": {"type": "array", "items": {"type": "string"}},
+    "NoiseTags": {"$ref": "#/$defs/NameList", "uniqueItems": true},
+    "Config": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "features": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ngram_size": {"type": "integer", "minimum": 1},
+            "wl_rounds": {"$ref": "#/$defs/Count"},
+            "minhash_size": {"type": "integer", "minimum": 1}
+          }
+        },
+        "matcher": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min_similarity": {"$ref": "#/$defs/UnitNumber"},
+            "top_k": {"$ref": "#/$defs/Count"},
+            "seed_pairs": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "minItems": 2,
+                "prefixItems": [{"type": "integer"}, {"type": "integer"}],
+                "items": false
+              }
+            },
+            "weights": {
+              "type": "object",
+              "propertyNames": {
+                "enum": ["mnemonic_histogram", "mnemonic_ngrams", "cfg", "references", "minhash", "normalized"]
+              },
+              "additionalProperties": {"type": "number", "minimum": 0}
+            }
+          }
+        },
+        "differ": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "top_k": {"$ref": "#/$defs/Count"},
+            "deletion_cost": {"$ref": "#/$defs/UnitNumber"}
+          }
+        }
+      }
+    },
+    "Program": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "file_name", "file_size", "format", "arch", "bits", "endian", "image_base", "compiler", "symbol_source", "debug_id", "version_info"],
+      "properties": {
+        "sha256": {"type": "string", "pattern": "^[0-9A-Fa-f]{64}$"},
+        "file_name": {"type": "string"},
+        "file_size": {"$ref": "#/$defs/Count"},
+        "format": {"enum": ["pe", "elf", "macho", "raw"]},
+        "arch": {"type": "string", "minLength": 1},
+        "bits": {"type": "integer", "minimum": 1},
+        "endian": {"enum": ["le", "be"]},
+        "image_base": {"type": "integer"},
+        "compiler": {"$ref": "#/$defs/NullableString"},
+        "symbol_source": {"enum": ["pdb", "dwarf", "exports", "none"]},
+        "debug_id": {"$ref": "#/$defs/NullableString"},
+        "version_info": {"$ref": "#/$defs/NullableString"}
+      }
+    },
+    "Evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "required": ["kind", "name"],
+            "properties": {"kind": {"const": "name"}, "name": {"type": "string"}}
+          },
+          {
+            "additionalProperties": false,
+            "required": ["kind", "hash"],
+            "properties": {
+              "kind": {"enum": ["byte_hash", "normalized_hash"]},
+              "hash": {"$ref": "#/$defs/Hash64"}
+            }
+          },
+          {
+            "additionalProperties": false,
+            "required": ["kind", "strings", "constants", "imports"],
+            "properties": {
+              "kind": {"const": "unique_references"},
+              "strings": {"$ref": "#/$defs/NameList", "uniqueItems": true},
+              "constants": {"$ref": "#/$defs/NameList", "uniqueItems": true},
+              "imports": {"$ref": "#/$defs/NameList", "uniqueItems": true}
+            }
+          },
+          {
+            "additionalProperties": false,
+            "required": ["kind", "old", "new"],
+            "properties": {
+              "kind": {"enum": ["caller", "callee"]},
+              "old": {"$ref": "#/$defs/Id"},
+              "new": {"$ref": "#/$defs/Id"}
+            }
+          },
+          {
+            "additionalProperties": false,
+            "required": ["kind", "old_caller", "new_caller", "index"],
+            "properties": {
+              "kind": {"const": "call_site"},
+              "old_caller": {"$ref": "#/$defs/Id"},
+              "new_caller": {"$ref": "#/$defs/Id"},
+              "index": {"$ref": "#/$defs/Count"}
+            }
+          },
+          {
+            "additionalProperties": false,
+            "required": ["kind"],
+            "properties": {"kind": {"enum": ["feature_similarity", "plugin_seed"]}}
+          },
+          {
+            "additionalProperties": false,
+            "required": ["kind", "old_caller", "new_caller", "old_callee", "new_callee"],
+            "properties": {
+              "kind": {"const": "changed_call"},
+              "old_caller": {"$ref": "#/$defs/Id"},
+              "new_caller": {"$ref": "#/$defs/Id"},
+              "old_callee": {"$ref": "#/$defs/NullableId"},
+              "new_callee": {"$ref": "#/$defs/NullableId"}
+            },
+            "anyOf": [
+              {"properties": {"old_callee": {"$ref": "#/$defs/Id"}}},
+              {"properties": {"new_callee": {"$ref": "#/$defs/Id"}}}
+            ]
+          },
+          {
+            "additionalProperties": false,
+            "required": ["kind", "body_instructions", "added_instructions", "added_transitions", "added_references"],
+            "properties": {
+              "kind": {"const": "moved_body"},
+              "body_instructions": {"$ref": "#/$defs/Count"},
+              "added_instructions": {"$ref": "#/$defs/Count"},
+              "added_transitions": {"$ref": "#/$defs/Count"},
+              "added_references": {"$ref": "#/$defs/Count"}
+            }
+          },
+          {
+            "additionalProperties": false,
+            "required": ["kind", "normalized", "byte_identical"],
+            "properties": {
+              "kind": {"const": "merged_body"},
+              "normalized": {"type": "boolean"},
+              "byte_identical": {"type": "boolean"}
+            },
+            "anyOf": [
+              {"properties": {"normalized": {"const": true}}},
+              {"properties": {"byte_identical": {"const": true}}}
+            ]
+          }
+        ]
+      }
+    },
+    "FunctionView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "old", "new", "diff"],
+      "properties": {
+        "schema": {"const": "patchlens.function_view/v1"},
+        "old": {"anyOf": [{"$ref": "#/$defs/Side"}, {"type": "null"}]},
+        "new": {"anyOf": [{"$ref": "#/$defs/Side"}, {"type": "null"}]},
+        "diff": {"anyOf": [{"$ref": "#/$defs/Diff"}, {"type": "null"}]}
+      },
+      "anyOf": [
+        {"properties": {"old": {"type": "object"}}},
+        {"properties": {"new": {"type": "object"}}}
+      ],
+      "if": {"properties": {"diff": {"type": "object"}}},
+      "then": {"properties": {"old": {"type": "object"}, "new": {"type": "object"}}}
+    },
+    "Side": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["function", "chunks", "blocks", "edges", "instructions", "calls", "references", "tags", "ir_summary", "pseudocode"],
+      "properties": {
+        "function": {"$ref": "#/$defs/Function"},
+        "chunks": {"type": "array", "items": {"$ref": "#/$defs/Chunk"}},
+        "blocks": {"type": "array", "items": {"$ref": "#/$defs/Block"}},
+        "edges": {"type": "array", "items": {"$ref": "#/$defs/Edge"}},
+        "instructions": {"type": "array", "items": {"$ref": "#/$defs/Instruction"}},
+        "calls": {"type": "array", "items": {"$ref": "#/$defs/Call"}},
+        "references": {"type": "array", "items": {"$ref": "#/$defs/Reference"}},
+        "tags": {"type": "array", "items": {"$ref": "#/$defs/Tag"}},
+        "ir_summary": {"anyOf": [{"$ref": "#/$defs/IrSummary"}, {"type": "null"}]},
+        "pseudocode": {"anyOf": [{"$ref": "#/$defs/Pseudocode"}, {"type": "null"}]}
+      }
+    },
+    "Pseudocode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "text"],
+      "properties": {
+        "status": {"enum": ["ok", "timeout", "error"]},
+        "text": {"$ref": "#/$defs/NullableString"}
+      },
+      "if": {"properties": {"status": {"enum": ["timeout", "error"]}}},
+      "then": {"properties": {"text": {"type": "null"}}}
+    },
+    "Function": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "entry_rva", "name", "name_source", "demangled", "size", "n_blocks", "n_insns", "flags"],
+      "properties": {
+        "id": {"$ref": "#/$defs/Id"},
+        "entry_rva": {"$ref": "#/$defs/Count"},
+        "name": {"$ref": "#/$defs/NullableString"},
+        "name_source": {"enum": ["pdb", "dwarf", "export", "import", "fid", "inferred"]},
+        "demangled": {"$ref": "#/$defs/NullableString"},
+        "size": {"$ref": "#/$defs/Count"},
+        "n_blocks": {"$ref": "#/$defs/Count"},
+        "n_insns": {"$ref": "#/$defs/Count"},
+        "flags": {"$ref": "#/$defs/Count"}
+      }
+    },
+    "Chunk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["function_id", "start_rva", "end_rva"],
+      "properties": {
+        "function_id": {"$ref": "#/$defs/Id"},
+        "start_rva": {"$ref": "#/$defs/Count"},
+        "end_rva": {"$ref": "#/$defs/Count"}
+      }
+    },
+    "Block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "function_id", "start_rva", "end_rva", "n_insns", "flags"],
+      "properties": {
+        "id": {"$ref": "#/$defs/Id"},
+        "function_id": {"$ref": "#/$defs/Id"},
+        "start_rva": {"$ref": "#/$defs/Count"},
+        "end_rva": {"$ref": "#/$defs/Count"},
+        "n_insns": {"$ref": "#/$defs/Count"},
+        "flags": {"$ref": "#/$defs/Count"}
+      }
+    },
+    "Instruction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["block_id", "idx", "rva", "bytes", "mnemonic", "operands", "norm"],
+      "properties": {
+        "block_id": {"$ref": "#/$defs/Id"},
+        "idx": {"$ref": "#/$defs/Count"},
+        "rva": {"$ref": "#/$defs/Count"},
+        "bytes": {"type": "string", "pattern": "^(?:[0-9a-f]{2})*$"},
+        "mnemonic": {"type": "string"},
+        "operands": {"type": "string"},
+        "norm": {"type": "string"}
+      }
+    },
+    "Edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["src_block", "dst_block", "kind", "case_idx"],
+      "properties": {
+        "src_block": {"$ref": "#/$defs/Id"},
+        "dst_block": {"$ref": "#/$defs/Id"},
+        "kind": {"enum": ["fallthrough", "true", "false", "jump", "switch"]},
+        "case_idx": {"type": "integer"}
+      },
+      "if": {"properties": {"kind": {"const": "switch"}}},
+      "then": {"properties": {"case_idx": {"$ref": "#/$defs/Count"}}},
+      "else": {"properties": {"case_idx": {"const": -1}}}
+    },
+    "CallKind": {"enum": ["direct", "indirect", "tail", "import"]},
+    "Call": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["caller_id", "site_index", "site_rva", "callee_id", "callee_ext", "kind"],
+      "properties": {
+        "caller_id": {"$ref": "#/$defs/Id"},
+        "site_index": {"$ref": "#/$defs/Count"},
+        "site_rva": {"$ref": "#/$defs/Count"},
+        "callee_id": {"$ref": "#/$defs/NullableId"},
+        "callee_ext": {"$ref": "#/$defs/NullableString"},
+        "kind": {"$ref": "#/$defs/CallKind"}
+      }
+    },
+    "Reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["function_id", "block_id", "insn_rva", "kind", "value"],
+      "properties": {
+        "function_id": {"$ref": "#/$defs/Id"},
+        "block_id": {"$ref": "#/$defs/Id"},
+        "insn_rva": {"$ref": "#/$defs/Count"},
+        "kind": {"enum": ["string", "const", "global", "import", "func_ptr"]},
+        "value": {"type": "string"}
+      }
+    },
+    "Tag": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["function_id", "block_id", "tag", "detail"],
+      "properties": {
+        "function_id": {"$ref": "#/$defs/Id"},
+        "block_id": {"$ref": "#/$defs/NullableId"},
+        "tag": {"type": "string"},
+        "detail": {"$ref": "#/$defs/NullableString"}
+      }
+    },
+    "IrSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["function_id", "ir_kind", "op_hist"],
+      "properties": {
+        "function_id": {"$ref": "#/$defs/Id"},
+        "ir_kind": {"enum": ["pcode", "microcode", "mlil"]},
+        "op_hist": {
+          "type": "string",
+          "contentMediaType": "application/json",
+          "contentSchema": {"$ref": "#/$defs/OpcodeHistogram"}
+        }
+      }
+    },
+    "OpcodeHistogram": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/Count"}
+    },
+    "Diff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["old", "new", "changed", "layout_only", "blocks", "edges", "insns", "summary"],
+      "properties": {
+        "old": {"$ref": "#/$defs/Id"},
+        "new": {"$ref": "#/$defs/Id"},
+        "changed": {"type": "boolean"},
+        "layout_only": {"type": "boolean"},
+        "blocks": {"type": "array", "items": {"$ref": "#/$defs/BlockMatch"}},
+        "edges": {"type": "array", "items": {"$ref": "#/$defs/EdgeChange"}},
+        "insns": {"type": "array", "items": {"$ref": "#/$defs/InsnEdit"}},
+        "summary": {"$ref": "#/$defs/DiffSummary"}
+      },
+      "if": {"properties": {"layout_only": {"const": true}}},
+      "then": {"properties": {"changed": {"const": false}}}
+    },
+    "EndpointsForChange": {
+      "description": "The endpoint of an insertion or deletion exists on the corresponding side. All other changes have two endpoints.",
+      "if": {"properties": {"kind": {"const": "added"}}},
+      "then": {"properties": {"old": {"type": "null"}, "new": {"not": {"type": "null"}}}},
+      "else": {
+        "if": {"properties": {"kind": {"const": "removed"}}},
+        "then": {"properties": {"old": {"not": {"type": "null"}}, "new": {"type": "null"}}},
+        "else": {"properties": {"old": {"not": {"type": "null"}}, "new": {"not": {"type": "null"}}}}
+      }
+    },
+    "BlockMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["old", "new", "status", "cost"],
+      "properties": {
+        "old": {"$ref": "#/$defs/NullableId"},
+        "new": {"$ref": "#/$defs/NullableId"},
+        "status": {"enum": ["unchanged", "modified", "added", "removed"]},
+        "cost": {"type": "number", "minimum": 0}
+      },
+      "if": {"properties": {"status": {"const": "added"}}},
+      "then": {"properties": {"old": {"type": "null"}, "new": {"$ref": "#/$defs/Id"}}},
+      "else": {
+        "if": {"properties": {"status": {"const": "removed"}}},
+        "then": {"properties": {"old": {"$ref": "#/$defs/Id"}, "new": {"type": "null"}}},
+        "else": {"properties": {"old": {"$ref": "#/$defs/Id"}, "new": {"$ref": "#/$defs/Id"}}}
+      }
+    },
+    "EdgeChange": {
+      "$ref": "#/$defs/EndpointsForChange",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "old", "new"],
+      "properties": {
+        "kind": {"enum": ["added", "removed", "retargeted", "inverted"]},
+        "old": {"anyOf": [{"$ref": "#/$defs/Edge"}, {"type": "null"}]},
+        "new": {"anyOf": [{"$ref": "#/$defs/Edge"}, {"type": "null"}]}
+      }
+    },
+    "InstructionView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["block", "rva", "mnemonic", "text", "normalized"],
+      "properties": {
+        "block": {"$ref": "#/$defs/Id"},
+        "rva": {"$ref": "#/$defs/Count"},
+        "mnemonic": {"type": "string"},
+        "text": {"type": "string"},
+        "normalized": {"type": "string"}
+      }
+    },
+    "EditKind": {"enum": ["added", "removed", "modified"]},
+    "InsnEdit": {
+      "$ref": "#/$defs/EndpointsForChange",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "old", "new", "operands"],
+      "properties": {
+        "kind": {"$ref": "#/$defs/EditKind"},
+        "old": {"anyOf": [{"$ref": "#/$defs/InstructionView"}, {"type": "null"}]},
+        "new": {"anyOf": [{"$ref": "#/$defs/InstructionView"}, {"type": "null"}]},
+        "operands": {"type": "array", "items": {"$ref": "#/$defs/OperandEdit"}}
+      }
+    },
+    "OperandEdit": {
+      "$ref": "#/$defs/EndpointsForChange",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "old_index", "new_index", "old", "new"],
+      "properties": {
+        "kind": {"$ref": "#/$defs/EditKind"},
+        "old_index": {"$ref": "#/$defs/NullableCount"},
+        "new_index": {"$ref": "#/$defs/NullableCount"},
+        "old": {"$ref": "#/$defs/NullableString"},
+        "new": {"$ref": "#/$defs/NullableString"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"old": {"type": "null"}}},
+          "then": {"properties": {"old_index": {"type": "null"}}},
+          "else": {"properties": {"old_index": {"$ref": "#/$defs/Count"}}}
+        },
+        {
+          "if": {"properties": {"new": {"type": "null"}}},
+          "then": {"properties": {"new_index": {"type": "null"}}},
+          "else": {"properties": {"new_index": {"$ref": "#/$defs/Count"}}}
+        }
+      ]
+    },
+    "DiffSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["old_blocks", "new_blocks", "blocks_added", "blocks_removed", "blocks_modified", "edges_changed", "insns_changed", "instruction_distance", "calls_added", "calls_removed", "ir_changed"],
+      "properties": {
+        "old_blocks": {"$ref": "#/$defs/Count"},
+        "new_blocks": {"$ref": "#/$defs/Count"},
+        "blocks_added": {"$ref": "#/$defs/Count"},
+        "blocks_removed": {"$ref": "#/$defs/Count"},
+        "blocks_modified": {"$ref": "#/$defs/Count"},
+        "edges_changed": {"$ref": "#/$defs/Count"},
+        "insns_changed": {"$ref": "#/$defs/Count"},
+        "instruction_distance": {"$ref": "#/$defs/Count"},
+        "calls_added": {"type": "array", "items": {"$ref": "#/$defs/CallSite"}},
+        "calls_removed": {"type": "array", "items": {"$ref": "#/$defs/CallSite"}},
+        "ir_changed": {"type": "boolean"}
+      }
+    },
+    "CallSite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rva", "target", "kind"],
+      "properties": {
+        "rva": {"$ref": "#/$defs/Count"},
+        "target": {"type": "string"},
+        "kind": {"$ref": "#/$defs/CallKind"}
+      }
+    }
+  }
+}

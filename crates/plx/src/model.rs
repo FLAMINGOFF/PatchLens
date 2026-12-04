@@ -97,6 +97,13 @@ pub struct IrSummary {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Pseudocode {
+    pub status: String,
+    /// A complete zstd frame containing UTF-8 text when present.
+    pub text_zst: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Tag {
     pub function_id: FuncId,
     pub block_id: Option<i64>,

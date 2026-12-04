@@ -130,6 +130,8 @@ jobs:
         env:
           RAYON_NUM_THREADS: "8"
         run: cargo bench --locked -p features --bench compute_30k
+      - name: Measure writing a session for 30,000 synthetic functions
+        run: cargo bench --locked -p pldb --bench write_30k
 
   check-commits:
     name: Commit policy

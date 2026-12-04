@@ -5,7 +5,7 @@ use std::fmt::Write;
 
 use plx::{FuncId, FunctionDetail, Instruction};
 
-use crate::{CallSite, CalleeMap, Prepared, PreparedBlock, PreparedInsn, RefKey};
+use crate::{CallSite, CalleeLookup, Prepared, PreparedBlock, PreparedInsn, RefKey};
 
 struct Symbols<'a> {
     function: FuncId,
@@ -87,13 +87,10 @@ impl Symbols<'_> {
 pub(crate) fn prepare<'a>(
     old: &'a FunctionDetail,
     new: &'a FunctionDetail,
-    map: &CalleeMap,
+    lookup: &CalleeLookup<'_>,
 ) -> (Prepared<'a>, Prepared<'a>) {
     let identical = old == new;
-    let mut reverse = BTreeMap::new();
-    for (&old, &new) in &map.old_to_new {
-        reverse.entry(new).or_insert(old);
-    }
+    let map = lookup.map;
     (
         prepare_side(
             old,
@@ -112,7 +109,7 @@ pub(crate) fn prepare<'a>(
                 function: new.function.id,
                 current: &map.new_names,
                 opposite: &map.old_names,
-                corresponding: &reverse,
+                corresponding: &lookup.new_to_old,
                 old: false,
                 identical,
             },

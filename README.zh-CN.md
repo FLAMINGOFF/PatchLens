@@ -28,6 +28,8 @@ Rust 调用者可用 `plx::Plx::open` 打开 PLX，并读取程序、函数、�
 
 会话库（`.pldb`）保存一次对比的结果。[会话库 v1 表结构](schemas/pldb-v1.sql)
 
+Rust 的 `pldb::match_and_diff` 或 Python 的 `patchlens._core.match_and_diff(old_plx, new_plx, out_pldb, "{}")` 可用两个本地 PLX 生成会话库。变化函数视图包含两侧结构和已有伪代码，调用返回配对计数和阶段耗时。[会话库 JSON Schema](schemas/pldb-v1.schema.json)
+
 ## 函数特征
 
 Rust 调用者可用 `features::compute(&plx, &FeatureConfig::default())` 计算函数和基本块签名、CFG 指标、引用集合与 MinHash。运行 `RAYON_NUM_THREADS=8 cargo bench --locked -p features --bench compute_30k` 可对生成的 3 万个函数运行 Criterion 基准。

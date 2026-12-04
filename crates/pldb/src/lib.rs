@@ -1,1 +1,97 @@
 //! PatchLens session storage.
+
+mod config;
+mod pipeline;
+mod view;
+mod writer;
+
+use std::collections::BTreeMap;
+use std::io;
+use std::path::Path;
+
+use differ::FunctionDiff;
+use matcher::MatchResult;
+use plx::{FuncId, FunctionDetail, PlxError, Program, Pseudocode};
+use rusqlite::Connection;
+use thiserror::Error;
+
+use crate::config::Config;
+
+pub use pipeline::{RunSummary, match_and_diff};
+
+pub const PLDB_V1_SQL: &str = include_str!("../../../schemas/pldb-v1.sql");
+
+pub struct SideInput<'a> {
+    /// Optional path relative to the caller's cache directory.
+    pub plx_path: Option<&'a Path>,
+    pub program: &'a Program,
+    pub functions: &'a [FunctionDetail],
+    pub pseudocode: &'a BTreeMap<FuncId, Pseudocode>,
+}
+
+pub struct PairInput<'a> {
+    pub path: Option<&'a str>,
+    pub old: SideInput<'a>,
+    pub new: SideInput<'a>,
+}
+
+#[derive(Debug, Error)]
+pub enum PldbError {
+    #[error("{0}")]
+    Input(String),
+    #[error(transparent)]
+    Plx(#[from] PlxError),
+    #[error(transparent)]
+    Features(#[from] features::FeatureError),
+    #[error(transparent)]
+    Sql(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+}
+
+/// Writes a session beside the destination, then publishes it atomically.
+/// The destination's parent directory must exist.
+pub fn write_session(
+    path: &Path,
+    pair: &PairInput<'_>,
+    result: &MatchResult,
+    diffs: &[FunctionDiff],
+    config_json: &str,
+) -> Result<(), PldbError> {
+    let config = Config::parse(config_json)?;
+    write_configured(path, pair, result, diffs, &config.json)
+}
+
+fn write_configured(
+    path: &Path,
+    pair: &PairInput<'_>,
+    result: &MatchResult,
+    diffs: &[FunctionDiff],
+    config_json: &str,
+) -> Result<(), PldbError> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let staged = tempfile::Builder::new()
+        .prefix(".patchlens-pldb-")
+        .tempfile_in(parent)?;
+    {
+        let mut connection = Connection::open(staged.path())?;
+        connection.pragma_update(None, "foreign_keys", true)?;
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(PLDB_V1_SQL)?;
+        let created_at: String =
+            transaction.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+                row.get(0)
+            })?;
+        writer::populate(&transaction, pair, result, diffs, config_json, &created_at)?;
+        transaction.commit()?;
+        connection.close().map_err(|(_, error)| error)?;
+    }
+    staged.as_file().sync_all()?;
+    staged.persist(path).map_err(|error| error.error)?;
+    Ok(())
+}

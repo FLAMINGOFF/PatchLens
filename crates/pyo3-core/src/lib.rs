@@ -3,9 +3,11 @@
 use std::{collections::BTreeMap, path::Path};
 
 use features::Operand;
+use pldb::PldbError;
 use plx::{Plx, PlxError};
 use pyo3::exceptions::{PyOSError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 
 #[pyfunction]
 fn version() -> &'static str {
@@ -26,6 +28,63 @@ fn validate_plx(py: Python<'_>, path: &str) -> PyResult<Vec<String>> {
         PlxError::UnsupportedSchemaVersion { .. } => PyValueError::new_err(error.to_string()),
         PlxError::Database(_) => PyOSError::new_err(format!("{path}: {error}")),
     })
+}
+
+/// Match two analyzed artifacts and write their differences to a session database.
+#[pyfunction]
+fn match_and_diff<'py>(
+    py: Python<'py>,
+    old_plx: &str,
+    new_plx: &str,
+    out_pldb: &str,
+    config_json: &str,
+) -> PyResult<Bound<'py, PyDict>> {
+    let summary = py
+        .detach(|| {
+            pldb::match_and_diff(
+                Path::new(old_plx),
+                Path::new(new_plx),
+                Path::new(out_pldb),
+                config_json,
+            )
+        })
+        .map_err(|error| match error {
+            PldbError::Input(_)
+            | PldbError::Json(_)
+            | PldbError::Plx(PlxError::UnsupportedSchemaVersion { .. }) => {
+                PyValueError::new_err(error.to_string())
+            }
+            _ => PyOSError::new_err(error.to_string()),
+        })?;
+
+    let stats = summary.stats;
+    let result = PyDict::new(py);
+    for (key, count) in [
+        ("old_functions", stats.old_functions),
+        ("new_functions", stats.new_functions),
+        ("anchors", stats.anchors),
+        ("propagated", stats.propagated),
+        ("assigned", stats.assigned),
+        ("plugin_seeds", stats.plugin_seeds),
+        ("inlined", stats.inlined),
+        ("extracted", stats.extracted),
+        ("merged", stats.merged),
+        ("added", stats.added),
+        ("removed", stats.removed),
+    ] {
+        result.set_item(key, count)?;
+    }
+    let elapsed = PyDict::new(py);
+    for (key, seconds) in [
+        ("features", summary.features_seconds),
+        ("matching", summary.matching_seconds),
+        ("diff", summary.diff_seconds),
+        ("write", summary.write_seconds),
+    ] {
+        elapsed.set_item(key, seconds)?;
+    }
+    result.set_item("elapsed_seconds", elapsed)?;
+    Ok(result)
 }
 
 #[pyfunction]
@@ -69,6 +128,7 @@ fn normalized_hash(
 fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(version, module)?)?;
     module.add_function(wrap_pyfunction!(validate_plx, module)?)?;
+    module.add_function(wrap_pyfunction!(match_and_diff, module)?)?;
     module.add_function(wrap_pyfunction!(normalize_insn, module)?)?;
     module.add_function(wrap_pyfunction!(normalized_hash, module)?)?;
     module.add("_PLX_V1_SQL", include_str!("../../../schemas/plx-v1.sql"))
