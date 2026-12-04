@@ -1,7 +1,9 @@
-"""Run Ghidra structural export in a separate process."""
+"""Run Ghidra structural export and decompilation in separate processes."""
 
 import hashlib
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -15,10 +17,20 @@ from patchlens.backends.base import (
     BackendError,
     SymbolConfig,
 )
+from patchlens.backends.ghidra._decompile import (
+    DecompileRequest,
+    FunctionCode,
+    read_plx,
+    read_results,
+    requested_rvas,
+    write_plx,
+)
 from patchlens.plx.cache import cache_metadata, export_cached, file_sha256
 
 ANALYSIS_OPTIONS_PATH = Path(__file__).with_name("analysis.toml")
 STRUCTURAL_EXPORT_REVISION = 2
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+_DECOMPILE_STARTUP_S = 120
 
 
 def _cache_options(options: bytes) -> dict[str, str | int]:
@@ -26,6 +38,10 @@ def _cache_options(options: bytes) -> dict[str, str | int]:
         "sha256": hashlib.sha256(options).hexdigest(),
         "structural_export_revision": STRUCTURAL_EXPORT_REVISION,
     }
+
+
+def _metadata_key(metadata: str) -> str:
+    return hashlib.sha256(metadata.encode("utf-8")).hexdigest()
 
 
 class GhidraBackend:
@@ -111,6 +127,14 @@ class GhidraBackend:
             options=self.analysis_options.read_bytes(),
         )
 
+    def project_key(self, binary: Path, symbols: SymbolConfig = SymbolConfig()) -> str:
+        """Return the saved-project key for the current local export inputs."""
+        binary = binary.resolve(strict=True)
+        settings = _cache_options(self.analysis_options.read_bytes())
+        return _metadata_key(
+            cache_metadata(binary, file_sha256(binary), self, symbols, settings)
+        )
+
     def _export_with_options(
         self,
         binary: Path,
@@ -129,7 +153,7 @@ class GhidraBackend:
         digest = file_sha256(binary)
         settings = _cache_options(options)
         metadata = cache_metadata(binary, digest, self, symbols, settings)
-        key = hashlib.sha256(metadata.encode("utf-8")).hexdigest()
+        key = _metadata_key(metadata)
         project_root = self.cache_dir / "ghidra" / digest
         project_root.mkdir(parents=True, exist_ok=True)
         project = project_root / key
@@ -145,7 +169,13 @@ class GhidraBackend:
             staged_options = Path(output_scratch) / "analysis.toml"
             staged_options.write_bytes(options)
             self._export_process(
-                binary, staged_plx, staged_project, staged_options, symbols, timeout_s
+                binary,
+                staged_plx,
+                staged_project,
+                staged_options,
+                symbols,
+                timeout_s,
+                key,
             )
             if not staged_plx.is_file() or not staged_project.is_dir():
                 raise BackendError("Ghidra did not produce its PLX and project")
@@ -178,6 +208,7 @@ class GhidraBackend:
         options: Path,
         symbols: SymbolConfig,
         timeout_s: int,
+        project_key: str,
     ) -> None:
         assert self.install_dir is not None
         command = [
@@ -191,6 +222,8 @@ class GhidraBackend:
             str(project),
             "--analysis-options",
             str(options),
+            "--project-cache-key",
+            project_key,
         ]
         if not symbols.enabled:
             command.append("--no-symbols")
@@ -227,4 +260,154 @@ class GhidraBackend:
     def decompile(
         self, binary: Path, plx: Path, rvas: list[int], *, timeout_s: int
     ) -> None:
-        raise NotImplementedError("On-demand Ghidra decompilation is not implemented")
+        """Append pseudocode and its token tree for requested function entries."""
+        rvas = requested_rvas(rvas, timeout_s)
+        if not rvas:
+            return
+        try:
+            plx = plx.resolve(strict=True)
+            digest = file_sha256(binary)
+        except (OSError, RuntimeError, ValueError) as error:
+            raise BackendError(
+                f"Cannot open decompilation input: {error}", exit_code=2
+            ) from error
+        target = read_plx(plx, rvas)
+        if target.digest != digest:
+            raise BackendError("Binary SHA-256 does not match PLX", exit_code=2)
+        if target.version != self.version():
+            raise BackendError("Ghidra version does not match PLX", exit_code=2)
+        result = self._decompile_batch(
+            digest,
+            target.project_key,
+            target.analysis_options,
+            rvas,
+            timeout_s=timeout_s,
+            include_ast=True,
+        )
+        try:
+            unchanged = file_sha256(binary) == digest
+        except OSError as error:
+            raise BackendError(
+                f"Cannot verify binary after decompilation: {error}", exit_code=2
+            ) from error
+        if not unchanged:
+            raise BackendError("Binary changed during decompilation", exit_code=2)
+        write_plx(plx, target, result)
+
+    def decompile_project(
+        self,
+        digest: str,
+        project_key: str,
+        analysis_options: str,
+        rvas: list[int],
+        *,
+        timeout_s: int,
+    ) -> dict[int, dict[str, str | None]]:
+        """Return pseudocode from a saved project without changing its cache files."""
+        rvas = requested_rvas(rvas, timeout_s)
+        if not rvas:
+            return {}
+        result = self._decompile_batch(
+            digest,
+            project_key,
+            analysis_options,
+            rvas,
+            timeout_s=timeout_s,
+            include_ast=False,
+        )
+        return {
+            row["rva"]: {"status": row["status"], "text": row["text"]} for row in result
+        }
+
+    def _decompile_batch(
+        self,
+        digest: str,
+        project_key: str | None,
+        analysis_options: str,
+        rvas: list[int],
+        *,
+        timeout_s: int,
+        include_ast: bool,
+    ) -> list[FunctionCode]:
+        if (
+            not _DIGEST.fullmatch(digest)
+            or project_key is not None
+            and not _DIGEST.fullmatch(project_key)
+        ):
+            raise BackendError("Invalid Ghidra project identity", exit_code=2)
+        if not self.available():
+            raise BackendError("Ghidra, its bundled PyGhidra, and JDK 21 are required")
+        project_root = self.cache_dir / "ghidra" / digest
+        if project_key is None:
+            possible = sorted(project_root.iterdir()) if project_root.is_dir() else []
+        else:
+            possible = [project_root / project_key]
+        projects = [
+            str(path)
+            for path in possible
+            if _DIGEST.fullmatch(path.name)
+            and not path.is_symlink()
+            and (path / "analysis.gpr").is_file()
+            and (path / "analysis.rep").is_dir()
+        ]
+        if not projects:
+            raise BackendError(
+                "A matching saved Ghidra project is required; analyze the local binary first",
+                exit_code=2,
+            )
+
+        request: DecompileRequest = {
+            "digest": digest,
+            "projects": projects,
+            "analysis_options": analysis_options,
+            "rvas": rvas,
+            "timeout_s": timeout_s,
+            "include_ast": include_ast,
+        }
+        assert self.install_dir is not None
+        environment = {
+            **os.environ,
+            "GHIDRA_INSTALL_DIR": str(self.install_dir.resolve()),
+        }
+        with TemporaryDirectory(prefix="patchlens-decompile-") as scratch:
+            source = Path(scratch) / "request.json"
+            destination = Path(scratch) / "result.json"
+            source.write_text(json.dumps(request), encoding="utf-8")
+            command = [
+                sys.executable,
+                "-m",
+                "patchlens.backends.ghidra.decompile",
+                "--request",
+                str(source),
+                "--out",
+                str(destination),
+            ]
+            try:
+                completed = subprocess.run(
+                    command,
+                    env=environment,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    check=False,
+                    timeout=_DECOMPILE_STARTUP_S + timeout_s * len(rvas),
+                )
+            except subprocess.TimeoutExpired as error:
+                raise BackendError("Ghidra decompilation worker timed out") from error
+            except OSError as error:
+                raise BackendError(
+                    f"Cannot start Ghidra decompilation worker: {error}"
+                ) from error
+            if completed.returncode:
+                detail = (completed.stderr.strip() or completed.stdout.strip())[-4000:]
+                raise BackendError(
+                    f"Ghidra decompilation worker exited with status {completed.returncode}\n{detail}".rstrip(),
+                    exit_code=2 if completed.returncode == 2 else 3,
+                )
+            try:
+                return read_results(destination, rvas, include_ast=include_ast)
+            except (OSError, ValueError, RecursionError) as error:
+                raise BackendError(
+                    f"Invalid Ghidra decompilation output: {error}"
+                ) from error

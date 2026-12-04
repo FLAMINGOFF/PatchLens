@@ -61,6 +61,16 @@ for candidate in session.candidates(top=10):
     print(candidate.rank, candidate.score, candidate.new.name, candidate.breakdown)
 ```
 
+## 查看函数的伪代码差异
+
+```python
+candidate = session.candidates(top=1)[0]
+function = session.function_diff(candidate)
+print(function.pseudocode.unified())
+```
+
+首次请求伪代码时会使用对应的本地 Ghidra 分析工程，单函数超时为 30 秒。可写会话会保存结果，供之后读取。重新打开使用自定义缓存目录创建的会话时，可将 `cache_dir` 传给 `patchlens.open()`。两侧的伪代码状态分别为 `ok`、`timeout`、`error` 或 `unavailable`。
+
 ## 测试结构规则
 
 在项目检出目录中运行五条内置规则的正例与反例。每个用例都通过原生匹配器和差异计算对比一对小型合成 PLX 夹具。

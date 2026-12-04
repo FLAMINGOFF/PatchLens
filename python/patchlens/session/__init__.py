@@ -4,17 +4,19 @@ import json
 import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 from typing import TypedDict
 
 from patchlens.errors import PatchLensError
 from patchlens.rules.model import Rule, RuleHit
+from patchlens.session.function_diff import FunctionDiff
 
 __all__ = [
     "Candidate",
     "CandidateEndpoint",
+    "FunctionDiff",
     "Session",
     "SessionSummary",
     "open_session",
@@ -75,6 +77,23 @@ class Session:
     """A local PLDB session. Queries open their own read-only snapshots."""
 
     path: Path
+    cache_dir: Path | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
+    install_dir: Path | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
+
+    def function_diff(self, candidate_or_match_id: Candidate | int) -> FunctionDiff:
+        """Read structural differences, retrieving missing pseudocode on demand."""
+        from patchlens.session._function_views import read_function_diff
+
+        return read_function_diff(
+            self.path,
+            candidate_or_match_id,
+            cache_dir=self.cache_dir,
+            install_dir=self.install_dir,
+        )
 
     def triage(
         self,
@@ -123,7 +142,12 @@ class Session:
         }
 
 
-def open_session(path: str | Path) -> Session:
+def open_session(
+    path: str | Path,
+    *,
+    cache_dir: str | Path | None = None,
+    install_dir: str | Path | None = None,
+) -> Session:
     """Validate and open a local PLDB v1 file without retaining a connection."""
     try:
         resolved = Path(path).expanduser().resolve(strict=True)
@@ -136,7 +160,20 @@ def open_session(path: str | Path) -> Session:
 
     with _read_database(resolved) as db:
         _validate(db, resolved)
-    return Session(resolved)
+    try:
+        cache = (
+            Path(cache_dir).expanduser().resolve() if cache_dir is not None else None
+        )
+        install = (
+            Path(install_dir).expanduser().resolve()
+            if install_dir is not None
+            else None
+        )
+    except (OSError, RuntimeError, ValueError) as error:
+        raise PatchLensError(
+            f"Invalid local analysis settings: {error}", exit_code=1
+        ) from error
+    return Session(resolved, cache_dir=cache, install_dir=install)
 
 
 @contextmanager

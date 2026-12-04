@@ -18,6 +18,11 @@ from patchlens.config import ConfigError, Settings, resolve_settings
 from patchlens.errors import PatchLensError
 from patchlens.plx.cache import file_sha256, snapshot_plx
 from patchlens.session import Session, open_session
+from patchlens.session._pseudocode_projects import (
+    PROJECTS_KEY,
+    ProjectReference,
+    capture_project,
+)
 
 _SQLITE_HEADER = b"SQLite format 3\0"
 
@@ -136,16 +141,10 @@ def _analyze(
         _validate_plx(source.path, exported=False)
         return source.path
     exporter = _backend(settings, backend)
-    if settings.symbols == "auto":
-        symbols = SymbolConfig()
-    elif settings.symbols == "none":
-        symbols = SymbolConfig(enabled=False)
-    else:
-        symbols = SymbolConfig(directory=Path(settings.symbols))
     try:
         output = exporter.export_cached(
             source.path,
-            symbols=symbols,
+            symbols=_symbol_config(settings),
             timeout_s=settings.analysis_timeout_s,
             snapshot=snapshot,
         )
@@ -155,6 +154,14 @@ def _analyze(
         ) from error
     _validate_plx(output, exported=True)
     return output
+
+
+def _symbol_config(settings: Settings) -> SymbolConfig:
+    if settings.symbols == "auto":
+        return SymbolConfig()
+    if settings.symbols == "none":
+        return SymbolConfig(enabled=False)
+    return SymbolConfig(directory=Path(settings.symbols))
 
 
 def analyze_file(
@@ -208,10 +215,30 @@ def _session_path(old: Path, new: Path, settings: Settings, config_json: str) ->
     return settings.cache_dir / "sessions" / f"{digest}.pldb"
 
 
-def _compare(old: Path, new: Path, output: Path, config_json: str) -> dict[str, object]:
+def _compare(
+    old: Path,
+    new: Path,
+    output: Path,
+    config_json: str,
+    projects: dict[str, ProjectReference],
+) -> dict[str, object]:
     try:
         output.parent.mkdir(parents=True, exist_ok=True)
-        return _core.match_and_diff(str(old), str(new), str(output), config_json)
+        if not projects:
+            return _core.match_and_diff(str(old), str(new), str(output), config_json)
+        with TemporaryDirectory(
+            dir=output.parent, prefix=".patchlens-session-"
+        ) as scratch:
+            staged = Path(scratch) / "session.pldb"
+            stats = _core.match_and_diff(str(old), str(new), str(staged), config_json)
+            with closing(sqlite3.connect(staged)) as db, db:
+                db.execute("PRAGMA trusted_schema = OFF")
+                db.execute(
+                    "INSERT INTO meta (key, value) VALUES (?, ?)",
+                    (PROJECTS_KEY, json.dumps({"1": projects}, sort_keys=True)),
+                )
+            staged.replace(output)
+            return stats
     except ValueError as error:
         detail = str(error)
         if detail.startswith("unsupported PLX schema version"):
@@ -221,7 +248,7 @@ def _compare(old: Path, new: Path, output: Path, config_json: str) -> dict[str, 
         else:
             code = 1
         raise PatchLensError(detail, exit_code=code) from error
-    except (OSError, RuntimeError) as error:
+    except (OSError, RuntimeError, sqlite3.Error) as error:
         raise PatchLensError(
             f"Could not write session {output}: {error}", exit_code=10
         ) from error
@@ -290,9 +317,33 @@ def diff_files(
                 raise PatchLensError(
                     f"Cannot read PLX input: {error}", exit_code=2
                 ) from error
-        stats = _compare(old_plx, new_plx, output, config_json)
+        projects: dict[str, ProjectReference] = {}
+        for side, source, plx in (
+            ("old", previous, old_plx),
+            ("new", current, new_plx),
+        ):
+            try:
+                reference = capture_project(
+                    None if source.is_plx else source.path,
+                    plx,
+                    cache_dir=settings.cache_dir,
+                    install_dir=settings.ghidra_install_dir,
+                    symbols=_symbol_config(settings),
+                )
+            except sqlite3.Error as error:
+                raise PatchLensError(
+                    f"Cannot read analysis project metadata for {plx}: {error}",
+                    exit_code=5,
+                ) from error
+            if reference is not None:
+                projects[side] = reference
+        stats = _compare(old_plx, new_plx, output, config_json, projects)
     try:
-        session = open_session(output)
+        session = open_session(
+            output,
+            cache_dir=settings.cache_dir,
+            install_dir=settings.ghidra_install_dir,
+        )
     except PatchLensError as error:
         if error.exit_code != 2:
             raise

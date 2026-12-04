@@ -153,6 +153,7 @@ def export_plx(
     symbols_dir: Path | None = None,
     use_symbols: bool = True,
     analysis_options: Path = ANALYSIS_OPTIONS_PATH,
+    project_cache_key: str | None = None,
 ) -> None:
     """Export a PLX snapshot, reusing the JVM and the supplied keyed project directory."""
     binary = binary.resolve(strict=True)
@@ -202,6 +203,11 @@ def export_plx(
             create_plx(staged) as connection,
         ):
             _write_export(connection, program, binary, digest, ghidra_version, options)
+            if project_cache_key is not None:
+                connection.execute(
+                    "INSERT INTO meta (key, value) VALUES ('project_cache_key', ?)",
+                    (project_cache_key,),
+                )
         try:
             issues = _core.validate_plx(str(staged))
         except (OSError, ValueError) as error:
@@ -243,6 +249,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--project-dir", type=Path, required=True)
     parser.add_argument("--analysis-options", type=Path, default=ANALYSIS_OPTIONS_PATH)
+    parser.add_argument("--project-cache-key", help=argparse.SUPPRESS)
     symbol_options = parser.add_mutually_exclusive_group()
     symbol_options.add_argument("--symbols", type=Path)
     symbol_options.add_argument("--no-symbols", action="store_true")
@@ -255,6 +262,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             symbols_dir=args.symbols,
             use_symbols=not args.no_symbols,
             analysis_options=args.analysis_options,
+            project_cache_key=args.project_cache_key,
         )
     except PlxValidationError as error:
         print(f"PLX validation failed: {error}", file=sys.stderr)

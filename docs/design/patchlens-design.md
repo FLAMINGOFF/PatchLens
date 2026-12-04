@@ -1047,6 +1047,13 @@ API：按 Ghidra 自带 PyGhidra 的 README 使用当前接口（pyghidra.start(
 结构导出：函数（含分块）、块、指令（原始与归一化两种）、边（区分 fallthrough、true、false、jump、switch）、调用（按地址给调用点编号）、引用，以及每个函数的 P-code 操作码统计（写入 ir_summary）。
 结构导出完成后由 plx/tagger.py 写入噪声标签。Ghidra 缓存记录结构导出修订号，归一化或标签规则变更时重新生成 PLX。
 按需反编译：Backend.decompile() 只处理给定的函数，用 DecompInterface 取 C 代码和 Clang token 树，转换后写入 pseudocode 与 ast_node。
+
+M1-14 的 Ghidra 缓存导出在 PLX 的 `meta.project_cache_key` 记录产生该快照的工程键。比较时，会话可在 `meta.pseudocode_projects` 记录各文件对两侧的工程键和原始分析选项。缓存位置由当前配置选择，会话元数据只记录键和选项。重新打开时可用 `patchlens.open(path, cache_dir=...)` 指定原缓存。反编译进程在私有工程副本里核对二进制哈希与分析选项。单函数超时保存 `timeout` 并继续处理其余函数。
+
+`Session.function_diff(candidate_or_match_id)` 读取配对的结构视图。`pseudocode.unified()` 按行返回统一差异，首次访问时只计算缺失的可用端点。结果保存到可写会话的 `function_view`，重新打开后可直接读取。会话缺少本地工程时保留结构视图，伪代码侧以 `unavailable` 表示。已有端点超时或失败时保留状态，避免将缺失文本当作删除或添加。
+
+视图里的基本块 ID 沿用 PLX 的有符号 64 位整数，函数配对 ID 仍为正整数。PLDB JSON Schema 为工程引用和基本块 ID 提供对应定义。
+
 噪声标签：导出后由与后端无关的 plx/tagger.py 按函数名和调用目标统一写入 tag，识别对象包括 __security_check_cookie、__stack_chk_fail、_guard_check_icall、_guard_dispatch_icall、lfence、wil_details_*、Feature_*__private_IsEnabled* 等。
 收尾：先写临时文件，validate_plx 通过后再原子改名；不通过就删掉临时文件，以退出码 5 结束。
 后端协议与插件

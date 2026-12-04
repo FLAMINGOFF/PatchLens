@@ -63,6 +63,16 @@ for candidate in session.candidates(top=10):
     print(candidate.rank, candidate.score, candidate.new.name, candidate.breakdown)
 ```
 
+## Read a function's pseudocode difference
+
+```python
+candidate = session.candidates(top=1)[0]
+function = session.function_diff(candidate)
+print(function.pseudocode.unified())
+```
+
+The first pseudocode request uses the matching local Ghidra analysis project and applies a 30-second timeout per function. Writable sessions save their results for later use. You can pass `cache_dir` to `patchlens.open()` when opening a session created with a custom cache directory. The two pseudocode sides report `ok`, `timeout`, `error`, or `unavailable`.
+
 ## Test structural rules
 
 From a project checkout, run the five built-in rules against their positive and negative examples. Each example compares a pair of small synthetic PLX fixtures through the native matcher and differ.

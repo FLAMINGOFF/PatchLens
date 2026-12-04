@@ -1,0 +1,149 @@
+"""Locate saved local analysis projects for a session's pseudocode."""
+
+import json
+import re
+import sqlite3
+from collections import defaultdict
+from contextlib import closing
+from pathlib import Path
+from typing import TypedDict
+
+from patchlens.backends.base import BackendError, SymbolConfig
+from patchlens.backends.ghidra import GhidraBackend
+from patchlens.config import ConfigError, resolve_settings
+from patchlens.session import _invalid, _read_database
+
+PROJECTS_KEY = "pseudocode_projects"
+DEFAULT_DECOMPILE_TIMEOUT_S = 30
+_HASH = re.compile(r"[0-9a-f]{64}")
+
+
+class ProjectReference(TypedDict):
+    key: str
+    analysis_options: str
+
+
+def capture_project(
+    binary: Path | None,
+    plx: Path,
+    *,
+    cache_dir: Path,
+    install_dir: Path | None,
+    symbols: SymbolConfig,
+) -> ProjectReference | None:
+    """Remember the cache key and exact analysis options from a pinned PLX."""
+    with closing(sqlite3.connect(f"{plx.as_uri()}?mode=ro", uri=True)) as connection:
+        connection.execute("PRAGMA trusted_schema = OFF")
+        row = connection.execute(
+            """SELECT sha256,
+                      (SELECT value FROM meta WHERE key = 'backend'),
+                      (SELECT value FROM meta WHERE key = 'analysis_options'),
+                      (SELECT value FROM meta WHERE key = 'project_cache_key')
+               FROM program"""
+        ).fetchone()
+    if row is None or row[1] != "ghidra":
+        return None
+    digest, _, analysis_options, key = row
+    if not isinstance(digest, str) or not _HASH.fullmatch(digest):
+        return None
+    if not isinstance(analysis_options, str) or not analysis_options:
+        return None
+    root = cache_dir.resolve() / "ghidra" / digest
+    if not root.is_dir():
+        return None
+    if key is None and binary is not None:
+        try:
+            backend = GhidraBackend(cache_dir, install_dir=install_dir)
+            key = backend.project_key(binary, symbols)
+        except (OSError, BackendError):
+            return None
+    if not isinstance(key, str) or not _HASH.fullmatch(key):
+        return None
+    if not (root / key / "analysis.gpr").is_file():
+        return None
+    return {"key": key, "analysis_options": analysis_options}
+
+
+def _references(
+    path: Path, pair_id: int, missing: dict[str, int]
+) -> dict[tuple[str, str, str], dict[str, int]]:
+    with _read_database(path) as connection:
+        row = connection.execute(
+            "SELECT value FROM meta WHERE key = ?", (PROJECTS_KEY,)
+        ).fetchone()
+        if row is None:
+            return {}
+        digests = dict(
+            connection.execute(
+                "SELECT side, sha256 FROM side WHERE pair_id = ?", (pair_id,)
+            )
+        )
+    try:
+        projects = json.loads(row[0])
+        if not isinstance(projects, dict):
+            raise ValueError("expected a project map")
+        pair = projects.get(str(pair_id), {})
+        if not isinstance(pair, dict):
+            raise ValueError("expected a map of side projects")
+        work: dict[tuple[str, str, str], dict[str, int]] = defaultdict(dict)
+        for side, rva in missing.items():
+            source = pair.get(side)
+            if source is None:
+                continue
+            digest = digests.get(side)
+            if (
+                not isinstance(source, dict)
+                or not isinstance(source.get("key"), str)
+                or not _HASH.fullmatch(source["key"])
+                or not isinstance(source.get("analysis_options"), str)
+                or not source["analysis_options"]
+                or not isinstance(digest, str)
+                or not _HASH.fullmatch(digest)
+            ):
+                raise ValueError(f"invalid project reference for {side}")
+            work[digest, source["key"], source["analysis_options"]][side] = rva
+    except (ValueError, TypeError, RecursionError) as error:
+        raise _invalid(path, str(error)) from error
+    return work
+
+
+def load_pseudocode(
+    path: Path,
+    pair_id: int,
+    missing: dict[str, int],
+    *,
+    cache_dir: Path | None,
+    install_dir: Path | None,
+) -> dict[str, dict[str, str | None]]:
+    """Decompile requested functions against their exact local cache projects."""
+    requests = _references(path, pair_id, missing)
+    if not requests:
+        return {}
+    if cache_dir is None or install_dir is None:
+        try:
+            settings = resolve_settings(cache_dir=cache_dir)
+        except ConfigError:
+            return {}
+        cache_dir = settings.cache_dir
+        install_dir = install_dir or settings.ghidra_install_dir
+    backend = GhidraBackend(cache_dir, install_dir=install_dir)
+    if not backend.available():
+        return {}
+
+    result: dict[str, dict[str, str | None]] = {}
+    for (digest, key, options), sides in requests.items():
+        if not (backend.cache_dir / "ghidra" / digest / key / "analysis.gpr").is_file():
+            continue
+        try:
+            decoded = backend.decompile_project(
+                digest,
+                key,
+                options,
+                sorted(set(sides.values())),
+                timeout_s=DEFAULT_DECOMPILE_TIMEOUT_S,
+            )
+        except BackendError:
+            continue
+        for side, rva in sides.items():
+            result[side] = decoded.get(rva, {"status": "error", "text": None})
+    return result
