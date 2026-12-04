@@ -111,8 +111,22 @@ def test_bindiff_timeout_reports_backend_failure(
 
     monkeypatch.setattr(subprocess, "run", time_out)
     with pytest.raises(BackendError, match="BinDiff exceeded") as caught:
-        _bindiff._run_tool(["bindiff"], "BinDiff", tmp_path, monotonic() + 10)
+        _bindiff._run_tool(["bindiff"], "BinDiff", tmp_path, monotonic() + 10, 10)
     assert caught.value.exit_code == 3
+
+
+def test_bindiff_step_timeout_never_exceeds_the_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timeouts = []
+
+    def run(command: list[str], *, timeout: float, **_options: object) -> None:
+        timeouts.append(timeout)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    # A coarse clock can leave deadline - now a rounding error above the budget.
+    _bindiff._run_tool(["bindiff"], "BinDiff", tmp_path, monotonic() + 10.5, 10)
+    assert timeouts == [10]
 
 
 def test_bindiff_requires_an_executable_before_export(
