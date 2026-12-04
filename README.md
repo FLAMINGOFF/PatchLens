@@ -160,6 +160,21 @@ The default compares stripped GCC x86_64 samples. Use `--target`, `--symbols`, a
 
 Use `--tool patchlens` to measure PatchLens on the same inputs, then pass the three JSON reports to `patchlens bench compare` to write Markdown. / 用 `--tool patchlens` 测量同组输入，再将三份 JSON 报告交给 `patchlens bench compare` 生成 Markdown。[Benchmark commands and results / 基准命令与结果](docs/bench/README.md)
 
+## Local session API / 本地会话服务
+
+Run triage to save ranked candidates, then open the comparison in the local API. `serve` binds only to `127.0.0.1`. It prints the URL to standard output and the access token to standard error. The token is required on all routes, including `/openapi.json`.
+
+先运行研判保存候选排名，再启动本地会话服务。`serve` 只监听 `127.0.0.1`，URL 写到标准输出，访问令牌单独写到标准错误。所有接口都需要令牌，包括 `/openapi.json`。
+
+```sh
+uv run --locked --no-sync patchlens triage comparison.pldb
+uv run --locked --no-sync patchlens serve comparison.pldb
+```
+
+Send `Authorization: Bearer <token>` when requesting session data. The API serves saved rankings and pseudocode, and writes notes and verdicts to the opened session. Use `--port 0` to select an available local port.
+
+读取会话时传入 `Authorization: Bearer <令牌>`。服务提供已保存的候选和伪代码，备注与结论写回当前会话。使用 `--port 0` 可选取空闲的本地端口。
+
 ## Project resources
 
 - [Design and task list](docs/design/patchlens-design.md)

@@ -11,9 +11,11 @@ from typing import TypedDict
 
 from patchlens.errors import PatchLensError
 from patchlens.rules.model import Rule, RuleHit
+from patchlens.session._annotations import Annotation, AnnotationKind
 from patchlens.session.function_diff import FunctionDiff
 
 __all__ = [
+    "Annotation",
     "Candidate",
     "CandidateEndpoint",
     "FunctionDiff",
@@ -112,6 +114,25 @@ class Session:
         from patchlens.session.triage import read_candidates
 
         return read_candidates(self.path, top)
+
+    def annotate(
+        self,
+        target: str,
+        kind: AnnotationKind,
+        value: str,
+        *,
+        author: str | None = None,
+    ) -> Annotation:
+        """Append a note or verdict to an existing `match:<id>` function relation."""
+        from patchlens.session._annotations import save_annotation
+
+        return save_annotation(self.path, target, kind, value, author=author)
+
+    def annotations(self, match_id: int) -> list[Annotation]:
+        """Read a function relation's annotations in ascending ID order."""
+        from patchlens.session._annotations import read_annotations
+
+        return read_annotations(self.path, match_id)
 
     def summary(self) -> SessionSummary:
         """Count file pairs, function relations, marked changes, and stored views."""

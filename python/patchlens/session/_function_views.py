@@ -63,8 +63,7 @@ def read_function_diff(
 ) -> FunctionDiff:
     """Return the current structural view and an optional lazy pseudocode loader."""
     match_id = _match_id(match)
-    with _read_database(path) as db:
-        original = _snapshot(db, path, match_id)
+    original = read_stored_view(path, match_id)
     if isinstance(match, Candidate):
         _check_candidate(match, original)
 
@@ -101,6 +100,22 @@ def read_function_diff(
 
     return FunctionDiff.from_view(
         match_id, original.view, load_pseudocode=pseudocode, source_path=path
+    )
+
+
+def read_stored_view(path: Path, match_id: int) -> _Snapshot:
+    """Read a snapshot without fetching or updating pseudocode."""
+    match_id = _match_id(match_id)
+    with _read_database(path) as db:
+        return _snapshot(db, path, match_id)
+
+
+def stored_pseudocode(snapshot: _Snapshot) -> PseudocodeDiff:
+    """Build a pseudocode diff with no loader using the snapshot alone."""
+    return PseudocodeDiff(
+        *_code_pair(snapshot.view),
+        old_present="old" in snapshot.ends,
+        new_present="new" in snapshot.ends,
     )
 
 
@@ -165,11 +180,7 @@ def read_report_diffs(
         for match_id, snapshot in latest.items():
             views[match_id] = replace(
                 views[match_id],
-                pseudocode=PseudocodeDiff(
-                    *_code_pair(snapshot.view),
-                    old_present="old" in snapshot.ends,
-                    new_present="new" in snapshot.ends,
-                ),
+                pseudocode=stored_pseudocode(snapshot),
             )
     return [views[match_id] for match_id in match_ids]
 

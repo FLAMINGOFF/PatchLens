@@ -344,6 +344,59 @@ def report(
         typer.echo(str(path))
 
 
+@app.command()
+def serve(
+    ctx: typer.Context,
+    session_path: Annotated[
+        Path | None, typer.Argument(help="Local PLDB session. 本地 PLDB 会话库。")
+    ] = None,
+    port: Annotated[
+        int,
+        typer.Option(
+            "--port",
+            min=0,
+            max=65535,
+            help="Loopback port, or 0 to pick one. 回环端口，0 表示自动选择。",
+        ),
+    ] = 8765,
+) -> None:
+    """Serve the local API. 启动本地 API。"""
+    from patchlens.server.serve import run_server
+
+    settings = _settings(ctx)
+    session = (
+        _invoke(
+            settings,
+            lambda: open_session(
+                session_path,
+                cache_dir=settings.cache_dir,
+                install_dir=settings.ghidra_install_dir,
+            ),
+        )
+        if session_path is not None
+        else None
+    )
+
+    def announce(url: str, token: str) -> None:
+        if settings.json_output:
+            typer.echo(
+                json.dumps(
+                    {
+                        "schema": "patchlens.serve/v1",
+                        "patchlens_version": _core.version(),
+                        "url": url,
+                    },
+                    sort_keys=True,
+                )
+            )
+        else:
+            typer.echo(url)
+        label = "访问令牌：" if settings.lang == "zh-CN" else "Access token: "
+        typer.echo(f"{label}{token}", err=True)
+
+    _invoke(settings, lambda: run_server(session, port=port, announce=announce))
+
+
 @rules_cli.command("test")
 def test_rules(
     ctx: typer.Context,

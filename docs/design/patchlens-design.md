@@ -1013,6 +1013,13 @@ M1-17 基准约定
 - `bench compare <报告...> -o <路径>` 接收三种工具各一份 `patchlens.bench/v1` JSON。样本、构建目标、符号类型和有无修复标签须一致。命令写出 Markdown 汇总和逐样本指标，`--json` 使用 `schemas/bench-compare-v1.schema.json` 输出生成的文件路径。复测时需使用相同的样本文件和真值，耗时单独记录。
 - 先在合成清单上交付运行器和对比表。真实 PatchBench 表等 M0-06 的清单与真值齐备后，由维护者在本机复跑验收。
 
+M2-01 本地服务约定
+
+- `patchlens serve [会话库] --port <端口>` 只绑定 IPv4 `127.0.0.1`。默认端口为 `8765`，端口 `0` 由系统分配。命令行输出实际 URL，每次启动生成的访问令牌单独写到标准错误。`--json` 使用 `schemas/serve-v1.schema.json` 输出 URL。
+- 请求使用 `Authorization: Bearer <令牌>`。缺少令牌或令牌无效时返回 401。`GET /openapi.json` 返回 FastAPI 自动生成的接口文档，也需要令牌。省略会话库时仍可读取接口文档，访问需要会话库的接口返回 409。
+- `GET /api/session` 读取会话概要，`GET /api/candidates` 按保存的排名分批读取候选。`offset` 默认为 `0`，`limit` 默认为 `50`，最大为 `100`。尚无排名时返回 `ranked: false` 和空列表。`GET /api/functions/{match_id}/diff`、`/cfg`、`/pseudocode` 分别读取结构差异、两侧控制流图、已保存的伪代码差异。GET 不会触发研判或反编译写入。块标识符在 HTTP JSON 中以十进制字符串表达，保留有符号 64 位精度。
+- `GET /api/functions/{match_id}/annotations` 读取标注，`POST` 用 `note` 或 `verdict` 追加记录并返回保存结果。`verdict` 的取值为 `confirmed`、`rejected`、`undecided`，沿用会话库定义。记录保存在本地会话库。
+
 命令	作用	里程碑
 patchlens fetch windows --cve <编号> --file <文件名> --arch x64 [--os <版本>] -o <目录>	拉取补丁前后两版文件和 PDB，写出 fetch.json；--os 默认取受影响的最新 Windows 11 版本	M1
 patchlens analyze <二进制> [--backend ghidra]	只做分析导出，生成或复用 PLX，打印缓存路径	M1
@@ -1022,7 +1029,7 @@ patchlens report <会话库> -f html -o <路径>	导出报告：html、json 在 
 patchlens rules test [<规则 id>]	跑规则的正例与反例	M1
 patchlens bench fetch <清单>、patchlens bench run <清单> --tool <工具>	下载 PatchBench 样本并核对哈希；运行基准并输出指标。M0-07 先使用合成构建清单，可用 --target、--symbols、--case 选择样本，用 --truth 指定合成真值文件，用 --json 输出结构化指标	M0（基线工具），M1（PatchLens）
 patchlens bench compare <报告...> -o <路径>	将同一组输入的三份 JSON 结果写成 Markdown 指标表	M1
-patchlens serve [<会话库>]	启动本地 Web 界面	M2
+patchlens serve [<会话库>] [--port <端口>]	启动本地服务 API 和 Web 界面	M2
 patchlens fetch linux、patchlens fetch firmware	Linux 包与固件获取	M3
 patchlens diff-tree <目录A> <目录B> -o <会话库>	目录树对比	M3
 patchlens mcp	以 stdio 方式启动 MCP 服务	M3

@@ -36,6 +36,13 @@ class _EndpointStats:
     flags: int
 
 
+@dataclass(frozen=True, slots=True)
+class CandidateBlocks:
+    added: int
+    removed: int
+    modified: int
+
+
 def triage_session(
     path: Path,
     *,
@@ -102,6 +109,37 @@ def read_candidates(path: Path, top: int) -> list[Candidate]:
         if _has_scores(db, path):
             return _candidate_rows(db, path, limit)
     return triage_session(path, limit=limit)
+
+
+def read_saved_candidates(
+    path: Path, *, offset: int, limit: int
+) -> tuple[bool, int, list[Candidate], dict[int, CandidateBlocks]]:
+    """Read a page and its counts from the persisted ranking in one snapshot."""
+    with _read_database(path) as db:
+        if not _has_scores(db, path):
+            return False, 0, [], {}
+        (total,) = db.execute("SELECT count(*) FROM finding").fetchone()
+        candidates = _candidate_rows(db, path, limit, offset=offset)
+        blocks = {}
+        if candidates:
+            placeholders = ",".join("?" for _ in candidates)
+            rows = db.execute(
+                f"""SELECT match_id, blocks_added, blocks_removed, blocks_modified
+                    FROM diff_summary WHERE match_id IN ({placeholders})""",
+                tuple(candidate.match_id for candidate in candidates),
+            )
+            try:
+                blocks = {
+                    match_id: CandidateBlocks(
+                        _nonnegative(added, "added block count"),
+                        _nonnegative(removed, "removed block count"),
+                        _nonnegative(modified, "modified block count"),
+                    )
+                    for match_id, added, removed, modified in rows
+                }
+            except ValueError as error:
+                raise _invalid(path, str(error)) from error
+        return True, total, candidates, blocks
 
 
 def _choose_rules(rules: _Rules) -> tuple[Rule, ...]:
@@ -286,19 +324,21 @@ def _noise_fraction(view: _Record) -> float:
     )
 
 
-def _candidate_rows(db: sqlite3.Connection, path: Path, limit: int) -> list[Candidate]:
+def _candidate_rows(
+    db: sqlite3.Connection, path: Path, limit: int, *, offset: int = 0
+) -> list[Candidate]:
     db.row_factory = sqlite3.Row
     rows = db.execute(
         """WITH ranked AS (
                SELECT f.id, f.rank, f.score, f.match_id, f.breakdown, f.cwe,
                       fm.old_name, fm.old_rva, fm.new_name, fm.new_rva
                FROM finding AS f JOIN function_match AS fm ON fm.id = f.match_id
-               ORDER BY f.rank, f.match_id LIMIT ?
+               ORDER BY f.rank, f.match_id LIMIT ? OFFSET ?
            )
            SELECT ranked.*, rh.rule_id, rh.strength, rh.evidence
            FROM ranked LEFT JOIN rule_hit AS rh ON rh.finding_id = ranked.id
            ORDER BY ranked.rank, ranked.match_id, rh.rule_id""",
-        (limit,),
+        (limit, offset),
     )
     candidates = []
     try:
