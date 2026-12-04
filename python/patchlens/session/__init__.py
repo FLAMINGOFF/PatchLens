@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from functools import cache
@@ -10,8 +10,15 @@ from pathlib import Path
 from typing import TypedDict
 
 from patchlens.errors import PatchLensError
+from patchlens.rules.model import Rule, RuleHit
 
-__all__ = ["Session", "SessionSummary", "open_session"]
+__all__ = [
+    "Candidate",
+    "CandidateEndpoint",
+    "Session",
+    "SessionSummary",
+    "open_session",
+]
 
 _SCHEMA_VERSION = 1
 _META_KEYS = frozenset(
@@ -42,10 +49,50 @@ class SessionSummary(TypedDict):
 
 
 @dataclass(frozen=True, slots=True)
+class CandidateEndpoint:
+    """The name and relative address of one side of a function relation."""
+
+    name: str | None
+    rva: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    """A ranked function relation with persisted rule evidence and score terms."""
+
+    rank: int
+    score: float
+    match_id: int
+    old: CandidateEndpoint
+    new: CandidateEndpoint
+    rules: tuple[RuleHit, ...]
+    cwe: tuple[str, ...]
+    breakdown: dict[str, float]
+
+
+@dataclass(frozen=True, slots=True)
 class Session:
     """A local PLDB session. Queries open their own read-only snapshots."""
 
     path: Path
+
+    def triage(
+        self,
+        *,
+        advisory: str | None = None,
+        rules: str | Path | Iterable[Rule] | None = None,
+        llm: bool = False,
+    ) -> list[Candidate]:
+        """Apply local rules, replace saved scores, and return every ranked candidate."""
+        from patchlens.session.triage import triage_session
+
+        return triage_session(self.path, advisory=advisory, rules=rules, llm=llm)
+
+    def candidates(self, top: int = 10) -> list[Candidate]:
+        """Read saved rankings, running default triage before the first query."""
+        from patchlens.session.triage import read_candidates
+
+        return read_candidates(self.path, top)
 
     def summary(self) -> SessionSummary:
         """Count file pairs, function relations, marked changes, and stored views."""

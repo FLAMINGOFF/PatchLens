@@ -47,6 +47,20 @@ print(session.summary())
 session = patchlens.open("comparison.pldb")
 ```
 
+## 会话变更排序
+
+```sh
+patchlens triage comparison.pldb --top 10
+patchlens --json triage comparison.pldb --top 5
+```
+
+研判使用会话里已有的对比结果，把候选、分数分解和规则证据写回会话库。`--top` 控制显示条数。Python 会话提供相同的排序结果。[研判报告格式](schemas/triage-v1.schema.json)
+
+```python
+for candidate in session.candidates(top=10):
+    print(candidate.rank, candidate.score, candidate.new.name, candidate.breakdown)
+```
+
 ## 测试结构规则
 
 在项目检出目录中运行五条内置规则的正例与反例。每个用例都通过原生匹配器和差异计算对比一对小型合成 PLX 夹具。

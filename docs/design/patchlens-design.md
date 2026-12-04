@@ -989,6 +989,13 @@ M1-10 入口约定
 - TOML 使用 `cache_dir`、`lang`、`json`、`verbosity`、`backend`、`symbols`、`ghidra_install_dir`、`analysis_timeout_s`，并可设置 `features`、`matcher` 和 `differ` 三节。全局字段可用同名大写的 `PATCHLENS_` 环境变量覆盖，Ghidra 路径使用 `GHIDRA_INSTALL_DIR`，配置文件路径使用 `PATCHLENS_CONFIG`。TOML 路径值相对于该文件所在目录，显式参数、环境变量和 Python 配置映射中的相对路径按工作目录解释。默认缓存目录为 `~/.cache/patchlens`，存在绝对 `XDG_CACHE_HOME` 时使用其 `patchlens` 子目录。
 - CLI `diff` 使用 `-o` 指定会话库。Python `diff` 省略 `out` 时，以两个分析产物、核心配置和 PatchLens 版本生成缓存会话路径。已有的本地 PLX 可直接输入。二进制的对比输入在分析缓存锁内固定为独立快照，避免并发分析或不同符号配置改写正在比较的内容。Python `open` 以只读方式校验 v1 会话库，返回的 `Session` 提供路径和 `summary()`。`analyze` 与 `diff` 的 JSON 输出分别使用 `schemas/analyze-v1.schema.json` 和 `schemas/diff-v1.schema.json`。
 
+M1-13 研判约定
+
+- `triage` 使用会话库里保存的结构数据，把候选和规则证据一次提交到 `finding` 和 `rule_hit`。`--top` 仅限制输出条数。`Session.candidates()` 按保存的名次读取，首次调用时按需研判。普通候选由有变化且具备差异摘要的函数关系组成。候选同分时，按文件对、RVA 和关系 ID 排序。
+- `side.program_json.export_distances` 可选，按函数 ID 记录从最近已导出函数出发的本地已解析调用距离。M1 用 (1/(1+d)) 计算此项，优先使用新版，删除函数使用旧版。对没有距离记录的旧会话，函数视图里明确标记为导出的函数使用距离 0，其余贡献为 0。公告贡献在 M1 固定为 0。
+- M1 的噪声估计用实际编辑的指令位置计算，统计落在编译器缓解措施或遥测标签块中的比例，并与已有 `diff_summary.noise_ratio` 取较大值。评分分解的噪声项保存为负贡献，五项相加为总分。JSON 报告使用 `schemas/triage-v1.schema.json`。
+- 默认变化幅度、导出距离和噪声权重分别为 0.35、0.12 和 0.30，规则项累加各规则的权重乘命中强度。变化幅度对新增 1 至 5 个块的局部编辑给足新增块系数，按编辑宽度和相对变化比例折减大范围变动，单侧关系的幅度系数为 0.25。
+
 命令	作用	里程碑
 patchlens fetch windows --cve <编号> --file <文件名> --arch x64 [--os <版本>] -o <目录>	拉取补丁前后两版文件和 PDB，写出 fetch.json；--os 默认取受影响的最新 Windows 11 版本	M1
 patchlens analyze <二进制> [--backend ghidra]	只做分析导出，生成或复用 PLX，打印缓存路径	M1

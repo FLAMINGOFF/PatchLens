@@ -57,6 +57,8 @@ cache-keys = [
     { file = "crates/differ/src/**/*.rs" },
     { file = "crates/pldb/Cargo.toml" },
     { file = "crates/pldb/src/**/*.rs" },
+    { file = "crates/score/Cargo.toml" },
+    { file = "crates/score/src/**/*.rs" },
     { file = "schemas/pldb-v1.sql" },
     { file = "schemas/plx-v1.sql" },
 ]

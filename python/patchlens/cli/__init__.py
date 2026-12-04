@@ -19,6 +19,7 @@ from patchlens.cli._options import GlobalOptions
 from patchlens.cli.bench import bench
 from patchlens.config import ConfigError, Settings
 from patchlens.errors import PatchLensError
+from patchlens.session import open_session
 
 _ERROR_LABELS: dict[int, tuple[str, str]] = {
     1: ("Invalid usage or configuration", "用法或配置有误"),
@@ -251,6 +252,56 @@ def diff(
         settings, lambda: api.diff_files(old, new, settings, out=out)
     )
     _emit(settings, "diff", "session", session.path, summary)
+
+
+@app.command()
+def triage(
+    ctx: typer.Context,
+    session_path: Annotated[
+        Path, typer.Argument(help="Local PLDB session. 本地 PLDB 会话库。")
+    ],
+    top: Annotated[
+        int,
+        typer.Option("--top", min=1, help="Maximum results to print. 要显示的结果数。"),
+    ] = 10,
+    advisory: Annotated[
+        str | None, typer.Option("--advisory", help="Advisory label. 公告标签。")
+    ] = None,
+    llm: Annotated[
+        bool, typer.Option("--llm", help="Model assistance (M3). 模型辅助（M3）。")
+    ] = False,
+    json_output: Annotated[
+        bool | None, typer.Option("--json/--no-json", help="Output JSON. 输出 JSON。")
+    ] = None,
+) -> None:
+    """Rank structural changes in a session. 对会话里的结构变化评分排序。"""
+    settings = _settings(ctx, json_output=json_output)
+    session = _invoke(settings, lambda: open_session(session_path))
+    candidates = _invoke(settings, lambda: session.triage(advisory=advisory, llm=llm))
+    visible = candidates[:top]
+    if settings.json_output:
+        payload = {
+            "schema": "patchlens.triage/v1",
+            "patchlens_version": _core.version(),
+            "session": str(session.path),
+            "candidates": [asdict(candidate) for candidate in visible],
+        }
+        typer.echo(json.dumps(payload, allow_nan=False, sort_keys=True))
+        return
+
+    chinese = settings.lang == "zh-CN"
+    heading = "名次\t分数\t函数\t规则" if chinese else "Rank\tScore\tFunction\tRules"
+    typer.echo(heading)
+    for candidate in visible:
+        endpoint = candidate.new if candidate.new.rva is not None else candidate.old
+        name = endpoint.name
+        if not name:
+            name = "?" if endpoint.rva is None else f"0x{endpoint.rva:x}"
+        label = "".join(
+            character if character.isprintable() else " " for character in name
+        )
+        rules = ", ".join(hit.rule_id for hit in candidate.rules)
+        typer.echo(f"{candidate.rank}\t{candidate.score:.4f}\t{label}\t{rules}")
 
 
 @rules_cli.command("test")

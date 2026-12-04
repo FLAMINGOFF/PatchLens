@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens triage report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "patchlens_version", "session", "candidates"],
+  "properties": {
+    "schema": { "const": "patchlens.triage/v1" },
+    "patchlens_version": { "type": "string", "minLength": 1 },
+    "session": { "type": "string", "minLength": 1 },
+    "candidates": { "type": "array", "items": { "$ref": "#/$defs/candidate" } }
+  },
+  "$defs": {
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "rva"],
+      "properties": {
+        "name": { "type": ["string", "null"] },
+        "rva": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "hit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule_id", "strength", "evidence"],
+      "properties": {
+        "rule_id": { "type": "string", "minLength": 1 },
+        "strength": { "type": "number", "minimum": 0, "maximum": 1 },
+        "evidence": { "type": "array", "items": { "type": "object" } }
+      }
+    },
+    "breakdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rules", "magnitude", "reach", "advisory", "noise"],
+      "properties": {
+        "rules": { "type": "number", "minimum": 0 },
+        "magnitude": { "type": "number", "minimum": 0 },
+        "reach": { "type": "number", "minimum": 0 },
+        "advisory": { "type": "number" },
+        "noise": { "type": "number", "maximum": 0 }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["match_id", "rank", "score", "old", "new", "rules", "cwe", "breakdown"],
+      "properties": {
+        "match_id": { "type": "integer", "minimum": 1 },
+        "rank": { "type": "integer", "minimum": 1 },
+        "score": { "type": "number" },
+        "old": { "$ref": "#/$defs/endpoint" },
+        "new": { "$ref": "#/$defs/endpoint" },
+        "rules": { "type": "array", "items": { "$ref": "#/$defs/hit" } },
+        "cwe": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "breakdown": { "$ref": "#/$defs/breakdown" }
+      }
+    }
+  }
+}

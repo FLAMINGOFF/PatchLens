@@ -14,3 +14,4 @@ features = { path = "../features" }
 pldb = { path = "../pldb" }
 plx = { path = "../plx" }
 pyo3 = { version = "0.28", features = ["abi3-py311"] }
+score = { path = "../score" }

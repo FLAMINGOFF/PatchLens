@@ -8,6 +8,7 @@ use plx::{Plx, PlxError};
 use pyo3::exceptions::{PyOSError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+use score::ScoreError;
 
 #[pyfunction]
 fn version() -> &'static str {
@@ -87,6 +88,23 @@ fn match_and_diff<'py>(
     Ok(result)
 }
 
+/// Score a local session and atomically refresh its findings and rule hits.
+#[pyfunction]
+fn score_session(
+    py: Python<'_>,
+    pldb: &str,
+    rule_hits_json: &str,
+    weights_json: &str,
+) -> PyResult<()> {
+    py.detach(|| score::score_session(Path::new(pldb), rule_hits_json, weights_json))
+        .map_err(|error| match error {
+            ScoreError::Input(_) | ScoreError::Json(_) | ScoreError::UnsupportedSchema { .. } => {
+                PyValueError::new_err(error.to_string())
+            }
+            ScoreError::Database(_) => PyOSError::new_err(format!("{pldb}: {error}")),
+        })
+}
+
 #[pyfunction]
 fn normalize_insn(
     mnemonic: &str,
@@ -129,6 +147,7 @@ fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(version, module)?)?;
     module.add_function(wrap_pyfunction!(validate_plx, module)?)?;
     module.add_function(wrap_pyfunction!(match_and_diff, module)?)?;
+    module.add_function(wrap_pyfunction!(score_session, module)?)?;
     module.add_function(wrap_pyfunction!(normalize_insn, module)?)?;
     module.add_function(wrap_pyfunction!(normalized_hash, module)?)?;
     module.add("_PLX_V1_SQL", include_str!("../../../schemas/plx-v1.sql"))?;

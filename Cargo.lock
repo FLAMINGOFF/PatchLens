@@ -602,6 +602,7 @@ dependencies = [
  "pldb",
  "plx",
  "pyo3",
+ "score",
 ]
 
 [[package]]
@@ -777,6 +778,13 @@ dependencies = [
 [[package]]
 name = "score"
 version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
 
 [[package]]
 name = "serde"

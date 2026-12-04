@@ -76,7 +76,13 @@
         "compiler": {"$ref": "#/$defs/NullableString"},
         "symbol_source": {"enum": ["pdb", "dwarf", "exports", "none"]},
         "debug_id": {"$ref": "#/$defs/NullableString"},
-        "version_info": {"$ref": "#/$defs/NullableString"}
+        "version_info": {"$ref": "#/$defs/NullableString"},
+        "export_distances": {
+          "description": "Shortest local call distance from any exported function, keyed by function ID. Unreachable functions are omitted.",
+          "type": "object",
+          "propertyNames": {"pattern": "^[1-9][0-9]*$"},
+          "additionalProperties": {"$ref": "#/$defs/Count"}
+        }
       }
     },
     "Evidence": {

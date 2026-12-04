@@ -49,6 +49,20 @@ print(session.summary())
 session = patchlens.open("comparison.pldb")
 ```
 
+## Rank changes in a session
+
+```sh
+patchlens triage comparison.pldb --top 10
+patchlens --json triage comparison.pldb --top 5
+```
+
+Triage evaluates the rules against the saved comparison and writes findings, score contributions, and rule evidence to the session. `--top` limits the displayed rows. The Python session exposes the same ranked data. [Triage report schema](schemas/triage-v1.schema.json)
+
+```python
+for candidate in session.candidates(top=10):
+    print(candidate.rank, candidate.score, candidate.new.name, candidate.breakdown)
+```
+
 ## Test structural rules
 
 From a project checkout, run the five built-in rules against their positive and negative examples. Each example compares a pair of small synthetic PLX fixtures through the native matcher and differ.

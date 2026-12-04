@@ -1,16 +1,18 @@
 //! Populate the structural tables of a v1 comparison session.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque, btree_map::Entry};
 use std::path::Component;
 
 use differ::{BlockStatus, CallSite, DiffSummary, EdgeChangeKind, EditKind, FunctionDiff};
 use matcher::{FunctionMatch, MatchKind, MatchResult, Stage};
 use plx::{Edge, FuncId, FunctionDetail};
 use rusqlite::{Statement, Transaction, params};
+use serde_json::Value;
 
 use crate::{PairInput, PldbError, SideInput, view};
 
 type Functions<'a> = BTreeMap<FuncId, &'a FunctionDetail>;
+const EXPORTED_FUNCTION_FLAG: i64 = 64;
 
 #[derive(Clone, Copy)]
 enum Version {
@@ -69,11 +71,11 @@ pub(crate) fn populate(
         "INSERT INTO pair (id, path, status) VALUES (1, ?1, ?2)",
         params![pair.path, status],
     )?;
-    write_side(tx, Version::Old, &pair.old)?;
-    write_side(tx, Version::New, &pair.new)?;
-
     let old_functions = index_functions(pair.old.functions, Version::Old)?;
     let new_functions = index_functions(pair.new.functions, Version::New)?;
+    write_side(tx, Version::Old, &pair.old, &old_functions)?;
+    write_side(tx, Version::New, &pair.new, &new_functions)?;
+
     let mut diffs_by_pair = BTreeMap::new();
     for diff in diffs {
         if diffs_by_pair.insert((diff.old, diff.new), diff).is_some() {
@@ -174,6 +176,7 @@ fn write_side(
     tx: &Transaction<'_>,
     version: Version,
     side: &SideInput<'_>,
+    functions: &Functions<'_>,
 ) -> Result<(), PldbError> {
     let plx_path = side
         .plx_path
@@ -194,6 +197,16 @@ fn write_side(
             })
         })
         .transpose()?;
+    let mut program = view::program(side.program);
+    let distances = export_distances(functions);
+    if !distances.is_empty() {
+        program["export_distances"] = Value::Object(
+            distances
+                .into_iter()
+                .map(|(id, distance)| (id.0.to_string(), Value::from(distance)))
+                .collect(),
+        );
+    }
     tx.execute(
         "INSERT INTO side (pair_id, side, sha256, file_name, plx_path, program_json)
          VALUES (1, ?1, ?2, ?3, ?4, ?5)",
@@ -202,10 +215,40 @@ fn write_side(
             side.program.sha256,
             side.program.file_name,
             plx_path,
-            serde_json::to_string(&view::program(side.program))?
+            serde_json::to_string(&program)?
         ],
     )?;
     Ok(())
+}
+
+fn export_distances(functions: &Functions<'_>) -> BTreeMap<FuncId, usize> {
+    let mut distances = BTreeMap::new();
+    let mut frontier = VecDeque::new();
+    for (&id, detail) in functions {
+        if detail.function.flags & EXPORTED_FUNCTION_FLAG != 0
+            || detail.function.name_source == "export"
+        {
+            distances.insert(id, 0);
+            frontier.push_back(id);
+        }
+    }
+    // Starting every export at zero makes the first visit the shortest path.
+    while let Some(id) = frontier.pop_front() {
+        let distance = distances[&id] + 1;
+        for call in &functions[&id].calls {
+            if call.callee_ext.is_some() || call.kind == "import" {
+                continue;
+            }
+            if let Some(callee) = call.callee_id
+                && functions.contains_key(&callee)
+                && let Entry::Vacant(entry) = distances.entry(callee)
+            {
+                entry.insert(distance);
+                frontier.push_back(callee);
+            }
+        }
+    }
+    distances
 }
 
 fn index_functions(
@@ -581,6 +624,10 @@ fn validate_edits(
 
 #[cfg(test)]
 mod tests {
+    use plx::{Call, FunctionInfo, Program};
+    use rusqlite::Connection;
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -598,5 +645,133 @@ mod tests {
             call_names(&calls).unwrap(),
             r#"["helper","worker","worker"]"#
         );
+    }
+
+    fn function(
+        id: i64,
+        name_source: &str,
+        flags: i64,
+        calls: &[(Option<i64>, &str, Option<&str>)],
+    ) -> FunctionDetail {
+        let entry_rva = id * 16;
+        FunctionDetail {
+            function: FunctionInfo {
+                id: FuncId(id),
+                entry_rva,
+                name: Some(format!("fixture_{id}")),
+                name_source: name_source.to_owned(),
+                demangled: None,
+                size: 0,
+                n_blocks: 0,
+                n_insns: 0,
+                flags,
+            },
+            chunks: Vec::new(),
+            blocks: Vec::new(),
+            instructions: Vec::new(),
+            edges: Vec::new(),
+            calls: calls
+                .iter()
+                .enumerate()
+                .map(|(index, &(callee, kind, external))| Call {
+                    caller_id: FuncId(id),
+                    site_index: index as i64,
+                    site_rva: entry_rva + index as i64,
+                    callee_id: callee.map(FuncId),
+                    callee_ext: external.map(str::to_owned),
+                    kind: kind.to_owned(),
+                })
+                .collect(),
+            references: Vec::new(),
+            ir_summary: None,
+            tags: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn stores_side_local_shortest_export_distances_without_external_calls() {
+        let old_functions = [
+            function(8, "inferred", 0, &[]),
+            function(
+                1,
+                "dwarf",
+                EXPORTED_FUNCTION_FLAG,
+                &[
+                    (Some(2), "direct", None),
+                    (Some(5), "direct", Some("fixture!external")),
+                    (Some(77), "direct", None),
+                    (None, "indirect", None),
+                ],
+            ),
+            function(
+                2,
+                "inferred",
+                0,
+                &[(Some(3), "direct", None), (Some(8), "direct", None)],
+            ),
+            function(3, "pdb", 0, &[(Some(1), "tail", None)]),
+            function(
+                4,
+                "export",
+                0,
+                &[
+                    (Some(3), "indirect", None),
+                    (Some(8), "tail", None),
+                    (Some(6), "import", None),
+                ],
+            ),
+            function(5, "inferred", 0, &[]),
+            function(6, "inferred", 0, &[]),
+            function(7, "inferred", 0, &[(Some(1), "direct", None)]),
+        ];
+        let new_functions = [
+            function(1, "dwarf", 0, &[(Some(2), "direct", None)]),
+            function(2, "inferred", 0, &[]),
+        ];
+        let program = Program {
+            sha256: "a".repeat(64),
+            file_name: "fixture.bin".to_owned(),
+            file_size: 0,
+            format: "raw".to_owned(),
+            arch: "x86_64".to_owned(),
+            bits: 64,
+            endian: "le".to_owned(),
+            image_base: 0,
+            compiler: None,
+            symbol_source: "none".to_owned(),
+            debug_id: None,
+            version_info: None,
+        };
+        let pseudocode = BTreeMap::new();
+        let side = |functions| SideInput {
+            plx_path: None,
+            program: &program,
+            functions,
+            pseudocode: &pseudocode,
+        };
+        let pair = PairInput {
+            path: None,
+            old: side(&old_functions),
+            new: side(&new_functions),
+        };
+        let scratch = tempfile::tempdir().unwrap();
+        let output = scratch.path().join("fixture.pldb");
+        crate::write_session(&output, &pair, &MatchResult::default(), &[], "{}").unwrap();
+        let connection = Connection::open(output).unwrap();
+        let metadata = |version: &str| -> Value {
+            let row: String = connection
+                .query_row(
+                    "SELECT program_json FROM side WHERE side = ?",
+                    [version],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            serde_json::from_str(&row).unwrap()
+        };
+        assert_eq!(
+            metadata("old")["export_distances"],
+            json!({"1": 0, "2": 1, "3": 1, "4": 0, "8": 1})
+        );
+        assert_eq!(metadata("new"), view::program(&program));
     }
 }

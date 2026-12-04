@@ -1,0 +1,347 @@
+"""Evaluate local rule evidence and read or write a session's rankings."""
+
+import json
+import math
+import sqlite3
+from collections.abc import Iterable
+from dataclasses import dataclass
+from itertools import chain, groupby
+from pathlib import Path
+from typing import Any
+
+from patchlens import _core
+from patchlens.errors import PatchLensError
+from patchlens.rules import load_rules
+from patchlens.rules.evaluator import evaluate
+from patchlens.rules.loader import load_rule
+from patchlens.rules.model import Rule, RuleHit
+from patchlens.session import Candidate, CandidateEndpoint, _invalid, _read_database
+from patchlens.session._views import decode_function_view
+
+_MARKER = "scoring_version"
+_SCORING_VERSION = "1"
+_SCORE_TERMS = ("rules", "magnitude", "reach", "advisory", "noise")
+_NOISE_TAGS = frozenset({"stack_cookie", "cfg_check", "spectre_fence", "wil_telemetry"})
+_EXPORT = 64
+
+_Record = dict[str, Any]
+_Identity = tuple[str, list[tuple[int, str, str]]]
+_Rules = str | Path | Iterable[Rule] | None
+
+
+@dataclass(frozen=True, slots=True)
+class _EndpointStats:
+    blocks: int
+    insns: int
+    flags: int
+
+
+def triage_session(
+    path: Path,
+    *,
+    advisory: str | None = None,
+    rules: _Rules = None,
+    llm: bool = False,
+    limit: int = -1,
+) -> list[Candidate]:
+    """Evaluate the current function views and atomically replace their rankings."""
+    if llm:
+        raise PatchLensError("LLM triage is not available yet", exit_code=1)
+    if advisory is not None and (not isinstance(advisory, str) or not advisory.strip()):
+        raise PatchLensError(
+            "The advisory label must be a nonempty string", exit_code=1
+        )
+    selected = _choose_rules(rules)
+    with _read_database(path) as db:
+        try:
+            identity = _identity(db, path)
+            candidates = _score_inputs(db, selected)
+            payload = json.dumps(
+                {
+                    "created_at": identity[0],
+                    "sides": identity[1],
+                    "candidates": candidates,
+                },
+                allow_nan=False,
+            )
+        except (
+            KeyError,
+            TypeError,
+            ValueError,
+            OverflowError,
+            RecursionError,
+        ) as error:
+            raise _invalid(path, f"invalid scoring input: {error}") from error
+
+    try:
+        _core.score_session(str(path), payload, "{}")
+    except (OSError, ValueError) as error:
+        raise _invalid(path, f"could not update scores: {error}") from error
+
+    try:
+        with _read_database(path) as db:
+            if _identity(db, path) != identity or not _has_scores(db, path):
+                raise _invalid(path, "session was replaced during triage")
+            return _candidate_rows(db, path, limit)
+    except PatchLensError as error:
+        if error.exit_code == 2:
+            raise _invalid(path, "session became unavailable during triage") from error
+        raise
+
+
+def read_candidates(path: Path, top: int) -> list[Candidate]:
+    """Return a limited view of the saved ranking, scoring on first use."""
+    if type(top) is not int or top < 0:
+        raise PatchLensError(
+            "The candidate limit must be a nonnegative integer", exit_code=1
+        )
+    if top == 0:
+        return []
+    limit = min(top, (1 << 63) - 1)
+    with _read_database(path) as db:
+        if _has_scores(db, path):
+            return _candidate_rows(db, path, limit)
+    return triage_session(path, limit=limit)
+
+
+def _choose_rules(rules: _Rules) -> tuple[Rule, ...]:
+    if rules is None:
+        return load_rules()
+    if isinstance(rules, (str, Path)):
+        path = Path(rules).expanduser()
+        return (load_rule(path),) if path.is_file() else load_rules(path)
+    try:
+        selected = tuple(rules)
+    except TypeError as error:
+        raise PatchLensError(
+            "Expected a local rule path or an iterable of rules", exit_code=1
+        ) from error
+    if not all(isinstance(rule, Rule) for rule in selected):
+        raise PatchLensError(
+            "Expected a local rule path or an iterable of rules", exit_code=1
+        )
+    if len({rule.id for rule in selected}) != len(selected):
+        raise PatchLensError("Rule IDs must be unique", exit_code=1)
+    return tuple(sorted(selected, key=lambda rule: rule.id))
+
+
+def _identity(db: sqlite3.Connection, path: Path) -> _Identity:
+    row = db.execute("SELECT value FROM meta WHERE key = 'created_at'").fetchone()
+    if row is None or not isinstance(row[0], str) or not row[0]:
+        raise _invalid(path, "missing session creation timestamp")
+    sides = db.execute(
+        "SELECT pair_id, side, sha256 FROM side ORDER BY pair_id, side"
+    ).fetchall()
+    return row[0], sides
+
+
+def _has_scores(db: sqlite3.Connection, path: Path) -> bool:
+    row = db.execute("SELECT value FROM meta WHERE key = ?", (_MARKER,)).fetchone()
+    if row is None:
+        return False
+    if row[0] != _SCORING_VERSION:
+        raise _invalid(path, f"unsupported scoring version {row[0]!r}")
+    return True
+
+
+def _nonnegative(value: object, field: str) -> int:
+    if type(value) is not int or value < 0:
+        raise ValueError(f"expected a nonnegative integer for {field}")
+    return value
+
+
+def _finite(value: object, field: str) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+    ):
+        raise ValueError(f"expected a finite number for {field}")
+    return float(value)
+
+
+def _side_stats(side: _Record | None, fid: int | None) -> _EndpointStats:
+    if fid is None and side is None:
+        return _EndpointStats(0, 0, 0)
+    if fid is None or side is None or side["function"]["id"] != fid:
+        raise ValueError("function view endpoint does not match its relation")
+    function = side["function"]
+    return _EndpointStats(
+        _nonnegative(function["n_blocks"], "n_blocks"),
+        _nonnegative(function["n_insns"], "n_insns"),
+        _nonnegative(function["flags"], "function flags"),
+    )
+
+
+def _export_maps(db: sqlite3.Connection) -> dict[tuple[int, str], dict[str, int]]:
+    result = {}
+    for pair, side, data in db.execute("SELECT pair_id, side, program_json FROM side"):
+        program = json.loads(data)
+        if not isinstance(program, dict):
+            raise ValueError("invalid program metadata")
+        if "export_distances" not in program:
+            continue
+        distances = program["export_distances"]
+        if not isinstance(distances, dict):
+            raise ValueError("invalid export_distances metadata")
+        result[pair, side] = {
+            fid: _nonnegative(distance, "export distance")
+            for fid, distance in distances.items()
+        }
+    return result
+
+
+def _score_inputs(db: sqlite3.Connection, rules: tuple[Rule, ...]) -> list[_Record]:
+    exports = _export_maps(db)
+    result = []
+    rows = db.execute(
+        """SELECT fm.id, fm.pair_id, fm.old_fid, fm.new_fid, ds.match_id, fv.view_zst
+           FROM function_match AS fm
+           LEFT JOIN diff_summary AS ds ON ds.match_id = fm.id
+           LEFT JOIN function_view AS fv ON fv.match_id = fm.id
+           WHERE fm.changed = 1 ORDER BY fm.id"""
+    )
+    for match_id, pair, old_fid, new_fid, summary_id, payload in rows:
+        if summary_id is None:
+            raise ValueError(f"missing summary for match {match_id}")
+        if payload is None:
+            view = None
+            # The scorer can approximate size from the legacy block rows.
+            old = new = _EndpointStats(0, 0, 0)
+        else:
+            if not isinstance(payload, bytes):
+                raise ValueError(f"invalid function view for match {match_id}")
+            view = decode_function_view(payload)
+            old = _side_stats(view["old"], old_fid)
+            new = _side_stats(view["new"], new_fid)
+        side, fid, flags = (
+            ("new", new_fid, new.flags)
+            if new_fid is not None
+            else ("old", old_fid, old.flags)
+        )
+        distances = exports.get((pair, side))
+        distance = (
+            (0 if flags & _EXPORT else None)
+            if distances is None
+            else distances.get(str(fid))
+        )
+        hits = []
+        if view is not None:
+            for rule in rules:
+                when = evaluate(rule, view)
+                if when is not None:
+                    hits.append(
+                        {
+                            "rule_id": when.rule_id,
+                            "weight": rule.weight,
+                            "strength": when.strength,
+                            "cwe": rule.cwe,
+                            "evidence": when.evidence,
+                        }
+                    )
+        result.append(
+            {
+                "match_id": match_id,
+                "old_blocks": old.blocks,
+                "new_blocks": new.blocks,
+                "old_insns": old.insns,
+                "new_insns": new.insns,
+                "export_distance": distance,
+                "noise": 0.0 if view is None else _noise_fraction(view),
+                "hits": hits,
+            }
+        )
+    return result
+
+
+def _noise_fraction(view: _Record) -> float:
+    """Estimate the fraction of changed instruction sites covered by local noise tags."""
+    sides = {name: view[name] for name in ("old", "new") if view[name] is not None}
+    tagged = {
+        (name, tag["block_id"])
+        for name, side in sides.items()
+        for tag in side["tags"]
+        if tag["tag"] in _NOISE_TAGS and tag["block_id"] is not None
+    }
+    if not tagged:
+        return 0.0
+    diff = view["diff"]
+    if diff is not None:
+        sites = {
+            (name, row["block"], row["rva"])
+            for edit in diff["insns"]
+            for name in sides
+            if (row := edit[name]) is not None
+        }
+    elif len(sides) == 1:
+        name, side = next(iter(sides.items()))
+        sites = {(name, row["block_id"], row["rva"]) for row in side["instructions"]}
+    else:
+        # Related functions without an alignment have no localized edit evidence.
+        return 0.0
+    return (
+        sum((name, block) in tagged for name, block, _ in sites) / len(sites)
+        if sites
+        else 0.0
+    )
+
+
+def _candidate_rows(db: sqlite3.Connection, path: Path, limit: int) -> list[Candidate]:
+    db.row_factory = sqlite3.Row
+    rows = db.execute(
+        """WITH ranked AS (
+               SELECT f.id, f.rank, f.score, f.match_id, f.breakdown, f.cwe,
+                      fm.old_name, fm.old_rva, fm.new_name, fm.new_rva
+               FROM finding AS f JOIN function_match AS fm ON fm.id = f.match_id
+               ORDER BY f.rank, f.match_id LIMIT ?
+           )
+           SELECT ranked.*, rh.rule_id, rh.strength, rh.evidence
+           FROM ranked LEFT JOIN rule_hit AS rh ON rh.finding_id = ranked.id
+           ORDER BY ranked.rank, ranked.match_id, rh.rule_id""",
+        (limit,),
+    )
+    candidates = []
+    try:
+        for _, group in groupby(rows, key=lambda row: row["id"]):
+            first = next(group)
+            hits = tuple(
+                _rule_hit(row)
+                for row in chain((first,), group)
+                if row["rule_id"] is not None
+            )
+            breakdown = json.loads(first["breakdown"])
+            if not isinstance(breakdown, dict) or breakdown.keys() != set(_SCORE_TERMS):
+                raise ValueError("invalid score breakdown")
+            cwe = [] if first["cwe"] is None else json.loads(first["cwe"])
+            if not isinstance(cwe, list) or not all(
+                isinstance(item, str) for item in cwe
+            ):
+                raise ValueError("invalid finding CWE list")
+            candidates.append(
+                Candidate(
+                    rank=first["rank"],
+                    score=_finite(first["score"], "score"),
+                    match_id=first["match_id"],
+                    old=CandidateEndpoint(first["old_name"], first["old_rva"]),
+                    new=CandidateEndpoint(first["new_name"], first["new_rva"]),
+                    rules=hits,
+                    cwe=tuple(sorted(set(cwe))),
+                    breakdown={
+                        term: _finite(breakdown[term], term) for term in _SCORE_TERMS
+                    },
+                )
+            )
+    except (TypeError, ValueError, OverflowError, RecursionError) as error:
+        raise _invalid(path, f"invalid stored ranking: {error}") from error
+    return candidates
+
+
+def _rule_hit(row: sqlite3.Row) -> RuleHit:
+    evidence = json.loads(row["evidence"])
+    if not isinstance(evidence, list) or not all(
+        isinstance(item, dict) for item in evidence
+    ):
+        raise ValueError("invalid stored rule evidence")
+    return RuleHit(
+        row["rule_id"], _finite(row["strength"], "rule strength"), tuple(evidence)
+    )

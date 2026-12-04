@@ -4,9 +4,11 @@ import os
 import sqlite3
 import subprocess
 from contextlib import closing
+from math import fsum
 from pathlib import Path
 from time import perf_counter
 
+import patchlens
 import pytest
 from patchlens import _core
 from patchlens.backends.ghidra.backend import GhidraBackend
@@ -21,6 +23,13 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGETS = ("elf-x86_64-gcc", "elf-x86_64-clang", "elf-aarch64", "pe-x64")
 SHARED_NAMES = {f"patchlens_shared_{index:02d}" for index in range(22)}
 PDB_NAMES = {"patchlens_case", *SHARED_NAMES}
+TOP_ONE_CASES = {
+    "added-length-check",
+    "integer-overflow-check",
+    "null-check",
+    "safer-api",
+    "feature-flag",
+}
 
 
 @pytest.fixture(scope="module")
@@ -109,6 +118,10 @@ def test_all_generated_binaries_export_and_validate(
 
     rules = load_rules()
     active = {rule.id for rule in rules}
+    patch_cases = {case["id"] for case in truth["cases"] if case["kind"] == "patch"}
+    assert len(patch_cases) == 13
+    assert TOP_ONE_CASES <= patch_cases
+    assert {f"generic.{case_id}" for case_id in TOP_ONE_CASES} <= active
     for case in truth["cases"]:
         case_id = case["id"]
         session = tmp_path / f"{case_id}.pldb"
@@ -141,6 +154,54 @@ def test_all_generated_binaries_export_and_validate(
             {f"generic.{case_id}"} & active if case["kind"] == "patch" else set()
         )
         assert hits == expected_hits, (target, case_id, hits, expected_hits)
+        if case_id in patch_cases:
+            _assert_triage(
+                session,
+                case["fixed_functions"],
+                max_rank=1 if case_id in TOP_ONE_CASES else 5,
+                context=(target, case_id),
+            )
+
+
+def _assert_triage(
+    session: Path,
+    fixed_functions: list[str],
+    *,
+    max_rank: int,
+    context: tuple[str, str],
+) -> None:
+    candidates = patchlens.open(session).triage()
+    assert fixed_functions and candidates, context
+    assert [entry.rank for entry in candidates] == list(
+        range(1, len(candidates) + 1)
+    ), context
+    for entry in candidates:
+        assert set(entry.breakdown) == {
+            "rules",
+            "magnitude",
+            "reach",
+            "advisory",
+            "noise",
+        }, (context, entry)
+        assert entry.breakdown["advisory"] == 0.0, (context, entry)
+        assert entry.score == pytest.approx(
+            fsum(entry.breakdown.values()), abs=1e-9, rel=0
+        ), (
+            context,
+            entry,
+        )
+    for name in fixed_functions:
+        fixed = [
+            entry
+            for entry in candidates
+            if entry.old.name == name and entry.new.name == name
+        ]
+        assert len(fixed) == 1, (context, name, candidates)
+        assert fixed[0].old.rva is not None and fixed[0].new.rva is not None, (
+            context,
+            fixed,
+        )
+        assert fixed[0].rank <= max_rank, (context, max_rank, fixed)
 
 
 def _dump_without_timestamp(path: Path) -> list[str]:
