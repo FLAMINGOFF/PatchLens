@@ -891,7 +891,7 @@ pub struct FunctionMatch {
     pub evidence: Vec<Evidence>,
 }
 pub struct MatchResult { pub matches: Vec<FunctionMatch>, pub stats: MatchStats }
-pub fn match_functions(old: Side, new: Side, cfg: &MatchConfig) -> MatchResult;
+pub fn match_functions(old: Side, new: Side, cfg: &MatchConfig) -> Result<MatchResult, PlxError>;
 
 // crates/differ
 pub fn diff_function(old: &FunctionDetail, new: &FunctionDetail,
@@ -920,6 +920,13 @@ PLX 读取连接采用只读模式。程序、函数、调用图和函数详情�
 - M1-05 的 `match_anchors` 按名称、精确哈希、唯一引用顺序选择一对一锚点，输出按旧版和新版 FuncId 排序。每对包含产生该锚点的 `Stage` 和证据。M1-06 的完整匹配流程以这些锚点为起点。
 - 名称锚点来自有明确来源的函数名。还原 Itanium 与 MSVC C++ 名称，保留作用域和参数签名，并清理已知的编译器克隆后缀。哈希和引用键的唯一性在每侧完整函数集合内计算。相同阶段得出的矛盾配对交给后续匹配阶段，两侧存在冲突的可信名称时保留两侧未配对状态。
 - 仅有字面常量的引用键还需要指令助记符计数佐证。匹配需要两侧都有指令且计数相同。对于两侧均为单基本块的函数，也允许单侧各多出一条 `push`、`mov` 和 `pop`，以兼容简单的栈帧建立与恢复。
+
+完整函数匹配约定
+
+- `match_functions` 从只读 PLX 快照读取两侧函数及调用图，读取失败时返回 `PlxError`。每个阶段输出一对一结果，保留证据并按 FuncId 排序。合法且一对一的外部种子先于自动锚点。缺失端点或与另一有效种子冲突的外部种子被忽略。M1-06 输出 `Matched` 关系和分阶段计数。非一对一关系在 M1-07 加入。
+- 调用图传播沿实际解析的内部调用向调用者和被调用者扩展。相同调用点次序单独记为证据。每侧待配邻域最多 32 个函数时才交叉组合候选，较大的邻域仍利用次序证据。传播在候选较少时允许较低的相似度，并优先接受置信度较高且两端仍可用的候选。每次指派的新配对回到传播，直到无法新增配对。
+- 默认 `top_k` 为 16。候选召回使用 MinHash 的四项分桶并以精确指令签名和结构规模补充。每个旧函数最多召回 `4 × top_k` 个初选候选，随后按分数保留 `top_k` 个。全局指派默认相似度阈值为 0.56。权重为助记符直方图 0.25、n-gram 0.24、CFG 0.24、引用集合 0.17、MinHash 0.07、归一化哈希 0.03。按有观测值的权重归一化。
+- 置信度使用带阶段先验的 logistic 公式。差距项比较两端可用的最佳替代候选，一致度计算已配对邻居的有向关系交并比。候选图按连通分量指派。最多 48 个端点的分量用有虚拟未匹配节点的浮点匈牙利算法最大化总置信度，其余分量按置信度贪心处理，并要求两端的次佳置信度均不超过首选的 90%。小分量上限限制计算量，浮点代价保留置信度差异。
 
 Python 与 Rust 的接口
 Rust 扩展 patchlens._core 只暴露下面五个函数，参数和返回值都是基本类型或 JSON 字符串；耗时的调用在执行期间释放 GIL。
@@ -1054,6 +1061,7 @@ PatchBench bench/manifests	真实 CVE 的补丁前后版本，覆盖 Windows、L
 
 13 种补丁模式对应“安全补丁模式库”一节的表；6 个噪声对照分别是只改编译选项、函数重排、新增遥测调用、开启栈 cookie、只改版本号、改变内联决策。
 构建目标：ELF x86_64（gcc 与 clang，-O2）、PE x64 加 PDB、ELF aarch64，每个目标都出带符号和去符号两版。
+未被调用的公共辅助函数仍有可供去符号分析使用的原生展开条目。ELF 显式开启异步展开表。PE 仅对公共辅助函数的编译单元保留帧指针并开启展开表，原补丁用例的编译选项保持一致。测试以同侧带符号版的 RVA 核对去符号版的函数边界和推断来源。
 PE 在 Linux 上生成：样本写成不依赖 Windows SDK 的独立 C 代码，用 clang --target=x86_64-pc-windows-msvc 编译、lld-link /DEBUG 链接出 PDB；用到的 Windows API（例如 ProbeForRead、memcpy_s）在样本里写同名桩函数。
 可复现：固定 SOURCE_DATE_EPOCH，加 -ffile-prefix-map，PE 加 /Brepro；manifest.json 记录每个产物的 SHA-256。
 just synth 默认输出到 testdata/synth/out/。每个产物按 <样本>/<目标>/<old 或 new>/<debug 或 stripped>/ 组织；manifest.json 按相对路径记录目标、版本、符号状态与 SHA-256。源目录中的 truth.json 用 schemas/synth-truth-v1.schema.json 校验。

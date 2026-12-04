@@ -32,8 +32,12 @@ def compile_object(
     flags = list(COMMON_FLAGS)
     if target == "pe-x64":
         flags.append("-gcodeview")
+        if source.name == "common.c":
+            # Give even retained, uncalled helpers native PE unwind entries.
+            flags.extend(("-fno-omit-frame-pointer", "-funwind-tables"))
     else:
-        flags.append("-fPIC")
+        # Keep function boundaries available without DWARF, including leaf helpers.
+        flags.extend(("-fPIC", "-fasynchronous-unwind-tables"))
     if source.stem == "compiler-options":
         flags.append("-fno-omit-frame-pointer" if new else "-fomit-frame-pointer")
     if source.stem == "function-layout" and target == "elf-x86_64-gcc":

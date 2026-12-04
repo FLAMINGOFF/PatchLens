@@ -425,6 +425,7 @@ dependencies = [
  "msvc-demangler",
  "plx",
  "proptest",
+ "rayon",
  "rusqlite",
  "tempfile",
 ]

@@ -10,6 +10,7 @@ cpp_demangle = "0.6"
 features = { path = "../features" }
 msvc-demangler = "0.11"
 plx = { path = "../plx" }
+rayon = "1.11"
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }

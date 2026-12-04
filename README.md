@@ -36,11 +36,15 @@ Rust callers can run `features::compute(&plx, &FeatureConfig::default())` to com
 
 With features from each PLX, `matcher::match_anchors` finds one-to-one pairs using names, exact hashes, and unique reference signatures. Each anchor records the stage and the evidence used to select it.
 
+`matcher::match_functions` uses those anchors to propagate through resolved calls and assign the remaining candidates by similarity and confidence. It accepts optional known pairs through `MatchConfig::seed_pairs` and returns stable, one-to-one results with their evidence.
+
 ## Synthetic samples
 
 With Docker running, `just synth` builds debug and stripped sample pairs for ELF x86_64 (GCC and Clang), ELF aarch64, and PE x64 with PDBs. It writes the artifacts and their SHA-256 manifest to `testdata/synth/out/`. The toolchain image uses `linux/amd64`, so hosts with other architectures need amd64 emulation enabled in Docker.
 
 Use `just synth <output-directory> --no-cache` for a clean build in a separate directory. Each build verifies the target matrix, debug data, hashes, and the expected behavior and compiled differences in the six noise controls. [Ground truth](testdata/synth/truth.json)
+
+Stripped samples retain native unwind tables so Ghidra can recover boundaries for the uncalled shared helpers. The corpus test checks their inferred entries against the same-side debug build.
 
 ## Ghidra structural export
 
@@ -53,6 +57,8 @@ just test-ghidra
 ```
 
 For end-to-end Rust reader verification, set `PATCHLENS_PLX_CORPUS` to a fresh writable directory when running `just test-ghidra`. Keep that setting for `cargo test --locked -p plx --test generated_corpus -- --ignored`, which checks every file from the generated corpus through the Rust API.
+
+With the same PLX corpus, run `cargo test --locked -p matcher --test generated_corpus -- --ignored --nocapture` to check precision, F1, and determinism. Set `PATCHLENS_MATCHER_PREDICTIONS` to a new TSV path when running this test to save predictions. With `llvm-pdbutil` available, run `uv run --locked --no-sync python scripts/bench_matcher_synth.py <manifest.json> <predictions.tsv>` to measure them using the synthetic baseline's metrics.
 
 The Python backend exports structural PLX v1 data. `GhidraBackend(cache_dir).export_cached(binary)` reuses validated results and the corresponding Ghidra project. The cache records the input SHA-256, backend version, analysis options, and local symbol inputs. Pass `SymbolConfig(directory=...)` to select a directory containing a same-stem PDB or a detached ELF debug file.
 

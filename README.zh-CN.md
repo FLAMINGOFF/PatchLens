@@ -34,11 +34,15 @@ Rust 调用者可用 `features::compute(&plx, &FeatureConfig::default())` 计算
 
 使用两份 PLX 对应的特征，`matcher::match_anchors` 可根据函数名、精确哈希和唯一引用签名生成一对一锚点。每对锚点记录匹配阶段及所用证据。
 
+`matcher::match_functions` 从锚点沿已解析的调用传播，再根据相似度和置信度指派剩余候选。可通过 `MatchConfig::seed_pairs` 添加已知配对，返回按稳定顺序排列的一对一配对及其证据。
+
 ## 合成样本
 
 启动 Docker 后运行 `just synth`，可构建 ELF x86_64（GCC 和 Clang）、ELF aarch64 和带 PDB 的 PE x64 样本。各目标均有带符号和去符号版本，产物与 SHA-256 清单写入 `testdata/synth/out/`。工具链镜像使用 `linux/amd64`，其他架构的主机需要在 Docker 中启用 amd64 模拟。
 
 运行 `just synth <输出目录> --no-cache` 可在独立目录中干净构建。每次构建都会验证目标组合、调试信息、哈希，以及六类噪声对照的行为和预期编译差异。[合成样本真值](testdata/synth/truth.json)
+
+去符号样本保留原生展开表，供 Ghidra 恢复未被调用的公共辅助函数边界。语料测试用同侧带符号版本核对这些推断入口。
 
 ## Ghidra 结构导出
 
@@ -51,6 +55,8 @@ just test-ghidra
 ```
 
 验证导出和 Rust 读取链路时，将 `PATCHLENS_PLX_CORPUS` 指向新的可写目录，再运行 `just test-ghidra`。保持同一设置运行 `cargo test --locked -p plx --test generated_corpus -- --ignored`，可用 Rust API 检查生成语料的每个文件。
+
+使用同一套 PLX 运行 `cargo test --locked -p matcher --test generated_corpus -- --ignored --nocapture`，可检查精确率、F1 和确定性。运行前将 `PATCHLENS_MATCHER_PREDICTIONS` 指向一个新 TSV 路径，测试会保存配对结果。安装 `llvm-pdbutil` 后，可运行 `uv run --locked --no-sync python scripts/bench_matcher_synth.py <manifest.json> <predictions.tsv>`，按合成基线的口径计算指标。
 
 Python 后端导出 PLX v1 结构数据。`GhidraBackend(cache_dir).export_cached(binary)` 会复用已校验的结果和对应的 Ghidra 工程。缓存记录输入文件的 SHA-256、后端版本、分析选项和本地符号输入。可通过 `SymbolConfig(directory=...)` 指定包含同名 PDB 或独立 ELF 调试文件的本地目录。
 

@@ -16,10 +16,8 @@ pytestmark = pytest.mark.ghidra
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = ("elf-x86_64-gcc", "elf-x86_64-clang", "elf-aarch64", "pe-x64")
-PDB_NAMES = {
-    "patchlens_case",
-    *(f"patchlens_shared_{index:02d}" for index in range(22)),
-}
+SHARED_NAMES = {f"patchlens_shared_{index:02d}" for index in range(22)}
+PDB_NAMES = {"patchlens_case", *SHARED_NAMES}
 
 
 @pytest.fixture(scope="module")
@@ -51,6 +49,8 @@ def test_all_generated_binaries_export_and_validate(
     assert len(entries) == len(truth["cases"]) * 4
 
     saved_root = os.environ.get("PATCHLENS_PLX_CORPUS")
+    debug_helpers: dict[tuple[str, str], set[int]] = {}
+    stripped_entries: dict[tuple[str, str], set[int]] = {}
     for index, entry in enumerate(entries):
         binary = corpus / entry["path"]
         assert hashlib.sha256(binary.read_bytes()).hexdigest() == entry["sha256"]
@@ -74,14 +74,33 @@ def test_all_generated_binaries_export_and_validate(
             )
             assert connection.execute("SELECT COUNT(*) FROM function").fetchone()[0] > 0
             assert connection.execute("SELECT COUNT(*) FROM insn").fetchone()[0] > 0
+            key = (entry["case_id"], entry["side"])
+            functions = connection.execute(
+                "SELECT entry_rva, name, name_source FROM function"
+            ).fetchall()
+            if entry["symbols"] == "debug":
+                debug_helpers[key] = {
+                    rva for rva, name, _ in functions if name in SHARED_NAMES
+                }
+                assert len(debug_helpers[key]) == len(SHARED_NAMES), entry["path"]
+            else:
+                assert all(name not in SHARED_NAMES for _, name, _ in functions)
+                stripped_entries[key] = {
+                    rva for rva, _, source in functions if source == "inferred"
+                }
             if target == "pe-x64" and entry["symbols"] == "debug":
                 assert connection.execute(
                     "SELECT symbol_source FROM program"
                 ).fetchone() == ("pdb",)
-                names = {
-                    row[0] for row in connection.execute("SELECT name FROM function")
-                }
+                names = {name for _, name, _ in functions}
                 assert PDB_NAMES <= names, (entry["path"], sorted(PDB_NAMES - names))
+
+    # Compare same-side siblings. Native unwind metadata should recover these
+    # uncalled functions even though their names are absent from stripped files.
+    assert debug_helpers.keys() == stripped_entries.keys()
+    for key, expected in debug_helpers.items():
+        missing = expected - stripped_entries[key]
+        assert not missing, (target, key, sorted(missing))
 
 
 def _dump_without_timestamp(path: Path) -> list[str]:

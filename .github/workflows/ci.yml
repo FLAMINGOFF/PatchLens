@@ -114,7 +114,7 @@ jobs:
         env:
           PATCHLENS_PLX_CORPUS: ${{ runner.temp }}/patchlens-ghidra-plx
         run: cargo test --locked -p plx --test generated_corpus -- --ignored
-      - name: Measure anchor precision on the generated PLX corpus
+      - name: Measure matcher accuracy and determinism on the generated PLX corpus
         env:
           PATCHLENS_PLX_CORPUS: ${{ runner.temp }}/patchlens-ghidra-plx
         run: cargo test --locked -p matcher --test generated_corpus -- --ignored --nocapture
