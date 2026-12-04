@@ -362,6 +362,98 @@ def fetch_linux_files(
     _emit_fetch(settings, result)
 
 
+@fetch_cli.command("firmware")
+def fetch_firmware_files(
+    ctx: typer.Context,
+    old: Annotated[
+        str,
+        typer.Option(
+            "--old",
+            help="Old image: a file or https URL. 旧版镜像：文件或 https 地址。",
+        ),
+    ],
+    new: Annotated[
+        str,
+        typer.Option(
+            "--new",
+            help="New image: a file or https URL. 新版镜像：文件或 https 地址。",
+        ),
+    ],
+    out: Annotated[
+        Path, typer.Option("-o", "--out", help="Output directory. 输出目录。")
+    ],
+    old_sha256: Annotated[
+        str | None,
+        typer.Option(
+            "--old-sha256",
+            help="Expected SHA-256 of the old image. 旧版镜像的 SHA-256。",
+        ),
+    ] = None,
+    new_sha256: Annotated[
+        str | None,
+        typer.Option(
+            "--new-sha256",
+            help="Expected SHA-256 of the new image. 新版镜像的 SHA-256。",
+        ),
+    ] = None,
+    unblob: Annotated[
+        Path | None,
+        typer.Option(
+            "--unblob",
+            help="unblob executable. Defaults to PATCHLENS_UNBLOB, then PATH. "
+            "unblob 可执行文件，默认取 PATCHLENS_UNBLOB，其次是 PATH。",
+        ),
+    ] = None,
+    refresh: Annotated[
+        bool,
+        typer.Option("--refresh", help="Bypass cached downloads. 不使用已缓存的下载。"),
+    ] = False,
+    json_output: Annotated[
+        bool | None, typer.Option("--json/--no-json", help="Output JSON. 输出 JSON。")
+    ] = None,
+) -> None:
+    """Unpack two firmware images and list changed ELF files. 解包两版固件并列出变化的 ELF 文件。"""
+    from patchlens.fetch import fetch_firmware
+
+    settings = _settings(ctx, json_output=json_output)
+    result = _invoke(
+        settings,
+        lambda: fetch_firmware(
+            old,
+            new,
+            out,
+            cache_dir=settings.cache_dir,
+            old_sha256=old_sha256,
+            new_sha256=new_sha256,
+            unblob=[str(unblob)] if unblob is not None else None,
+            refresh=refresh,
+        ),
+    )
+    if settings.verbosity >= 0:
+        chinese = settings.lang == "zh-CN"
+        for side in ("old", "new"):
+            if not result.data[side]["complete"]:
+                name = result.data[side]["image"]["name"]
+                typer.echo(
+                    f"unblob 解包 {name} 时有错误，结果可能不完整"
+                    if chinese
+                    else f"unblob reported errors for {name}; the files may be incomplete",
+                    err=True,
+                )
+        files = result.data["files"]
+        typer.echo(
+            f"变化的 ELF 文件：{len(files)}"
+            if chinese
+            else f"Changed ELF files: {len(files)}",
+            err=True,
+        )
+        labels = {"changed": "修改", "added": "新增", "removed": "删除"}
+        for item in files:
+            status = labels[item["status"]] if chinese else item["status"]
+            typer.echo(f"  {status}\t{item['path']}", err=True)
+    _emit_fetch(settings, result)
+
+
 def _emit_fetch(settings: Settings, result: "FetchResult") -> None:
     if settings.verbosity > 0:
         label = (

@@ -81,7 +81,7 @@ mypy_path = "python"
 files = ["python", "scripts", "tests", "testdata/synth"]
 
 [tool.pytest.ini_options]
-addopts = "-m 'not (ghidra or network or ida or binja or browser)'"
+addopts = "-m 'not (ghidra or network or ida or binja or browser or unblob)'"
 pythonpath = ["."]
 testpaths = ["tests"]
 markers = [
@@ -90,4 +90,5 @@ markers = [
     "network: requires access to an external service",
     "ida: requires a licensed IDA installation",
     "binja: requires a licensed Binary Ninja installation",
+    "unblob: requires unblob and its SquashFS extractor",
 ]

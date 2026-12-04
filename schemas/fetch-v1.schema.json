@@ -1,8 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "PatchLens fetch manifest v1",
-  "description": "fetch.json written by `patchlens fetch windows` or `patchlens fetch linux`. With --json, the command prints the same object with the absolute manifest path.",
-  "oneOf": [{ "$ref": "#/$defs/windows" }, { "$ref": "#/$defs/linux" }],
+  "description": "fetch.json written by `patchlens fetch windows`, `patchlens fetch linux` or `patchlens fetch firmware`. With --json, the command prints the same object with the absolute manifest path.",
+  "oneOf": [
+    { "$ref": "#/$defs/windows" },
+    { "$ref": "#/$defs/linux" },
+    { "$ref": "#/$defs/firmware" }
+  ],
   "$defs": {
     "windows": {
       "type": "object",
@@ -91,6 +95,49 @@
         }
       }
     },
+    "firmware": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema", "patchlens_version", "source", "unblob", "old", "new", "summary", "files"
+      ],
+      "properties": {
+        "schema": { "const": "patchlens.fetch/v1" },
+        "patchlens_version": { "type": "string", "minLength": 1 },
+        "manifest": { "type": "string", "minLength": 1 },
+        "source": { "const": "firmware" },
+        "unblob": { "type": "string", "minLength": 1 },
+        "old": { "$ref": "#/$defs/firmwareSide" },
+        "new": { "$ref": "#/$defs/firmwareSide" },
+        "summary": {
+          "description": "Counts of all extracted regular files by path, ELF or not.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["unchanged", "changed", "added", "removed"],
+          "properties": {
+            "unchanged": { "type": "integer", "minimum": 0 },
+            "changed": { "type": "integer", "minimum": 0 },
+            "added": { "type": "integer", "minimum": 0 },
+            "removed": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "files": {
+          "description": "ELF files whose content changed, or that exist in only one version.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "status", "old", "new"],
+            "properties": {
+              "path": { "$ref": "#/$defs/packagePath" },
+              "status": { "enum": ["changed", "added", "removed"] },
+              "old": { "$ref": "#/$defs/firmwareFile" },
+              "new": { "$ref": "#/$defs/firmwareFile" }
+            }
+          }
+        }
+      }
+    },
     "cve": { "type": "string", "pattern": "^CVE-[0-9]{4}-[0-9]{4,}$" },
     "impact": {
       "enum": ["rce", "eop", "info_disclosure", "dos", "bypass", "spoofing", "tampering", null]
@@ -167,6 +214,41 @@
         "package": { "$ref": "#/$defs/download" },
         "debug_package": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/download" }] }
       }
+    },
+    "firmwareSide": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image", "complete", "files", "skipped"],
+      "properties": {
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "sha256", "size", "url"],
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "size": { "type": "integer", "minimum": 0 },
+            "url": { "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^https://" }] }
+          }
+        },
+        "complete": { "type": "boolean" },
+        "files": { "type": "integer", "minimum": 0 },
+        "skipped": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "firmwareFile": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "sha256"],
+          "properties": {
+            "path": { "$ref": "#/$defs/outputPath" },
+            "sha256": { "$ref": "#/$defs/sha256" }
+          }
+        }
+      ]
     },
     "elf": {
       "oneOf": [

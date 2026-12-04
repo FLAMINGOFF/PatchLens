@@ -24,6 +24,9 @@ test:
 test-ghidra:
     uv run --locked --no-sync pytest -m "ghidra and not network"
 
+test-unblob:
+    uv run --locked --no-sync pytest -m "unblob and not network"
+
 build-web:
     cd web && corepack pnpm build
     cd web && corepack pnpm exec vite build --config vite.report.config.ts
