@@ -38,6 +38,8 @@ Rust 调用者可用 `features::compute(&plx, &FeatureConfig::default())` 计算
 
 `MatchResult::matches` 还会根据调用变化和代码体特征记录疑似内联、提取和合并关系，其余未配对函数标为新增或删除。只需一对一配对时，筛选 `MatchKind::Matched`。
 
+`differ::diff_function` 对比已配对的函数，返回基本块对齐、边变化、归一化指令与操作数编辑及调用变化。通过 `changed` 和 `layout_only` 判断是否只有布局变化。运行 `cargo bench --locked -p differ --bench diff_2000` 可验证 2,000 块合成函数的对比耗时。
+
 ## 合成样本
 
 启动 Docker 后运行 `just synth`，可构建 ELF x86_64（GCC 和 Clang）、ELF aarch64 和带 PDB 的 PE x64 样本。各目标均有带符号和去符号版本，产物与 SHA-256 清单写入 `testdata/synth/out/`。工具链镜像使用 `linux/amd64`，其他架构的主机需要在 Docker 中启用 amd64 模拟。
