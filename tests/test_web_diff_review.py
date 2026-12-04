@@ -145,7 +145,9 @@ def test_linked_diff_and_review_persistence(
     session, match_id, old_id, new_id = review_case
     external: list[str] = []
     errors: list[str] = []
-    active_origin = ""
+    # Requests still pending from an earlier server of this test are local too.
+    # Routing can run after the next server starts, so keep every served origin.
+    served: set[str] = set()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             executable_path=os.environ.get("PATCHLENS_CHROMIUM_EXECUTABLE"),
@@ -158,7 +160,7 @@ def test_linked_diff_and_review_persistence(
         )
 
         def local_only(route: Route) -> None:
-            if route.request.url.startswith(f"{active_origin}/"):
+            if any(route.request.url.startswith(f"{origin}/") for origin in served):
                 route.continue_()
             else:
                 external.append(route.request.url)
@@ -171,7 +173,7 @@ def test_linked_diff_and_review_persistence(
 
         try:
             with _serve(tmp_path) as (origin, token):
-                active_origin = origin
+                served.add(origin)
                 page.goto(origin)
                 _open_review(page, token, session)
                 _check_linked_lines(page, old_id, new_id)
@@ -226,7 +228,7 @@ def test_linked_diff_and_review_persistence(
                 _wait_for_layout(page, new_id)
 
             with _serve(tmp_path) as (origin, token):
-                active_origin = origin
+                served.add(origin)
                 page.goto(origin)
                 _open_review(page, token, session)
                 expect(notes.get_by_text(_NOTE, exact=True)).to_be_visible()
