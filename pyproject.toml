@@ -20,8 +20,10 @@ dev = [
     "jsonschema>=4.26.0",
     "mypy",
     "pytest",
+    "pyyaml",
     "ruff",
     "types-jsonschema>=4.26.0.20261006",
+    "types-pyyaml",
 ]
 
 [tool.maturin]

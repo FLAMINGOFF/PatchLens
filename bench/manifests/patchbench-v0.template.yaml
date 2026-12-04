@@ -1,0 +1,41 @@
+# PatchBench v0 manifest template / PatchBench v0 清单模板
+# Replace [] with entries after filling and reviewing the placeholder fields.
+# 填写并人工复核占位字段后，用条目替换 []。
+# SHA-256 digests use 64 hexadecimal digits. Uppercase and lowercase are accepted.
+# SHA-256 使用 64 位十六进制数字，字母大小写均可。
+schema_version: 0
+samples: []
+
+# Positive entry / 正例
+#   - id: "CVE-YYYY-NNNN"
+#     platform: windows
+#     component: "<component>"
+#     arch: x64
+#     os: "<operating-system-version>"
+#     old:
+#       kb: "KB<digits>"
+#       version: "<previous-version>"
+#       sha256: "<previous-sha256>"
+#     new:
+#       kb: "KB<digits>"
+#       version: "<current-version>"
+#       sha256: "<current-sha256>"
+#     truth:
+#       fixed_functions: ["<fixed-function>"]
+#       sources: ["https://example.invalid/reference"]
+#       labeled_by: ["<reviewer-one>", "<reviewer-two>"]
+#     negative: false
+
+# Negative control / 负对照
+#   - id: "control-<slug>"
+#     platform: linux
+#     component: "<component>"
+#     arch: "<architecture>"
+#     old:
+#       version: "<previous-version>"
+#       sha256: "<previous-sha256>"
+#     new:
+#       version: "<current-version>"
+#       sha256: "<current-sha256>"
+#     truth: null
+#     negative: true
