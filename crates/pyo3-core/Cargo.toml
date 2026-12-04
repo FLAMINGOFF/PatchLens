@@ -10,4 +10,5 @@ name = "_core"
 crate-type = ["cdylib"]
 
 [dependencies]
+plx = { path = "../plx" }
 pyo3 = { version = "0.28", features = ["abi3-py311"] }

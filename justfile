@@ -21,5 +21,8 @@ test:
     uv run --locked --no-sync pytest
     cd web && corepack pnpm test
 
+test-ghidra:
+    uv run --locked --no-sync pytest -m "ghidra and not network"
+
 synth out="testdata/synth/out" *options:
     uv run --no-project --python 3.12 python scripts/build_synth.py --out "{{out}}" {{options}}

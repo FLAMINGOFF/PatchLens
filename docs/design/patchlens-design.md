@@ -448,7 +448,7 @@ GitHub Action：在 CI 里对比两次构建产物，例如发版前检查有没
 默认离线：LLM 和遥测都默认关闭，开启 LLM 时明示将发送的内容。
 解析不可信二进制有风险：后端在容器或沙箱里运行；Web 界面只监听本机地址，并使用随机访问令牌。
 路线图
-按 2 到 3 名核心开发者估算，约 14 周交付 MVP（跑通 Windows 补丁日场景），约 40 周发布 1.0。每个阶段都有可度量的验收门槛，不达标就不进入下一阶段。下表按周列出各里程碑的交付物和门槛，周数从立项当周起算。
+按 2 到 3 名核心开发者估算，约 14 周交付 MVP（跑通 Windows 补丁日场景），约 40 周发布 1.0。每个阶段都有可度量的验收门槛，达到门槛后确认里程碑完成。验收待办时，可按任务清单推进后续里程碑中依赖已满足的实现任务。下表按周列出各里程碑的交付物和门槛，周数从立项当周起算。
 
 阶段	周次	交付	验收门槛
 M0 预研	第 1–2 周	后端选型对比、PLX 格式草案、30 个 CVE 的基准集、ghidriff 与 BinDiff 基线	选定默认后端，基准集上的基线结果可复现
@@ -479,7 +479,7 @@ LLM 幻觉与数据外泄	高	中	默认关闭；证据校验；支持本地模�
 事项	决定	对实现的影响
 项目名	采用 PatchLens，代码仓库为 github.com/FLAMINGOFF/PatchLens	首个公开版本前查 PyPI、npm、crates.io 和商标占用（任务 M0-02）；万一改名，只改包名和文档，PLX、.pldb 等内部格式名不变
 首发平台	先做 Windows 补丁日	MVP 只支持 x64 PE 加公共 PDB；获取源是 MSRC 安全更新 API、Winbindex 和微软符号服务器；Linux 与固件放到 M3
-人力	按 2 到 3 名核心开发者的节奏排期，编码主要交给 AI 编码智能体（Codex）	一个任务一个 PR；人负责评审合并、PatchBench 真值标注和里程碑验收；路线图周数不变
+人力	按 2 到 3 名核心开发者的节奏排期，编码主要交给 AI 编码智能体（Codex）	一个任务一个 PR；验收和 CI 均通过的非人工任务由编码智能体 squash 合并；人负责人工任务、PatchBench 真值标注和里程碑验收；路线图周数不变
 核心语言	从第一天起就是 Rust 核心加 Python 外壳，不做纯 Python 原型	Rust 与 Python 之间只留一个很窄的接口（见“Rust 核心接口”）；每个 crate 都能脱离 Python 单独测试
 LLM 策略	只内置 OpenAI 兼容接口和本地模型（Ollama、vLLM、llama.cpp）的推荐配置，不绑定任何云服务，默认关闭	测试一律用录制的响应回放，CI 从不调用在线模型；没配置模型时，相关命令给出明确提示
 语言	文档和界面从第一天起中英双语	界面文案走 i18n 资源文件（zh-CN、en），命令行用 --lang 切换；代码、注释、日志和提交信息用英文，方便国际贡献者
@@ -979,7 +979,7 @@ patchlens mcp	以 stdio 方式启动 MCP 服务	M3
 Ghidra 导出器约定
 运行方式：命令行以子进程启动 python -m patchlens.backends.ghidra.export <二进制> --out <PLX> --project-dir <缓存目录>/ghidra，崩溃或超时不会拖垮主进程。Ghidra 工程按文件哈希保存在缓存目录，之后按需反编译时直接打开，不再重新分析。
 API：按 Ghidra 自带 PyGhidra 的 README 使用当前接口（pyghidra.start()、open_project()、program_context()、analyze() 等），不用已弃用的 open_program() 和 run_script()。
-符号：PE 用获取层下载好的 PDB，符号目录由 --symbols 或配置指定；ELF 用 DWARF，或 debuginfod 下载的调试文件。
+符号：PE 使用本地同名 PDB，符号目录由 --symbols 或配置指定。ELF 使用内置 DWARF，或用 GNU debuglink、Build ID 对应的本地独立调试文件；已准备的 debuginfod 缓存也可作为指定目录。分析阶段只查找本地符号，所选符号文件的 SHA-256 参与缓存失效判断。
 分析选项：开启 PDB 或 DWARF 加载、函数 ID、反编译器的 switch 分析，关掉与差异无关的耗时分析器。选项清单放在 backends/ghidra/analysis.toml，它的哈希参与缓存键。
 时间限制：单个二进制的分析默认 30 分钟；单个函数反编译 30 秒，超时的函数在 pseudocode.status 记为 timeout，不中断整体流程。
 结构导出：函数（含分块）、块、指令（原始与归一化两种）、边（区分 fallthrough、true、false、jump、switch）、调用（按地址给调用点编号）、引用，以及每个函数的 P-code 操作码统计（写入 ir_summary）。
@@ -1075,10 +1075,12 @@ PatchLens：开源的二进制补丁差异分析工具。docs/design/patchlens-d
 其中“已定决策”“实现规格”“任务清单”三节优先于其他章节。
 
 ## 工作方式
-- 按任务清单的编号顺序做，一次只做一个任务：一个分支、一个 PR。
+- 按任务清单及维护者确认的顺序推进，一次只做一个任务：一个分支、一个 PR。
 - 分支名用小写任务编号开头（例如 m1-04-features），PR 标题以任务编号开头（例如 M1-04: Feature extraction）。
-- 开工前确认依赖任务已合并；没合并就停下说明。
-- 标“人工”的任务只准备脚本、模板和材料，然后停下等人处理。
+- 开工前确认任务依赖列中的前置任务已合并。缺少前置任务时，记录阻塞并继续处理独立任务。
+- 标“人工”的任务只准备脚本、模板和材料，在 docs/human-todo.md 记录人工步骤，再继续处理独立任务。
+- 人工里程碑验收待办时，可以开发后续里程碑中依赖已满足的任务。验收通过后再确认里程碑完成。
+- 非人工任务在验收和 CI 均通过后 squash 合并，再继续下一项。
 - 文档没写到的细节自己做合理决定，在 PR 描述里说明；需要改设计时，在同一个 PR 里改 docs/design 并标出。
 - PR 描述逐条列出验收标准和验证结果（命令与输出摘要）；做不到的如实写明。
 
@@ -1112,11 +1114,15 @@ corepack enable
 # M1-01 合并后生效：按 scripts/ghidra-version.env 里的版本和 SHA-256 安装 Ghidra
 if [ -f scripts/install-ghidra.sh ]; then
   bash scripts/install-ghidra.sh /opt/ghidra
+  export GHIDRA_INSTALL_DIR=/opt/ghidra
   echo 'export GHIDRA_INSTALL_DIR=/opt/ghidra' >> ~/.bashrc
 fi
 just setup
+if [ -n "${GHIDRA_INSTALL_DIR:-}" ]; then
+  uv pip install --no-index --find-links "$GHIDRA_INSTALL_DIR/Ghidra/Features/PyGhidra/pypkg/dist" pyghidra
+fi
 任务清单
-任务按里程碑排列，编号就是建议的实现顺序，共 54 个。每个任务对应一个 PR：能单独实现、单独测试、单独合并；“依赖”列出必须先合并的任务。标“人工”的任务需要人来做或确认，编码智能体只准备脚本和材料。每个里程碑的最后一项是验收，对应路线图的门槛，不达标不进入下一阶段。
+任务按里程碑排列，编号就是建议的实现顺序，共 54 个。每个任务对应一个 PR：能单独实现、单独测试、单独合并；“依赖”列出必须先合并的任务。标“人工”的任务需要人来做或确认，编码智能体只准备脚本、模板和材料，在 docs/human-todo.md 记录人工步骤，再继续处理依赖已满足的任务。每个里程碑的最后一项是验收，对应路线图的门槛。人工验收待办时，可以开发后续里程碑中依赖已满足的任务；验收通过后再确认里程碑完成。非人工任务在验收和 CI 均通过后 squash 合并，再继续下一项。
 
 通用完成标准
 每个任务除了自己的验收标准，还要同时满足：

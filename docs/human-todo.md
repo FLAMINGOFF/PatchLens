@@ -11,3 +11,11 @@ Search PyPI, npm, crates.io and the relevant trademark databases. Record the dat
 复核决策记录中的对比结果。在已有 IDA 或 Binary Ninja 授权的机器上，用同一组四份合成样本补测。记录软件版本、函数边界、基本块数、23 个预期名称的 PDB 覆盖率和各阶段耗时。[后端对比决策](decisions/0002-backend.md)
 
 Review the recorded comparison. On licensed IDA or Binary Ninja installations, run the same four synthetic inputs and record the tool version, function boundaries, block counts, PDB coverage for the 23 expected names, and elapsed times. [Backend decision and method](decisions/0002-backend.md)
+
+## M0-06 · PatchBench v0 标注 / PatchBench v0 labeling
+
+按清单模板填写样本和复核结果。草稿 PR 提供离线结构和哈希校验。 / Fill in the sample manifest and review results. The draft provides offline structure and hash checks. [标注材料 / Review materials](https://github.com/FLAMINGOFF/PatchLens/pull/6)
+
+## M0-08 · M0 最终验收 / Final M0 review
+
+在 PatchBench 清单和基线结果齐备后，由维护者复跑并验收。 / The maintainer reruns and reviews the baselines after the PatchBench manifest and baseline results are ready.

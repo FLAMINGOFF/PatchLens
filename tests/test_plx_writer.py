@@ -3,6 +3,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from patchlens import _core
 from patchlens.plx import create_plx
 
 _FIXTURE = Path(__file__).resolve().parents[1] / "testdata/fixtures/plx/minimal.sql"
@@ -74,3 +75,34 @@ def test_create_plx_preserves_previous_database_on_failure(tmp_path: Path) -> No
 
     assert list(tmp_path.iterdir()) == [destination]
     assert destination.read_bytes() == original
+
+
+def test_native_validate_plx_reports_structural_issues(tmp_path: Path) -> None:
+    destination = tmp_path / "validate.plx"
+    with create_plx(destination) as connection:
+        _load_fixture(connection)
+
+    assert _core.validate_plx(str(destination)) == []
+
+    with closing(sqlite3.connect(destination)) as connection, connection:
+        connection.execute("UPDATE function SET n_blocks = 2 WHERE id = 1")
+    assert _core.validate_plx(str(destination)) == [
+        "function 1 declares n_blocks=2, actual n_blocks=1"
+    ]
+
+
+def test_native_validate_plx_rejects_unknown_version(tmp_path: Path) -> None:
+    destination = tmp_path / "unknown-version.plx"
+    with create_plx(destination) as connection:
+        _load_fixture(connection)
+        connection.execute("PRAGMA user_version = 2")
+
+    with pytest.raises(ValueError, match="unsupported PLX schema version 2"):
+        _core.validate_plx(str(destination))
+
+
+def test_native_validate_plx_cannot_open_missing_file(tmp_path: Path) -> None:
+    destination = tmp_path / "missing.plx"
+    with pytest.raises(OSError, match="could not open PLX database"):
+        _core.validate_plx(str(destination))
+    assert not destination.exists()

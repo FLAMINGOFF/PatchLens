@@ -32,6 +32,18 @@ PLX 保存单个文件的分析数据。Python 写入器可用 `patchlens.plx.cr
 
 运行 `just synth <输出目录> --no-cache` 可在独立目录中干净构建。每次构建都会验证目标组合、调试信息、哈希，以及六类噪声对照的行为和预期编译差异。[合成样本真值](testdata/synth/truth.json)
 
+## Ghidra 结构导出
+
+安装 JDK 21，并运行 `bash scripts/install-ghidra.sh <安装目录>` 安装固定版本的 Ghidra。将 `GHIDRA_INSTALL_DIR` 设为该目录，再把发行包内置的 PyGhidra wheel 安装到 `just setup` 创建的环境中。集成测试使用 GNU `objcopy` 和 `readelf` 生成独立调试信息夹具。
+
+```sh
+uv pip install --no-index --find-links "$GHIDRA_INSTALL_DIR/Ghidra/Features/PyGhidra/pypkg/dist" pyghidra
+just synth
+just test-ghidra
+```
+
+Python 后端导出 PLX v1 结构数据。`GhidraBackend(cache_dir).export_cached(binary)` 会复用已校验的结果和对应的 Ghidra 工程。缓存记录输入文件的 SHA-256、后端版本、分析选项和本地符号输入。可通过 `SymbolConfig(directory=...)` 指定包含同名 PDB 或独立 ELF 调试文件的本地目录。
+
 ## 项目资料
 
 - [设计文档和任务清单](docs/design/patchlens-design.md)

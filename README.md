@@ -34,6 +34,18 @@ With Docker running, `just synth` builds debug and stripped sample pairs for ELF
 
 Use `just synth <output-directory> --no-cache` for a clean build in a separate directory. Each build verifies the target matrix, debug data, hashes, and the expected behavior and compiled differences in the six noise controls. [Ground truth](testdata/synth/truth.json)
 
+## Ghidra structural export
+
+Install JDK 21 and run `bash scripts/install-ghidra.sh <install-directory>` to install the pinned Ghidra release. Set `GHIDRA_INSTALL_DIR` to that directory, then install the PyGhidra wheels bundled with the release into the environment created by `just setup`. The integration tests use GNU `objcopy` and `readelf` to prepare detached debug fixtures.
+
+```sh
+uv pip install --no-index --find-links "$GHIDRA_INSTALL_DIR/Ghidra/Features/PyGhidra/pypkg/dist" pyghidra
+just synth
+just test-ghidra
+```
+
+The Python backend exports structural PLX v1 data. `GhidraBackend(cache_dir).export_cached(binary)` reuses validated results and the corresponding Ghidra project. The cache records the input SHA-256, backend version, analysis options, and local symbol inputs. Pass `SymbolConfig(directory=...)` to select a directory containing a same-stem PDB or a detached ELF debug file.
+
 ## Project resources
 
 - [Design and task list](docs/design/patchlens-design.md)

@@ -1,0 +1,6 @@
+[analyzers]
+"PDB Universal" = true
+"DWARF" = true
+"Function ID" = true
+"Decompiler Switch Analysis" = true
+"Decompiler Parameter ID" = false

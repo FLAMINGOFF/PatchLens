@@ -1,0 +1,181 @@
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+from contextlib import closing
+from pathlib import Path
+from time import perf_counter
+
+import pytest
+from patchlens import _core
+from patchlens.backends.ghidra.backend import GhidraBackend
+from patchlens.backends.ghidra.export import export_plx, main
+
+pytestmark = pytest.mark.ghidra
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGETS = ("elf-x86_64-gcc", "elf-x86_64-clang", "elf-aarch64", "pe-x64")
+PDB_NAMES = {
+    "patchlens_case",
+    *(f"patchlens_shared_{index:02d}" for index in range(22)),
+}
+
+
+@pytest.fixture(scope="module")
+def corpus() -> Path:
+    path = Path(os.environ.get("PATCHLENS_SYNTH_DIR", ROOT / "testdata/synth/out"))
+    assert (path / "manifest.json").is_file(), "Build the inputs with `just synth`"
+    return path
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_all_generated_binaries_export_and_validate(
+    corpus: Path, target: str, tmp_path: Path
+) -> None:
+    manifest = json.loads((corpus / "manifest.json").read_text(encoding="utf-8"))
+    entries = [
+        entry
+        for entry in manifest["artifacts"]
+        if entry["target"] == target and Path(entry["path"]).suffix in {".so", ".dll"}
+    ]
+    truth = json.loads((ROOT / "testdata/synth/truth.json").read_text(encoding="utf-8"))
+    assert {
+        (entry["case_id"], entry["side"], entry["symbols"]) for entry in entries
+    } == {
+        (case["id"], side, symbols)
+        for case in truth["cases"]
+        for side in ("old", "new")
+        for symbols in ("debug", "stripped")
+    }
+    assert len(entries) == len(truth["cases"]) * 4
+
+    for index, entry in enumerate(entries):
+        binary = corpus / entry["path"]
+        assert hashlib.sha256(binary.read_bytes()).hexdigest() == entry["sha256"]
+        output = tmp_path / f"{index}.plx"
+        project = tmp_path / f"project-{index}"
+        export_plx(binary, output, project, use_symbols=entry["symbols"] == "debug")
+        assert _core.validate_plx(str(output)) == [], entry["path"]
+
+        with closing(sqlite3.connect(output)) as connection:
+            assert connection.execute("SELECT sha256 FROM program").fetchone() == (
+                entry["sha256"],
+            )
+            assert connection.execute("SELECT COUNT(*) FROM function").fetchone()[0] > 0
+            assert connection.execute("SELECT COUNT(*) FROM insn").fetchone()[0] > 0
+            if target == "pe-x64" and entry["symbols"] == "debug":
+                assert connection.execute(
+                    "SELECT symbol_source FROM program"
+                ).fetchone() == ("pdb",)
+                names = {
+                    row[0] for row in connection.execute("SELECT name FROM function")
+                }
+                assert PDB_NAMES <= names, (entry["path"], sorted(PDB_NAMES - names))
+
+
+def _dump_without_timestamp(path: Path) -> list[str]:
+    with closing(sqlite3.connect(path)) as connection:
+        return [
+            line
+            for line in connection.iterdump()
+            if not line.startswith("INSERT INTO \"meta\" VALUES('created_at',")
+        ]
+
+
+def test_exports_match_between_fresh_projects(corpus: Path, tmp_path: Path) -> None:
+    binary = corpus / "added-length-check/pe-x64/new/debug/sample.dll"
+    first = tmp_path / "first.plx"
+    second = tmp_path / "second.plx"
+    export_plx(binary, first, tmp_path / "first-project")
+    export_plx(binary, second, tmp_path / "second-project")
+
+    assert _dump_without_timestamp(first) == _dump_without_timestamp(second)
+
+
+def test_real_backend_second_call_hits_cache_within_two_seconds(
+    corpus: Path, tmp_path: Path
+) -> None:
+    binary = corpus / "added-length-check/elf-x86_64-gcc/new/debug/sample.so"
+    backend = GhidraBackend(tmp_path / ".cache" / "patchlens")
+    output = backend.export_cached(binary)
+    stamp = output.stat().st_mtime_ns
+
+    with closing(sqlite3.connect(output)) as connection:
+        branches = connection.execute(
+            """SELECT edge.kind FROM edge
+               JOIN block ON edge.src_block = block.id
+               JOIN function ON function.id = block.function_id
+               WHERE function.name = 'patchlens_case' ORDER BY edge.kind"""
+        ).fetchall()
+        assert branches == [("false",), ("true",)]
+        assert connection.execute("SELECT COUNT(*) FROM call").fetchone()[0] > 0
+        assert connection.execute("SELECT COUNT(*) FROM ref").fetchone()[0] > 0
+        assert connection.execute("SELECT COUNT(*) FROM ir_summary").fetchone()[0] > 0
+
+    digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+    assert (
+        len(list((backend.cache_dir / "ghidra" / digest).glob("*/analysis.gpr"))) == 1
+    )
+
+    started = perf_counter()
+    cached = backend.export_cached(binary)
+    elapsed = perf_counter() - started
+
+    assert cached == output
+    assert cached.stat().st_mtime_ns == stamp
+    assert elapsed < 2.0, elapsed
+
+
+def test_validation_failure_preserves_previous_output(
+    corpus: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    binary = corpus / "added-length-check/elf-x86_64-gcc/new/debug/sample.so"
+    output = tmp_path / "result.plx"
+    output.write_bytes(b"previous output")
+    monkeypatch.setattr(
+        _core, "validate_plx", lambda _path: ["synthetic validation issue"]
+    )
+
+    code = main(
+        [str(binary), "--out", str(output), "--project-dir", str(tmp_path / "project")]
+    )
+
+    assert code == 5
+    assert "synthetic validation issue" in capsys.readouterr().err
+    assert output.read_bytes() == b"previous output"
+    assert not list(tmp_path.glob(".patchlens-export-*"))
+
+
+@pytest.mark.parametrize("locator", ["debuglink", "build-id"])
+def test_explicit_local_dwarf_is_loaded(
+    corpus: Path, tmp_path: Path, locator: str
+) -> None:
+    source = corpus / "added-length-check/elf-x86_64-gcc/new/debug/sample.so"
+    symbols = tmp_path / "symbols"
+    elf = tmp_path / "detached.so"
+    output = tmp_path / "result.plx"
+    strip = ["objcopy", "--strip-debug"]
+    if locator == "debuglink":
+        debug = symbols / "sample.so.debug"
+        strip.append(f"--add-gnu-debuglink={debug}")
+    else:
+        notes = subprocess.check_output(
+            ["readelf", "--notes", source], text=True, env={**os.environ, "LC_ALL": "C"}
+        )
+        build_id = notes.split("Build ID: ", 1)[1].splitlines()[0]
+        debug = symbols / ".build-id" / build_id[:2] / f"{build_id[2:]}.debug"
+    debug.parent.mkdir(parents=True)
+    subprocess.run(["objcopy", "--only-keep-debug", source, debug], check=True)
+    subprocess.run([*strip, str(source), str(elf)], check=True)
+
+    export_plx(elf, output, tmp_path / "project", symbols_dir=symbols)
+
+    assert _core.validate_plx(str(output)) == []
+    with closing(sqlite3.connect(output)) as connection:
+        assert connection.execute("SELECT symbol_source FROM program").fetchone() == (
+            "dwarf",
+        )

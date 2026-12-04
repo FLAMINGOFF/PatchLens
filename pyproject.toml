@@ -10,7 +10,10 @@ readme = "README.md"
 requires-python = ">=3.11,<3.14"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-dependencies = ["typer"]
+dependencies = [
+    "pyelftools>=0.33",
+    "typer",
+]
 
 [project.scripts]
 patchlens = "patchlens.cli:app"
@@ -41,6 +44,8 @@ cache-keys = [
     { file = "rust-toolchain.toml" },
     { file = "crates/pyo3-core/Cargo.toml" },
     { file = "crates/pyo3-core/src/**/*.rs" },
+    { file = "crates/plx/Cargo.toml" },
+    { file = "crates/plx/src/**/*.rs" },
     { file = "schemas/plx-v1.sql" },
 ]
 

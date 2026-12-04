@@ -86,12 +86,29 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: Build synthetic samples
         run: just synth "$RUNNER_TEMP/patchlens-ghidra-inputs"
-      - name: Install the Python test dependencies
-        run: uv sync --locked --only-group dev --python 3.12
+      - name: Install Rust and components from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+      - name: Install PatchLens and its test dependencies
+        run: uv sync --locked --python 3.12
       - name: Test the Ghidra and BinExport prototypes
         env:
           PATCHLENS_SYNTH_DIR: ${{ runner.temp }}/patchlens-ghidra-inputs
         run: uv run --locked --no-sync pytest -m ghidra tests/test_ghidra_prototypes.py
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install Ghidra and its bundled PyGhidra package
+        env:
+          GHIDRA_INSTALL_DIR: ${{ runner.temp }}/patchlens-ghidra
+        run: |
+          scripts/install-ghidra.sh "$GHIDRA_INSTALL_DIR"
+          uv pip install --no-index --find-links "$GHIDRA_INSTALL_DIR/Ghidra/Features/PyGhidra/pypkg/dist" pyghidra
+      - name: Test the structural PLX export
+        env:
+          GHIDRA_INSTALL_DIR: ${{ runner.temp }}/patchlens-ghidra
+          PATCHLENS_SYNTH_DIR: ${{ runner.temp }}/patchlens-ghidra-inputs
+        run: just test-ghidra
 
   check-commits:
     name: Commit policy
