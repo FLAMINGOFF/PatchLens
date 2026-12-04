@@ -40,10 +40,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'{% if cfg_bundle %}; script-src 'sha256-{{ cfg_bundle.script_hash }}'{% endif %}">
   <title>{{ text.report if summary is not none else text.single }}</title>
   <style>
 {% include 'report.css' %}
+{% if cfg_bundle %}{{ cfg_bundle.style|safe }}{% endif %}
   </style>
 </head>
 <body>
@@ -161,6 +162,13 @@
             </section>
             {% endif %}
 
+            {% if entry.cfg is not none %}
+            <div class="detail-section" data-report-cfg>
+              <div data-report-cfg-content></div>
+              <script type="application/json">{{ entry.cfg|tojson }}</script>
+            </div>
+            {% endif %}
+
             <section class="detail-section" aria-labelledby="{{ body_id }}-blocks">
               <h3 id="{{ body_id }}-blocks">{{ text.block_changes }}</h3>
               {% if blocks %}
@@ -264,5 +272,6 @@
     </section>
     {% endif %}
   </main>
+  {% if cfg_bundle %}<script>{{ cfg_bundle.script|safe }}</script>{% endif %}
 </body>
 </html>

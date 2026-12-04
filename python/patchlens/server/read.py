@@ -182,6 +182,25 @@ def _graph(value: object) -> ControlFlowGraph | None:
     return graph
 
 
+def build_cfg_response(
+    diff: FunctionDiff, *, view_available: bool | None = None
+) -> CfgResponse:
+    """Project a saved function diff into the shared online and offline CFG DTO."""
+    if view_available is None:
+        view_available = any(diff._cfg_sides) and all(
+            side is None or {"function", "blocks", "edges"} <= side.keys()
+            for side in diff._cfg_sides
+        )
+    old, new = diff._cfg_sides
+    return CfgResponse(
+        match_id=diff.match_id,
+        view_available=view_available,
+        old=_graph(old) if view_available else None,
+        new=_graph(new) if view_available else None,
+        alignment=BlockAlignment.model_validate(diff.blocks),
+    )
+
+
 def _session_response(session: Session) -> SessionResponse:
     return SessionResponse(
         name=session.path.name, summary=SessionCounts(**session.summary())
@@ -279,14 +298,9 @@ def read_router() -> APIRouter:
     def get_cfg(match_id: MatchIdParam, session: SessionParam) -> CfgResponse:
         """Return both saved control-flow graphs and their block alignment."""
         snapshot = read_stored_view(session.path, match_id)
-        available = snapshot.payload is not None
-        diff = FunctionDiff.from_view(match_id, snapshot.view)
-        return CfgResponse(
-            match_id=match_id,
-            view_available=available,
-            old=_graph(snapshot.view["old"]) if available else None,
-            new=_graph(snapshot.view["new"]) if available else None,
-            alignment=BlockAlignment.model_validate(diff.blocks),
+        return build_cfg_response(
+            FunctionDiff.from_view(match_id, snapshot.view),
+            view_available=snapshot.payload is not None,
         )
 
     @router.get("/functions/{match_id}/pseudocode")

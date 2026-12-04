@@ -481,6 +481,40 @@ tbody tr:hover {
   color: var(--muted);
 }
 
+.cfg-open-action {
+  padding: 0.28rem 0.55rem;
+  font-size: 0.79rem;
+}
+.cfg-dialog {
+  width: min(76rem, calc(100% - 1.5rem));
+  max-height: calc(100% - 1.5rem);
+  padding: clamp(0.75rem, 2.5vw, 1.6rem);
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  color: var(--text);
+  background: var(--surface);
+  overflow-x: hidden;
+}
+.cfg-dialog::backdrop {
+  background: #10172599;
+}
+.cfg-dialog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding-block-end: 0.6rem;
+  margin-block-end: 0.8rem;
+  border-block-end: 1px solid var(--border);
+}
+.cfg-dialog-header h2 {
+  min-inline-size: 0;
+  font-size: 1.24rem;
+}
+.cfg-dialog-state {
+  padding-block: 0.8rem;
+}
+
 @media (max-width: 48rem) {
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));

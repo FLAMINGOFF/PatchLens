@@ -187,6 +187,9 @@ class FunctionDiff:
     )
     old_label: str | None = field(default=None, kw_only=True)
     new_label: str | None = field(default=None, kw_only=True)
+    _cfg_sides: tuple[Mapping[str, object] | None, Mapping[str, object] | None] = field(
+        default=(None, None), kw_only=True, repr=False, compare=False
+    )
 
     def to_html(self, path: str | Path, *, lang: str = "en") -> Path:
         """Write this function's changes to a single offline HTML file."""
@@ -247,7 +250,14 @@ class FunctionDiff:
             source_path=source_path,
             old_label=_side_label(old),
             new_label=_side_label(new),
+            _cfg_sides=(_cfg_side(old), _cfg_side(new)),
         )
+
+
+def _cfg_side(side: Mapping[str, object] | None) -> Mapping[str, object] | None:
+    if side is None:
+        return None
+    return {key: side[key] for key in ("function", "blocks", "edges") if key in side}
 
 
 def _side_label(side: Mapping[str, object] | None) -> str | None:

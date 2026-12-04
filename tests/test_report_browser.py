@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 
@@ -86,6 +87,26 @@ def test_html_report_works_in_chromium_without_network(tmp_path: Path) -> None:
             ).to_be_visible()
         expect(detail.get_by_text("EDI, 0x20", exact=False)).to_be_visible()
         expect(detail.locator("pre")).to_contain_text("+    if (input < 33)")
+
+        graph = detail.locator("[data-cfg-view]")
+        expect(graph).to_be_visible()
+        dataset = detail.locator("[data-report-cfg] script[type='application/json']")
+        cfg = json.loads(dataset.text_content() or "")
+        aligned = cfg["alignment"]["modified"][0]
+        old_node = graph.locator(
+            f"[data-cfg-side='old'] [data-block-id='{aligned['old']}']"
+        )
+        new_node = graph.locator(
+            f"[data-cfg-side='new'] [data-block-id='{aligned['new']}']"
+        )
+        expect(old_node).to_be_visible()
+        expect(new_node).to_be_visible()
+        old_box, new_box = old_node.bounding_box(), new_node.bounding_box()
+        assert old_box is not None and new_box is not None
+        assert abs(old_box["y"] - new_box["y"]) < 1
+        old_node.click()
+        expect(old_node).to_have_attribute("aria-pressed", "true")
+        expect(new_node).to_have_attribute("aria-pressed", "true")
 
         assert set(requests) <= {url}, requests
         assert not errors, errors

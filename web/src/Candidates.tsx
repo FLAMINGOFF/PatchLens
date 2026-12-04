@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   blockCount,
+  candidateName,
   formatRva,
   nextSort,
   selectCandidates,
@@ -97,8 +98,12 @@ function Score({
 
 export function Candidates({
   candidates,
+  onOpenCfg,
+  loading,
 }: {
   candidates: CandidateCollection;
+  onOpenCfg?: (candidate: Candidate) => void;
+  loading?: boolean;
 }) {
   const { i18n, t } = useTranslation();
   const [filters, setFilters] = useState<Filters>(defaultFilters);
@@ -227,6 +232,7 @@ export function Candidates({
                 {sortHeading("score")}
                 <th scope="col">{t("table.rules")}</th>
                 {sortHeading("blocks")}
+                {onOpenCfg && <th scope="col">{t("cfg.graphColumn")}</th>}
               </tr>
             </thead>
             <tbody>
@@ -265,6 +271,21 @@ export function Candidates({
                   <td>
                     <BlockCounts blocks={candidate.blocks} />
                   </td>
+                  {onOpenCfg && (
+                    <td>
+                      <button
+                        type="button"
+                        className="button secondary cfg-open-action"
+                        disabled={loading}
+                        aria-label={t("cfg.openFor", {
+                          name: candidateName(candidate),
+                        })}
+                        onClick={() => onOpenCfg(candidate)}
+                      >
+                        {t("cfg.open")}
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

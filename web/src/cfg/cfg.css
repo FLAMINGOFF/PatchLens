@@ -1,0 +1,243 @@
+.cfg-view {
+  --cfg-gap: 12px;
+  --cfg-paper: light-dark(#fff, #19212e);
+  --cfg-grid: light-dark(#dae2ee, #52617a);
+  --cfg-border: light-dark(#cfd7e4, #3a485f);
+  --cfg-text: light-dark(#182335, #eaf0f9);
+  --cfg-muted: light-dark(#4f5e72, #aebbd0);
+  --cfg-accent: light-dark(#234ec2, #abc2ff);
+  color: var(--cfg-text);
+  min-inline-size: 0;
+}
+
+.cfg-controls,
+.cfg-tools,
+.cfg-column-title,
+.cfg-selection > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.65rem;
+}
+.cfg-controls {
+  justify-content: space-between;
+  margin-block-end: 0.75rem;
+}
+.cfg-controls h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.cfg-tools button {
+  color: var(--cfg-text);
+  background: var(--cfg-paper);
+  border: 1px solid var(--cfg-border);
+  border-radius: 0.33rem;
+  font: inherit;
+  font-size: 0.86rem;
+  padding: 0.32rem 0.56rem;
+  cursor: pointer;
+  min-inline-size: 2.15rem;
+}
+.cfg-tools button:hover:not(:disabled) {
+  border-color: var(--cfg-accent);
+}
+.cfg-tools button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.cfg-view :focus-visible {
+  outline: 2px solid var(--cfg-accent);
+  outline-offset: 3px;
+}
+.cfg-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--cfg-gap);
+}
+.cfg-column-title {
+  padding: 0.4rem 0.7rem;
+  background: var(--cfg-paper);
+  border: 1px solid var(--cfg-border);
+  border-radius: 0.4rem 0.4rem 0 0;
+}
+.cfg-column-title strong {
+  font-size: 0.8rem;
+}
+.cfg-column-title code {
+  color: var(--cfg-muted);
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+.cfg-viewport {
+  block-size: clamp(310px, 54vh, 580px);
+  isolation: isolate;
+  position: relative;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.cfg-viewport[data-panning] {
+  cursor: grabbing;
+}
+.cfg-pane {
+  position: relative;
+  overflow: clip;
+  background:
+    radial-gradient(circle at 1px 1px, var(--cfg-grid) 1px, transparent 0) 0 0 /
+      19px 19px,
+    var(--cfg-paper);
+  border-radius: 0 0 0.4rem 0.4rem;
+  box-shadow: inset 0 0 0 1px var(--cfg-border);
+}
+.cfg-world {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform-origin: 0 0;
+  transform: var(--cfg-transform, none);
+}
+.cfg-edges {
+  display: block;
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  overflow: visible;
+}
+.cfg-edge {
+  fill: none;
+  stroke: light-dark(#566b88, #91a4c1);
+  stroke-width: 1.7;
+}
+.cfg-edge.cfg-added,
+.cfg-edge.cfg-removed {
+  stroke: var(--cfg-outline);
+}
+.cfg-edge.cfg-removed {
+  stroke-dasharray: 5 3;
+}
+.cfg-added {
+  --cfg-fill: light-dark(#def3e8, #213b31);
+  --cfg-outline: light-dark(#318363, #85d6ae);
+}
+.cfg-removed {
+  --cfg-fill: light-dark(#fce6e9, #412a32);
+  --cfg-outline: light-dark(#aa4c64, #ffa1ad);
+}
+.cfg-modified {
+  --cfg-fill: light-dark(#fff0c9, #40341d);
+  --cfg-outline: light-dark(#9b6412, #fac977);
+}
+.cfg-unchanged {
+  --cfg-fill: light-dark(#e9eef5, #263245);
+  --cfg-outline: light-dark(#8293ad, #7587a3);
+}
+.cfg-node {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  border: 1.5px solid var(--cfg-outline);
+  border-radius: 0.3rem;
+  padding: 0.42rem 0.5rem;
+  text-align: start;
+  background: var(--cfg-fill);
+  color: var(--cfg-text);
+  font: inherit;
+  cursor: pointer;
+}
+.cfg-node:hover:not(.cfg-placeholder) {
+  border-color: var(--cfg-accent);
+}
+.cfg-node[data-selected="true"] {
+  outline: 3px solid var(--cfg-accent);
+  outline-offset: 1px;
+  z-index: 1;
+}
+.cfg-placeholder {
+  border-style: dashed;
+  border-color: light-dark(#8393ac, #61718c);
+  background: transparent;
+  pointer-events: none;
+}
+.cfg-node-mark,
+.cfg-legend li > span {
+  display: grid;
+  place-items: center;
+  inline-size: 1.35em;
+  block-size: 1.35em;
+  border: 1px solid var(--cfg-outline);
+  border-radius: 0.18rem;
+  background: var(--cfg-fill);
+  color: var(--cfg-text);
+  font:
+    700 1em ui-monospace,
+    Consolas,
+    monospace;
+}
+.cfg-node-label {
+  overflow: hidden;
+  min-inline-size: 0;
+}
+.cfg-node-label code {
+  display: block;
+  font-size: 0.93em;
+  font-weight: 700;
+}
+.cfg-node-label span {
+  display: block;
+  color: var(--cfg-muted);
+  font-size: 0.77em;
+}
+.cfg-canvas-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.cfg-canvas-host canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.cfg-canvas-host[data-cfg-renderer="webgl"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 calc(50% - var(--cfg-gap) / 2);
+  inline-size: var(--cfg-gap);
+  border-inline: 1px solid var(--cfg-border);
+  background: var(--cfg-paper);
+}
+.cfg-canvas-loading {
+  position: absolute;
+  inset: 1rem auto auto 1rem;
+  background: var(--cfg-paper);
+  padding: 0.4rem 0.6rem;
+}
+.cfg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cfg-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--cfg-muted);
+  font-size: 0.86rem;
+}
+.cfg-selection {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cfg-gap);
+  margin-block-start: 0.7rem;
+  font-size: 0.86rem;
+}
+.cfg-selection > div {
+  border: 1px solid var(--cfg-border);
+  padding: 0.4rem 0.65rem;
+  border-radius: 0.3rem;
+}
+.cfg-state {
+  margin: 0.75rem 0;
+}

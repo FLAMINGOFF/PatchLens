@@ -2,13 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Candidates } from "./Candidates";
+import { CfgDialog } from "./cfg/CfgDialog";
 import {
   getCandidates,
   getSession,
   openSession,
   SessionRequestError,
 } from "./sessionApi";
-import type { CandidateCollection, SessionOverview } from "./sessionApi";
+import type {
+  Candidate,
+  CandidateCollection,
+  SessionOverview,
+} from "./sessionApi";
 import { readPreference, savePreference } from "./preferences";
 
 type Theme = "system" | "light" | "dark";
@@ -68,6 +73,7 @@ export function App() {
     null,
   );
   const [tableVersion, setTableVersion] = useState(0);
+  const [graphCandidate, setGraphCandidate] = useState<Candidate | null>(null);
   const [busy, setBusy] = useState<Operation | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
@@ -92,6 +98,7 @@ export function App() {
     setPath("");
     setSession(null);
     setCandidates(null);
+    setGraphCandidate(null);
     setBusy(null);
     setFailure(null);
   }
@@ -121,6 +128,7 @@ export function App() {
       setTokenInput("");
       setSession(nextSession);
       setCandidates(null);
+      setGraphCandidate(null);
       setTableVersion((version) => version + 1);
       if (inputPath !== undefined) {
         setPath("");
@@ -310,10 +318,23 @@ export function App() {
                 <h2 id="candidates-heading">{t("candidates.title")}</h2>
               </div>
               {candidates && (
-                <Candidates key={tableVersion} candidates={candidates} />
+                <Candidates
+                  key={tableVersion}
+                  candidates={candidates}
+                  onOpenCfg={setGraphCandidate}
+                  loading={busy !== null}
+                />
               )}
             </section>
           </>
+        )}
+        {graphCandidate && token && (
+          <CfgDialog
+            key={graphCandidate.match_id}
+            candidate={graphCandidate}
+            token={token}
+            onClose={() => setGraphCandidate(null)}
+          />
         )}
       </main>
     </>

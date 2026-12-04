@@ -26,6 +26,7 @@ test-ghidra:
 
 build-web:
     cd web && corepack pnpm build
+    cd web && corepack pnpm exec vite build --config vite.report.config.ts
 
 test-browser: build-web
     uv run --locked --no-sync pytest -m "browser and not network"

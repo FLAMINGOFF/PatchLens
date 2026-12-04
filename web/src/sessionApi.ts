@@ -1,3 +1,5 @@
+import type { CfgResponse } from "./cfg/graph";
+
 export interface SessionOverview {
   name: string;
   summary: {
@@ -84,6 +86,10 @@ export async function getSession(
 
 export function openSession(path: string, token: string, signal: AbortSignal) {
   return request<SessionOverview>("/api/session", token, signal, path);
+}
+
+export function getCfg(matchId: number, token: string, signal: AbortSignal) {
+  return request<CfgResponse>(`/api/functions/${matchId}/cfg`, token, signal);
 }
 
 export async function getCandidates(

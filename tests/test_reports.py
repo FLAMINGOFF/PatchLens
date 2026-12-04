@@ -1,4 +1,7 @@
+import base64
+import hashlib
 import json
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -6,11 +9,14 @@ from typing import Any
 import patchlens
 import pytest
 import zstandard
+from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from patchlens import _core
 from patchlens.cli import app
 from patchlens.errors import PatchLensError
 from patchlens.plx import create_plx
+from patchlens.reports import _html
+from patchlens.server import create_app
 from patchlens.session import Session
 from typer.testing import CliRunner
 
@@ -74,6 +80,37 @@ def _assert_safe_code_display(path: Path) -> None:
     assert _OLD_TEXT in text and _NEW_TEXT in text
 
 
+def test_html_cfg_uses_the_same_serialized_graph_as_the_api(
+    session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    script = "document.documentElement.dataset.cfgBundle = 'ready';\n"
+    (bundle / "cfg.js").write_text(script, encoding="utf-8")
+    (bundle / "cfg.css").write_text(
+        "[data-report-cfg] { display: block; }", encoding="utf-8"
+    )
+    monkeypatch.setattr(_html, "_CFG_BUNDLE", bundle)
+    candidate = session.candidates(top=1)[0]
+    destination = session.function_diff(candidate).to_html(tmp_path / "cfg.html")
+    output = destination.read_text(encoding="utf-8")
+
+    application = create_app(session)
+    with TestClient(application, base_url="http://127.0.0.1") as client:
+        response = client.get(
+            f"/api/functions/{candidate.match_id}/cfg",
+            headers={"Authorization": f"Bearer {application.state.access_token}"},
+        )
+    assert response.status_code == 200
+    data = re.search(r'<script type="application/json">(.*?)</script>', output, re.S)
+    assert data is not None
+    assert json.loads(data[1]) == response.json()
+    assert isinstance(response.json()["old"]["blocks"][0]["id"], str)
+    digest = base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode()
+    assert f"script-src 'sha256-{digest}'" in output
+    assert f"<script>{script}</script>" in output
+
+
 def test_report_json_has_structural_counts_and_repeats_exactly(
     session: Session, tmp_path: Path
 ) -> None:
@@ -100,11 +137,13 @@ def test_report_json_has_structural_counts_and_repeats_exactly(
 
 
 def test_full_and_single_function_html_escape_both_pseudocode_sides(
-    session: Session, tmp_path: Path
+    session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(_html, "_CFG_BUNDLE", tmp_path / "unbuilt")
     output = tmp_path / "full.html"
     assert patchlens.report(session, out=output, lang="en") == output
     _assert_safe_code_display(output)
+    assert "data-report-cfg" not in output.read_text(encoding="utf-8")
     first = output.read_bytes()
     assert patchlens.report(session, out=output, lang="en") == output
     assert output.read_bytes() == first

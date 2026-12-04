@@ -30,6 +30,15 @@ export function formatRva(value: number | null) {
   return value === null ? null : `0x${value.toString(16)}`;
 }
 
+export function candidateName(candidate: Candidate): string {
+  return (
+    candidate.new.name ??
+    candidate.old.name ??
+    formatRva(candidate.new.rva ?? candidate.old.rva) ??
+    `#${candidate.match_id}`
+  );
+}
+
 export function blockCount(blocks: Candidate["blocks"]) {
   return blocks === null
     ? null

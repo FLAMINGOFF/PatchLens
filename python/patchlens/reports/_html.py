@@ -1,5 +1,7 @@
 """Render self-contained comparison documents from local session data."""
 
+import base64
+import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,6 +11,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from patchlens.session import Candidate, SessionSummary
 from patchlens.session.function_diff import FunctionDiff, PseudocodeStatus
 
+_CFG_BUNDLE = Path(__file__).resolve().parents[1] / "server" / "_web" / "report"
 _ENVIRONMENT = Environment(
     loader=FileSystemLoader(Path(__file__).with_name("templates")),
     autoescape=True,
@@ -171,6 +174,7 @@ class _Entry:
     code: str
     old_status: PseudocodeStatus
     new_status: PseudocodeStatus
+    cfg: dict[str, object] | None
 
     @property
     def changed_blocks(self) -> int:
@@ -178,10 +182,40 @@ class _Entry:
         return len(blocks.added) + len(blocks.removed) + len(blocks.modified)
 
 
-def _entry(candidate: Candidate | None, diff: FunctionDiff) -> _Entry:
+@dataclass(frozen=True, slots=True)
+class _CfgBundle:
+    script: str
+    style: str
+    script_hash: str
+
+
+def _cfg_bundle() -> _CfgBundle | None:
+    try:
+        script = (_CFG_BUNDLE / "cfg.js").read_text(encoding="utf-8")
+        style = (_CFG_BUNDLE / "cfg.css").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    if "</script" in script.lower() or "</style" in style.lower():
+        raise ValueError("The report CFG bundle contains an inline HTML closing tag")
+    digest = base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest())
+    return _CfgBundle(script, style, digest.decode("ascii"))
+
+
+def _entry(
+    candidate: Candidate | None, diff: FunctionDiff, *, include_cfg: bool
+) -> _Entry:
     pseudocode = diff.pseudocode
     code = pseudocode.unified()
-    return _Entry(candidate, diff, code, pseudocode.old.status, pseudocode.new.status)
+    cfg = None
+    if include_cfg:
+        from patchlens.server.read import build_cfg_response
+
+        graph = build_cfg_response(diff)
+        if graph.view_available:
+            cfg = graph.model_dump(mode="json")
+    return _Entry(
+        candidate, diff, code, pseudocode.old.status, pseudocode.new.status, cfg
+    )
 
 
 def render_html(
@@ -195,11 +229,19 @@ def render_html(
     """Render a session report or one function diff without external resources."""
     if lang not in _MESSAGES:
         raise ValueError(f"Unsupported report language {lang!r}")
+    bundle = _cfg_bundle() if entries else None
+    records = tuple(
+        _entry(candidate, diff, include_cfg=bundle is not None)
+        for candidate, diff in entries
+    )
     return _ENVIRONMENT.get_template("report.html").render(
         lang=lang,
         text=_MESSAGES[lang],
         session_name=session_name,
         summary=summary,
-        entries=tuple(_entry(candidate, diff) for candidate, diff in entries),
+        entries=records,
         notes=notes,
+        cfg_bundle=bundle
+        if any(record.cfg is not None for record in records)
+        else None,
     )

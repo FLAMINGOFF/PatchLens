@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { getCandidates, getSession, openSession } from "./sessionApi";
+import { getCandidates, getCfg, getSession, openSession } from "./sessionApi";
 
 const signal = new AbortController().signal;
 const session = {
@@ -53,6 +53,25 @@ test("treats no active session and failed authentication as distinct results", a
   await expect(getSession("test-token", signal)).rejects.toMatchObject({
     status: 401,
   });
+});
+
+test("reads only the selected match's stored CFG with bearer authorization", async () => {
+  const cfg = {
+    match_id: 8,
+    view_available: false,
+    old: null,
+    new: null,
+    alignment: { added: [], removed: [], modified: [], unchanged: [] },
+  };
+  const fetch = vi.fn().mockResolvedValue(Response.json(cfg));
+  vi.stubGlobal("fetch", fetch);
+  await expect(getCfg(8, "test-token", signal)).resolves.toEqual(cfg);
+  const [url, init] = fetch.mock.lastCall ?? [];
+  expect(url).toBe("/api/functions/8/cfg");
+  expect(init.method).toBeUndefined();
+  expect(new Headers(init.headers).get("Authorization")).toBe(
+    "Bearer test-token",
+  );
 });
 
 test("loads every candidate page before filtering or sorting", async () => {

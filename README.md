@@ -176,6 +176,10 @@ The overview shows the comparison counts and ranked candidates. Sort and filter 
 
 总览显示比较统计和候选排名。候选可排序，并按函数名、模块或规则筛选；展开分数可查看评分分解。直接访问 API 时，包括 `/openapi.json`，需传入 `Authorization: Bearer <令牌>`。使用 `--port 0` 可选取空闲的本地端口。
 
+Open a candidate's control-flow graph to compare the two sides. Pan and zoom together, or select a block to highlight its counterpart. After `just build-web`, HTML reports embed the same interactive graph and can be opened offline.
+
+从候选表打开控制流图后，可以同步平移和缩放两侧，也可选中块以高亮对应位置。运行 `just build-web` 后生成的 HTML 报告包含同一套交互图，可断网打开。
+
 To package the built Web interface in a local wheel, run `just build-web` followed by `uv build --wheel`. / 要将构建后的 Web 界面打包进本地 wheel，请先运行 `just build-web`，再运行 `uv build --wheel`。
 
 ## Project resources
