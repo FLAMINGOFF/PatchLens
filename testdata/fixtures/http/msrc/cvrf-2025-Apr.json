@@ -1,0 +1,120 @@
+{
+  "DocumentTitle": { "Value": "April 2025 Security Updates" },
+  "DocumentType": { "Value": "Security Update" },
+  "DocumentTracking": {
+    "Identification": { "ID": { "Value": "2025-Apr" }, "Alias": { "Value": "2025-Apr" } },
+    "Status": 2,
+    "Version": "1.0",
+    "InitialReleaseDate": "2025-04-08T07:00:00",
+    "CurrentReleaseDate": "2025-04-08T07:00:00"
+  },
+  "ProductTree": {
+    "FullProductName": [
+      { "ProductID": "12242", "Value": "Windows 10 Version 22H2 for x64-based Systems" },
+      { "ProductID": "12244", "Value": "Windows 11 Version 23H2 for x64-based Systems" },
+      { "ProductID": "12245", "Value": "Windows 11 Version 22H2 for x64-based Systems" },
+      { "ProductID": "12390", "Value": "Windows 11 Version 24H2 for x64-based Systems" },
+      { "ProductID": "12389", "Value": "Windows 11 Version 24H2 for ARM64-based Systems" },
+      { "ProductID": "12437", "Value": "Windows Server 2025" }
+    ]
+  },
+  "Vulnerability": [
+    {
+      "Title": { "Value": "Windows Common Log File System Driver Elevation of Privilege Vulnerability" },
+      "Notes": [
+        {
+          "Title": "Windows Common Log File System Driver",
+          "Type": 7,
+          "Ordinal": "20",
+          "Value": "Windows Common Log File System Driver"
+        },
+        { "Title": "Microsoft", "Type": 6, "Ordinal": "30", "Value": "Microsoft" }
+      ],
+      "CVE": "CVE-2025-29824",
+      "ProductStatuses": [
+        { "ProductID": ["12242", "12244", "12245", "12390", "12389", "12437"], "Type": 3 }
+      ],
+      "Threats": [
+        {
+          "Description": { "Value": "Elevation of Privilege" },
+          "ProductID": ["12242", "12244", "12245", "12390", "12389", "12437"],
+          "Type": 0,
+          "DateSpecified": false
+        },
+        {
+          "Description": { "Value": "Important" },
+          "ProductID": ["12242", "12244", "12245", "12390", "12389", "12437"],
+          "Type": 3,
+          "DateSpecified": false
+        }
+      ],
+      "Remediations": [
+        {
+          "Description": { "Value": "5055518" },
+          "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5055518",
+          "Supercedence": "5053606",
+          "ProductID": ["12242"],
+          "Type": 2,
+          "DateSpecified": false,
+          "AffectedFiles": [],
+          "RestartRequired": { "Value": "Yes" },
+          "SubType": "Security Update"
+        },
+        {
+          "Description": { "Value": "5055528" },
+          "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5055528",
+          "Supercedence": "5053602",
+          "ProductID": ["12244", "12245"],
+          "Type": 2,
+          "DateSpecified": false,
+          "AffectedFiles": [],
+          "RestartRequired": { "Value": "Yes" },
+          "SubType": "Security Update"
+        },
+        {
+          "Description": { "Value": "5055523" },
+          "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5055523",
+          "Supercedence": "5053598",
+          "ProductID": ["12390", "12389"],
+          "Type": 2,
+          "DateSpecified": false,
+          "AffectedFiles": [],
+          "RestartRequired": { "Value": "Yes" },
+          "SubType": "Security Update"
+        },
+        {
+          "Description": { "Value": "5055521" },
+          "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5055521",
+          "ProductID": ["12437"],
+          "Type": 2,
+          "DateSpecified": false,
+          "AffectedFiles": [],
+          "RestartRequired": { "Value": "Yes" },
+          "SubType": "Security Update"
+        },
+        {
+          "Description": { "Value": "Release Notes" },
+          "URL": "https://support.microsoft.com/help/5055523",
+          "ProductID": ["12390"],
+          "Type": 5,
+          "DateSpecified": false
+        }
+      ],
+      "Acknowledgments": [{ "Name": [{ "Value": "Microsoft Threat Intelligence Center" }], "URL": [""] }],
+      "Revisions": [
+        { "Number": "1.0", "Date": "2025-04-08T07:00:00", "Description": { "Value": "Information published." } }
+      ],
+      "CWE": [{ "ID": "CWE-416", "Value": "Use After Free" }]
+    },
+    {
+      "Title": { "Value": "Windows Kernel Information Disclosure Vulnerability" },
+      "Notes": [{ "Title": "Windows Kernel", "Type": 7, "Ordinal": "20", "Value": "Windows Kernel" }],
+      "CVE": "CVE-2025-00001",
+      "Threats": [{ "Description": { "Value": "Information Disclosure" }, "ProductID": ["12390"], "Type": 0 }],
+      "Remediations": [
+        { "Description": { "Value": "5055523" }, "ProductID": ["12390"], "Type": 2, "SubType": "Security Update" }
+      ],
+      "CWE": [{ "ID": "CWE-908", "Value": "Use of Uninitialized Resource" }]
+    }
+  ]
+}

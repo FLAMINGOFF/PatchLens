@@ -61,6 +61,15 @@ print(session.summary())
 session = patchlens.open("comparison.pldb")
 ```
 
+## 获取 Windows 补丁
+
+```sh
+patchlens fetch windows --cve CVE-2025-29824 --file clfs.sys --arch x64 -o work/
+patchlens diff work/old/clfs.sys work/new/clfs.sys -o clfs.pldb
+```
+
+命令从 MSRC CVRF 接口读取 CVE 的标题、影响类型、CWE 和修复更新，再从 Winbindex 选出修复更新首次携带的版本，以及在它之前发布的最近一个不同版本。两版文件和 PDB 都从微软符号服务器下载，并按索引中的 SHA-256、时间戳和映像大小校验。PDB 以文件名命名并与文件放在一起，`diff` 使用默认的 `--symbols auto` 即可找到。`--os` 指定 `11-23H2`、`22H2` 等版本，默认取受影响的最新 Windows 11 版本。`work/fetch.json` 记录路径、哈希、更新编号和公告信息。响应缓存在 `<缓存目录>/fetch/http`，同一请求再次运行不访问网络，`--refresh` 强制重新下载。网络失败时退出码为 4。[fetch.json 结构](schemas/fetch-v1.schema.json)
+
 ## 会话变更排序
 
 ```sh

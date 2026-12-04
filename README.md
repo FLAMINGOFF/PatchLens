@@ -63,6 +63,15 @@ print(session.summary())
 session = patchlens.open("comparison.pldb")
 ```
 
+## Fetch a Windows patch
+
+```sh
+patchlens fetch windows --cve CVE-2025-29824 --file clfs.sys --arch x64 -o work/
+patchlens diff work/old/clfs.sys work/new/clfs.sys -o clfs.pldb
+```
+
+The command reads the CVE title, impact, CWE and fixing updates from the MSRC CVRF API. It then selects the build first shipped in the fixing update and the latest different build released before it from Winbindex. Both files and their PDBs come from the Microsoft symbol server and are checked against the indexed SHA-256, timestamp and image size. Each PDB is saved beside its file under the file's name, so `diff` finds it with the default `--symbols auto`. `--os` selects a release such as `11-23H2` or `22H2`; the default is the newest affected Windows 11 release. `work/fetch.json` records the paths, hashes, updates and advisory. Responses are cached under `<cache-dir>/fetch/http`, so a repeated request makes no network calls. Use `--refresh` to download again. A network failure exits with code 4. [Fetch manifest schema](schemas/fetch-v1.schema.json)
+
 ## Rank changes in a session
 
 ```sh

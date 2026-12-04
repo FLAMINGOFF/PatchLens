@@ -110,6 +110,11 @@ app = typer.Typer(add_completion=False, cls=_PatchLensGroup)
 app.add_typer(bench, name="bench")
 rules_cli = typer.Typer(help="Inspect and test rules. 查看并测试规则。")
 app.add_typer(rules_cli, name="rules")
+fetch_cli = typer.Typer(
+    help="Download files before and after an update. 下载更新前后的文件。",
+    no_args_is_help=True,
+)
+app.add_typer(fetch_cli, name="fetch")
 
 
 @app.callback(invoke_without_command=True)
@@ -207,6 +212,63 @@ def _emit(
         typer.echo(json.dumps(payload, sort_keys=True, allow_nan=False))
     else:
         typer.echo(str(path))
+
+
+@fetch_cli.command("windows")
+def fetch_windows_files(
+    ctx: typer.Context,
+    cve: Annotated[str, typer.Option("--cve", help="CVE ID. CVE 编号。")],
+    file: Annotated[
+        str, typer.Option("--file", help="File name, e.g. clfs.sys. 文件名。")
+    ],
+    out: Annotated[
+        Path, typer.Option("-o", "--out", help="Output directory. 输出目录。")
+    ],
+    arch: Annotated[
+        str, typer.Option("--arch", help="x64, arm64 or x86. 架构。")
+    ] = "x64",
+    os_release: Annotated[
+        str | None,
+        typer.Option(
+            "--os",
+            help="Windows release such as 11-24H2. Defaults to the newest affected "
+            "Windows 11 release. Windows 版本，默认取受影响的最新 Windows 11。",
+        ),
+    ] = None,
+    refresh: Annotated[
+        bool,
+        typer.Option("--refresh", help="Bypass cached responses. 不使用已缓存的响应。"),
+    ] = False,
+    json_output: Annotated[
+        bool | None, typer.Option("--json/--no-json", help="Output JSON. 输出 JSON。")
+    ] = None,
+) -> None:
+    """Fetch both builds of a Windows file and their PDBs. 获取 Windows 文件补丁前后两版及其 PDB。"""
+    from patchlens.fetch import fetch_windows
+
+    settings = _settings(ctx, json_output=json_output)
+    result = _invoke(
+        settings,
+        lambda: fetch_windows(
+            cve,
+            file,
+            arch,
+            out,
+            cache_dir=settings.cache_dir,
+            os_key=os_release,
+            refresh=refresh,
+        ),
+    )
+    if settings.verbosity > 0:
+        label = (
+            "已写入获取清单" if settings.lang == "zh-CN" else "Fetch manifest written"
+        )
+        typer.echo(f"{label} {result.manifest}", err=True)
+    if settings.json_output:
+        payload = {**result.data, "manifest": str(result.manifest)}
+        typer.echo(json.dumps(payload, sort_keys=True, allow_nan=False))
+    else:
+        typer.echo(str(result.manifest))
 
 
 @app.command()

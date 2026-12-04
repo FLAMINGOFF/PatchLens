@@ -1,0 +1,158 @@
+{
+ "1236ade15a1d9549947821aec37e5d016ce10e0a88f9546ccd7b4e5dc42f53e7": {
+  "fileInfo": {
+   "description": "Common Log File System Driver",
+   "machineType": 34404,
+   "md5": "c319e5d8c2f1a3f12e2cd0de13830799",
+   "sha1": "cdb6837cb7900719d9357385c9517788c2542258",
+   "sha256": "1236ade15a1d9549947821aec37e5d016ce10e0a88f9546ccd7b4e5dc42f53e7",
+   "signatureType": "Overlay",
+   "signingDate": [
+    "2025-04-05T10:12:00"
+   ],
+   "signingStatus": "Signed",
+   "size": 546224,
+   "timestamp": 2468203453,
+   "version": "10.0.26100.3775 (WinBuild.160101.0800)",
+   "virtualSize": 548864
+  },
+  "windowsVersions": {
+   "11-24H2": {
+    "KB5055523": {
+     "updateInfo": {
+      "heading": "April 8, 2025\u2014KB5055523 (OS Build 26100.3775)",
+      "releaseDate": "2025-04-08",
+      "releaseVersion": "26100.3775",
+      "updateUrl": "https://support.microsoft.com/help/5055523"
+     }
+    }
+   }
+  }
+ },
+ "2d6c1a9346fc4dc38be6ff74fdc9cbce830f04c7149c8d017bf84f87eb42c695": {
+  "fileInfo": {
+   "description": "Common Log File System Driver",
+   "machineType": 34404,
+   "md5": "690dac65b6f4e458c6ede131dafc5483",
+   "sha1": "98451bce5699a405680840d52de2718dcd49128b",
+   "sha256": "2d6c1a9346fc4dc38be6ff74fdc9cbce830f04c7149c8d017bf84f87eb42c695",
+   "signatureType": "Overlay",
+   "signingDate": [
+    "2025-01-24T09:16:00"
+   ],
+   "signingStatus": "Signed",
+   "size": 546232,
+   "timestamp": 2259364547,
+   "version": "10.0.26100.3037 (WinBuild.160101.0800)",
+   "virtualSize": 548864
+  },
+  "windowsVersions": {
+   "11-24H2": {
+    "KB5051987": {
+     "updateInfo": {
+      "heading": "February 11, 2025\u2014KB5051987 (OS Build 26100.3194)",
+      "releaseDate": "2025-02-11",
+      "releaseVersion": "26100.3194",
+      "updateUrl": "https://support.microsoft.com/help/5051987"
+     }
+    }
+   }
+  }
+ },
+ "3f6d52194ba69ac5b72aa94c81e7aafb00dc643edced2347d1420f58af98411f": {
+  "fileInfo": {
+   "description": "Common Log File System Driver",
+   "machineType": 34404,
+   "md5": "868f53d68b2ae6c2fce2e2887d120f9e",
+   "sha1": "7fc7ad0fc579d923cb68140cbcb649954cd0dbba",
+   "sha256": "3f6d52194ba69ac5b72aa94c81e7aafb00dc643edced2347d1420f58af98411f",
+   "signatureType": "Overlay",
+   "signingDate": [
+    "2025-03-22T06:38:00"
+   ],
+   "signingStatus": "Signed",
+   "size": 546248,
+   "timestamp": 2979639471,
+   "version": "10.0.26100.3624 (WinBuild.160101.0800)",
+   "virtualSize": 548864
+  },
+  "windowsVersions": {
+   "11-24H2": {
+    "KB5053656": {
+     "updateInfo": {
+      "heading": "March 27, 2025\u2014KB5053656 (OS Build 26100.3624) Preview",
+      "releaseDate": "2025-03-27",
+      "releaseVersion": "26100.3624",
+      "updateUrl": "https://support.microsoft.com/help/5053656"
+     }
+    }
+   }
+  }
+ },
+ "b95e695fd98844b6ce532a2136e8fb8ac68484397ed7b1ac60d448023dafb5ca": {
+  "fileInfo": {
+   "description": "Common Log File System Driver",
+   "machineType": 34404,
+   "md5": "894f3833f5555f3926f7d023b83eb29c",
+   "sha1": "c129fc66de564a73ab938203cab270186351af47",
+   "sha256": "b95e695fd98844b6ce532a2136e8fb8ac68484397ed7b1ac60d448023dafb5ca",
+   "signatureType": "Overlay",
+   "signingDate": [
+    "2025-03-19T03:01:00"
+   ],
+   "signingStatus": "Signed",
+   "size": 456096,
+   "timestamp": 2140601562,
+   "version": "10.0.22621.5124 (WinBuild.160101.0800)",
+   "virtualSize": 454656
+  },
+  "windowsVersions": {
+   "11-22H2": {
+    "KB5053657": {
+     "updateInfo": {
+      "heading": "March 25, 2025\u2014KB5053657 (OS Builds 22621.5126 and 22631.5126) Preview",
+      "otherWindowsVersions": [
+       "11-23H2"
+      ],
+      "releaseDate": "2025-03-25",
+      "releaseVersion": "22621.5126",
+      "updateUrl": "https://support.microsoft.com/help/5053657"
+     }
+    }
+   }
+  }
+ },
+ "e53ce63c259bf07f3e9dfeb9afa71344ff2967338c007cad8aef4553f3693eee": {
+  "fileInfo": {
+   "description": "Common Log File System Driver",
+   "machineType": 34404,
+   "md5": "394d18e3a1d060a0896c6480a45182a7",
+   "sha1": "d3ebe416ee89a7efd825cee023f1221a9cb5c872",
+   "sha256": "e53ce63c259bf07f3e9dfeb9afa71344ff2967338c007cad8aef4553f3693eee",
+   "signatureType": "Overlay",
+   "signingDate": [
+    "2025-04-04T17:02:00"
+   ],
+   "signingStatus": "Signed",
+   "size": 456120,
+   "timestamp": 1757508965,
+   "version": "10.0.22621.5189 (WinBuild.160101.0800)",
+   "virtualSize": 454656
+  },
+  "windowsVersions": {
+   "11-22H2": {
+    "KB5055528": {
+     "updateInfo": {
+      "heading": "April 8, 2025\u2014KB5055528 (OS Builds 22621.5189 and 22631.5189)",
+      "otherWindowsVersions": [
+       "11-23H2"
+      ],
+      "releaseDate": "2025-04-08",
+      "releaseVersion": "22621.5189",
+      "updateUrl": "https://support.microsoft.com/help/5055528"
+     }
+    }
+   }
+  }
+ }
+}

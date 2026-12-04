@@ -1002,6 +1002,14 @@ M1-10 入口约定
 - TOML 使用 `cache_dir`、`lang`、`json`、`verbosity`、`backend`、`symbols`、`ghidra_install_dir`、`analysis_timeout_s`，并可设置 `features`、`matcher` 和 `differ` 三节。全局字段可用同名大写的 `PATCHLENS_` 环境变量覆盖，Ghidra 路径使用 `GHIDRA_INSTALL_DIR`，配置文件路径使用 `PATCHLENS_CONFIG`。TOML 路径值相对于该文件所在目录，显式参数、环境变量和 Python 配置映射中的相对路径按工作目录解释。默认缓存目录为 `~/.cache/patchlens`，存在绝对 `XDG_CACHE_HOME` 时使用其 `patchlens` 子目录。
 - CLI `diff` 使用 `-o` 指定会话库。Python `diff` 省略 `out` 时，以两个分析产物、核心配置和 PatchLens 版本生成缓存会话路径。已有的本地 PLX 可直接输入。二进制的对比输入在分析缓存锁内固定为独立快照，避免并发分析或不同符号配置改写正在比较的内容。Python `open` 以只读方式校验 v1 会话库，返回的 `Session` 提供路径和 `summary()`。`analyze` 与 `diff` 的 JSON 输出分别使用 `schemas/analyze-v1.schema.json` 和 `schemas/diff-v1.schema.json`。
 
+M1-11 获取约定
+
+- `patchlens fetch windows` 先用 MSRC CVRF 3.0 的 `updates('<CVE>')` 找到月度文档，CVE 出现在多个月份时取最早的一份。从文档读取标题、影响类型（威胁类型 0）、CWE、组件（备注类型 7）和修复更新（补救类型 2 的 KB 与产品）。产品名 `Windows 10/11 [Version <版本>] for x64|ARM64|32-bit-based Systems` 解析为 `11-24H2`、`22H2` 这样的版本键，没有版本号的 Windows 10 记为 `1507`。`--os` 省略时取受影响的最新 Windows 11 版本，其次是 Windows 10。
+- Winbindex 先读 `winbindex.m417z.com` 的按文件名索引，失败时改读 GitHub `gh-pages` 分支的同一文件。新版取修复更新中最早发布的构建，旧版取发布日期更早且哈希不同的最近一个构建。同一更新覆盖多个版本时按 `otherWindowsVersions` 归入各版本。
+- 文件按 `<时间戳八位十六进制><映像大小十六进制>` 从微软符号服务器下载，核对 Winbindex 记录的 SHA-256 以及 PE 头的时间戳和映像大小。PDB 按 CodeView 记录的名称、GUID 和 age 下载，须为 MSF 7.0 格式，以文件名主干命名后放在同侧目录，`diff --symbols auto` 可直接找到。清单的 `pdb.name` 保留原始名称。
+- HTTP 使用标准库 `urllib` 和可注入的传输层，不引入 httpx 或 respx；单元测试回放录制或合成的响应。响应按 URL 的 SHA-256 缓存在 `<缓存目录>/fetch/http`，带期望哈希的下载先校验再写缓存。任一来源已有缓存时不访问网络，`--refresh` 忽略缓存。网络或来源错误退出码 4，参数错误退出码 1。
+- 文件先写到输出目录旁的临时目录，完成后替换 `old/`、`new/` 和 `fetch.json`。输出目录中已有不是由 fetch 写入的 `old/` 或 `new/` 时拒绝覆盖。`fetch.json` 使用 `schemas/fetch-v1.schema.json`，`--json` 额外输出清单的绝对路径。
+
 M1-13 研判约定
 
 - `triage` 使用会话库里保存的结构数据，把候选和规则证据一次提交到 `finding` 和 `rule_hit`。`--top` 仅限制输出条数。`Session.candidates()` 按保存的名次读取，首次调用时按需研判。普通候选由有变化且具备差异摘要的函数关系组成。候选同分时，按文件对、RVA 和关系 ID 排序。
