@@ -8,7 +8,7 @@ from contextlib import ExitStack, suppress
 from dataclasses import asdict
 from io import TextIOWrapper
 from pathlib import Path
-from typing import Annotated, Any, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, TypeVar
 
 import typer
 from typer._click.exceptions import ClickException, UsageError
@@ -22,6 +22,9 @@ from patchlens.errors import PatchLensError
 from patchlens.reports import report as export_report
 from patchlens.reports import report_format, triage_payload
 from patchlens.session import open_session
+
+if TYPE_CHECKING:
+    from patchlens.fetch import FetchResult
 
 _ERROR_LABELS: dict[int, tuple[str, str]] = {
     1: ("Invalid usage or configuration", "用法或配置有误"),
@@ -259,6 +262,107 @@ def fetch_windows_files(
             refresh=refresh,
         ),
     )
+    _emit_fetch(settings, result)
+
+
+@fetch_cli.command("linux")
+def fetch_linux_files(
+    ctx: typer.Context,
+    package: Annotated[
+        str,
+        typer.Option("--package", help="Binary package, e.g. libcurl4. 二进制包名。"),
+    ],
+    old: Annotated[
+        str, typer.Option("--old", help="Version before the fix. 修复前的版本。")
+    ],
+    new: Annotated[
+        str, typer.Option("--new", help="Version with the fix. 修复后的版本。")
+    ],
+    out: Annotated[
+        Path, typer.Option("-o", "--out", help="Output directory. 输出目录。")
+    ],
+    distro: Annotated[
+        str,
+        typer.Option(
+            "--distro",
+            help="debian (snapshot.debian.org) or ubuntu (Launchpad). 发行版。",
+        ),
+    ] = "debian",
+    arch: Annotated[
+        str, typer.Option("--arch", help="Architecture, e.g. amd64. 架构。")
+    ] = "amd64",
+    file: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--file",
+            help="Keep only this ELF file, by name or package path; repeatable. "
+            "只保留该 ELF 文件，可按文件名或包内路径指定，可重复。",
+        ),
+    ] = None,
+    cve: Annotated[
+        str | None,
+        typer.Option("--cve", help="Record this CVE from NVD. 记录该 CVE 的公告。"),
+    ] = None,
+    debuginfod: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--debuginfod",
+            help="debuginfod server URL instead of the distribution's; repeatable. "
+            "替代发行版默认服务器的 debuginfod 地址，可重复。",
+        ),
+    ] = None,
+    no_debuginfod: Annotated[
+        bool,
+        typer.Option(
+            "--no-debuginfod",
+            help="Take debug files only from -dbgsym packages. 只从调试符号包取调试文件。",
+        ),
+    ] = False,
+    refresh: Annotated[
+        bool,
+        typer.Option("--refresh", help="Bypass cached responses. 不使用已缓存的响应。"),
+    ] = False,
+    json_output: Annotated[
+        bool | None, typer.Option("--json/--no-json", help="Output JSON. 输出 JSON。")
+    ] = None,
+) -> None:
+    """Fetch the ELF files of two package versions and their DWARF. 获取两个版本软件包中的 ELF 文件及其调试信息。"""
+    from patchlens.fetch import fetch_linux
+
+    settings = _settings(ctx, json_output=json_output)
+    if no_debuginfod and debuginfod:
+        _error(1, settings.lang, "Choose either --debuginfod or --no-debuginfod")
+        raise typer.Exit(1)
+    result = _invoke(
+        settings,
+        lambda: fetch_linux(
+            package,
+            old,
+            new,
+            out,
+            cache_dir=settings.cache_dir,
+            distro=distro,
+            arch=arch,
+            files=file or (),
+            cve=cve,
+            debuginfod=() if no_debuginfod else debuginfod or None,
+            refresh=refresh,
+        ),
+    )
+    if settings.verbosity >= 0:
+        for item in result.data["files"]:
+            for side in ("old", "new"):
+                record = item[side]
+                if record is not None and record["dwarf"] == "none":
+                    english = f"No debug information for {record['path']}"
+                    chinese = f"未找到 {record['path']} 的调试信息"
+                    typer.echo(
+                        chinese if settings.lang == "zh-CN" else english, err=True
+                    )
+    _emit_fetch(settings, result)
+
+
+def _emit_fetch(settings: Settings, result: "FetchResult") -> None:
     if settings.verbosity > 0:
         label = (
             "已写入获取清单" if settings.lang == "zh-CN" else "Fetch manifest written"
