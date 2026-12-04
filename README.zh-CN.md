@@ -24,6 +24,8 @@ uv run --no-sync python -c "import patchlens._core"
 
 PLX 保存单个文件的分析数据。Python 写入器可用 `patchlens.plx.create_plx(path)` 初始化 PLX 数据库。上下文提供启用外键检查的 SQLite 连接，成功退出后原子发布并替换已有的目标文件。[PLX v1 表结构](schemas/plx-v1.sql)
 
+Rust 调用者可用 `plx::Plx::open` 打开 PLX，并读取程序、函数、调用图或单个函数的详细数据。详细数据包含所选函数的分块、基本块、指令、边、调用、引用和标注。可用 `Plx::all_details` 读取整库函数详情，用 `Plx::with_snapshot` 将多次读取放到同一个 SQLite 快照。运行 `cargo bench --locked -p plx --bench read_30k` 可测量生成的 3 万函数库的完整读取耗时。
+
 会话库（`.pldb`）保存一次对比的结果。[会话库 v1 表结构](schemas/pldb-v1.sql)
 
 ## 合成样本
@@ -41,6 +43,8 @@ uv pip install --no-index --find-links "$GHIDRA_INSTALL_DIR/Ghidra/Features/PyGh
 just synth
 just test-ghidra
 ```
+
+验证导出和 Rust 读取链路时，将 `PATCHLENS_PLX_CORPUS` 指向新的可写目录，再运行 `just test-ghidra`。保持同一设置运行 `cargo test --locked -p plx --test generated_corpus -- --ignored`，可用 Rust API 检查生成语料的每个文件。
 
 Python 后端导出 PLX v1 结构数据。`GhidraBackend(cache_dir).export_cached(binary)` 会复用已校验的结果和对应的 Ghidra 工程。缓存记录输入文件的 SHA-256、后端版本、分析选项和本地符号输入。可通过 `SymbolConfig(directory=...)` 指定包含同名 PDB 或独立 ELF 调试文件的本地目录。
 

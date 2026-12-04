@@ -10,4 +10,9 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 thiserror = "2"
 
 [dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"
+
+[[bench]]
+name = "read_30k"
+harness = false

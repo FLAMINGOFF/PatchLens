@@ -860,6 +860,8 @@ impl Plx {
     pub fn functions(&self) -> Result<Vec<FunctionInfo>, PlxError>;
     pub fn call_graph(&self) -> Result<CallGraph, PlxError>;
     pub fn detail(&self, f: FuncId) -> Result<FunctionDetail, PlxError>;  // 块、指令、边、调用、引用
+    pub fn all_details(&self) -> Result<Vec<FunctionDetail>, PlxError>;
+    pub fn with_snapshot<T>(&self, read: impl FnOnce(&Plx) -> Result<T, PlxError>) -> Result<T, PlxError>;
 }
 
 // crates/features
@@ -901,6 +903,8 @@ pub fn write_session(path: &Path, pair: &PairInput, result: &MatchResult,
 // crates/score
 pub fn score(session: &SessionView, hits: &[RuleHit], weights: &ScoreWeights) -> Vec<Finding>;
 匹配和差异必须是确定的：不依赖 HashMap 的遍历顺序（用 BTreeMap，或排序后再遍历）；并行只用在与顺序无关的计算上，结果按 FuncId 排序后输出。
+
+PLX 读取连接采用只读模式。程序、函数、调用图和函数详情返回独立数据，函数详情按数据库地址与记录编号稳定遍历。`with_snapshot` 将多次读操作放在同一个 SQLite 快照内。`all_details` 在整库遍历时对结构表执行批量读取，结果与按函数顺序逐个调用 `detail` 一致。校验覆盖程序行数、外键、半开区间与重叠、声明计数、记录编号、调用和引用位置、边与标签的函数归属。合成导出库通过生成语料测试覆盖全部读取接口。3 万函数读取基准用 `cargo bench --locked -p plx --bench read_30k` 运行，计时从打开生成的库开始，并在单个快照中读取程序、函数、调用图和全部函数详情。
 
 Python 与 Rust 的接口
 Rust 扩展 patchlens._core 只暴露下面五个函数，参数和返回值都是基本类型或 JSON 字符串；耗时的调用在执行期间释放 GIL。

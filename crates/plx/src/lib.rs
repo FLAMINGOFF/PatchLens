@@ -1,5 +1,7 @@
 //! PLX analysis export storage.
 
+mod model;
+mod reader;
 mod validation;
 
 use std::path::Path;
@@ -7,6 +9,10 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags};
 use thiserror::Error;
 
+pub use model::{
+    Block, Call, CallGraph, Edge, FuncId, FunctionChunk, FunctionDetail, FunctionInfo, Instruction,
+    IrSummary, Program, Reference, Tag,
+};
 pub use validation::Issue;
 
 const SCHEMA_VERSION: i64 = 1;
@@ -37,6 +43,23 @@ impl Plx {
             });
         }
         Ok(Self { connection })
+    }
+
+    /// Runs several reads in one SQLite snapshot.
+    ///
+    /// Nested calls reuse the active read transaction.
+    pub fn with_snapshot<T>(
+        &self,
+        operation: impl FnOnce(&Self) -> Result<T, PlxError>,
+    ) -> Result<T, PlxError> {
+        if !self.connection.is_autocommit() {
+            return operation(self);
+        }
+
+        let snapshot = self.connection.unchecked_transaction()?;
+        let result = operation(self)?;
+        snapshot.commit()?;
+        Ok(result)
     }
 
     /// Checks the structural integrity of the stored analysis.

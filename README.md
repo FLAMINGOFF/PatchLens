@@ -26,6 +26,8 @@ From `web/`, use `corepack pnpm dev` to start the server or `corepack pnpm build
 
 PLX stores analysis for one artifact. Python writers can initialize a PLX database with `patchlens.plx.create_plx(path)`. The context manager provides a SQLite connection with foreign key checks enabled. On successful exit, it publishes the database atomically and replaces any existing destination. [PLX v1 schema](schemas/plx-v1.sql)
 
+Rust callers can open PLX with `plx::Plx::open` and read the program, functions, call graph, or a function's details. The detail reader returns the selected function's chunks, blocks, instructions, edges, calls, references, and annotations. Use `Plx::all_details` for whole-file reads and `Plx::with_snapshot` to group read operations in one SQLite snapshot. Run `cargo bench --locked -p plx --bench read_30k` to measure complete reads on a generated database of 30,000 functions.
+
 A session database (`.pldb`) stores the results of a comparison. [Session database v1 schema](schemas/pldb-v1.sql)
 
 ## Synthetic samples
@@ -43,6 +45,8 @@ uv pip install --no-index --find-links "$GHIDRA_INSTALL_DIR/Ghidra/Features/PyGh
 just synth
 just test-ghidra
 ```
+
+For end-to-end Rust reader verification, set `PATCHLENS_PLX_CORPUS` to a fresh writable directory when running `just test-ghidra`. Keep that setting for `cargo test --locked -p plx --test generated_corpus -- --ignored`, which checks every file from the generated corpus through the Rust API.
 
 The Python backend exports structural PLX v1 data. `GhidraBackend(cache_dir).export_cached(binary)` reuses validated results and the corresponding Ghidra project. The cache records the input SHA-256, backend version, analysis options, and local symbol inputs. Pass `SymbolConfig(directory=...)` to select a directory containing a same-stem PDB or a detached ELF debug file.
 

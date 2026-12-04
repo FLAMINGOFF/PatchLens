@@ -50,10 +50,20 @@ def test_all_generated_binaries_export_and_validate(
     }
     assert len(entries) == len(truth["cases"]) * 4
 
+    saved_root = os.environ.get("PATCHLENS_PLX_CORPUS")
     for index, entry in enumerate(entries):
         binary = corpus / entry["path"]
         assert hashlib.sha256(binary.read_bytes()).hexdigest() == entry["sha256"]
-        output = tmp_path / f"{index}.plx"
+        output = (
+            Path(saved_root)
+            / entry["case_id"]
+            / target
+            / entry["side"]
+            / entry["symbols"]
+            / "sample.plx"
+            if saved_root
+            else tmp_path / f"{index}.plx"
+        )
         project = tmp_path / f"project-{index}"
         export_plx(binary, output, project, use_symbols=entry["symbols"] == "debug")
         assert _core.validate_plx(str(output)) == [], entry["path"]
