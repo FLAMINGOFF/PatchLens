@@ -32,6 +32,8 @@ Rust 调用者可用 `plx::Plx::open` 打开 PLX，并读取程序、函数、�
 
 Rust 调用者可用 `features::compute(&plx, &FeatureConfig::default())` 计算函数和基本块签名、CFG 指标、引用集合与 MinHash。运行 `RAYON_NUM_THREADS=8 cargo bench --locked -p features --bench compute_30k` 可对生成的 3 万个函数运行 Criterion 基准。
 
+使用两份 PLX 对应的特征，`matcher::match_anchors` 可根据函数名、精确哈希和唯一引用签名生成一对一锚点。每对锚点记录匹配阶段及所用证据。
+
 ## 合成样本
 
 启动 Docker 后运行 `just synth`，可构建 ELF x86_64（GCC 和 Clang）、ELF aarch64 和带 PDB 的 PE x64 样本。各目标均有带符号和去符号版本，产物与 SHA-256 清单写入 `testdata/synth/out/`。工具链镜像使用 `linux/amd64`，其他架构的主机需要在 Docker 中启用 amd64 模拟。

@@ -114,6 +114,10 @@ jobs:
         env:
           PATCHLENS_PLX_CORPUS: ${{ runner.temp }}/patchlens-ghidra-plx
         run: cargo test --locked -p plx --test generated_corpus -- --ignored
+      - name: Measure anchor precision on the generated PLX corpus
+        env:
+          PATCHLENS_PLX_CORPUS: ${{ runner.temp }}/patchlens-ghidra-plx
+        run: cargo test --locked -p matcher --test generated_corpus -- --ignored --nocapture
       - name: Measure the Rust reader on 30,000 synthetic functions
         run: cargo bench --locked -p plx --bench read_30k
       - name: Measure Rust feature extraction on 30,000 synthetic functions

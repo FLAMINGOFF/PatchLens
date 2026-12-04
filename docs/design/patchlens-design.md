@@ -871,6 +871,8 @@ pub fn compute(plx: &Plx, cfg: &FeatureConfig) -> Result<FeatureSet, FeatureErro
 
 // crates/matcher
 pub struct Side<'a> { pub plx: &'a Plx, pub features: &'a FeatureSet }
+pub fn match_anchors(old: Side, new: Side) -> Result<Vec<Anchor>, PlxError>;  // M1-05
+pub struct Anchor { pub old: FuncId, pub new: FuncId, pub stage: Stage, pub evidence: Vec<Evidence> }
 pub struct MatchConfig {
     pub min_similarity: f64,
     pub top_k: usize,                       // 每个函数保留的候选数
@@ -912,6 +914,12 @@ PLX 读取连接采用只读模式。程序、函数、调用图和函数详情�
 - CFG 规模使用块数、边数、`E − V + 2P`（`P` 为弱连通分量数）和含环强连通分量数。MD-index 按边计算源节点入出度、目标入出度和两端深度的加权和的倒数，再按贡献值排序求和。依次使用 `sqrt(2)`、`sqrt(3)`、`sqrt(5)`、`sqrt(7)`、`sqrt(11)`、`sqrt(13)` 作为权重。深度取强连通分量缩点图上距任一源分量的最短距离。调用图只计有已知内部目标的调用点。[BinDiff 的 MD-index 定义](https://github.com/google/bindiff/blob/1f0db7e6ed3087de66f327cd21c0c59d72f7fd05/graph_util.h#L63-L85)
 - WL 默认迭代三轮，初始标签来自块的归一化指令。初始标签把 `bb:<序号>` 归一为 `bb`，迭代纳入有向边的类型与 case 编号。MinHash 默认 64 项，使用固定种子对助记符集合、逐块 n-gram 集合、字符串、常量和导入集合计算分量最小值。空集合的分量为 `u64::MAX`。
 - `compute` 从同一个 PLX 快照取得函数详情及调用图，并行计算各函数，输出按 FuncId 排序。Criterion 基准使用生成的 3 万函数 PLX，计时包含特征所需的 PLX 读取。
+
+匹配锚点约定
+
+- M1-05 的 `match_anchors` 按名称、精确哈希、唯一引用顺序选择一对一锚点，输出按旧版和新版 FuncId 排序。每对包含产生该锚点的 `Stage` 和证据。M1-06 的完整匹配流程以这些锚点为起点。
+- 名称锚点来自有明确来源的函数名。还原 Itanium 与 MSVC C++ 名称，保留作用域和参数签名，并清理已知的编译器克隆后缀。哈希和引用键的唯一性在每侧完整函数集合内计算。相同阶段得出的矛盾配对交给后续匹配阶段，两侧存在冲突的可信名称时保留两侧未配对状态。
+- 仅有字面常量的引用键还需要指令助记符计数佐证。匹配需要两侧都有指令且计数相同。对于两侧均为单基本块的函数，也允许单侧各多出一条 `push`、`mov` 和 `pop`，以兼容简单的栈帧建立与恢复。
 
 Python 与 Rust 的接口
 Rust 扩展 patchlens._core 只暴露下面五个函数，参数和返回值都是基本类型或 JSON 字符串；耗时的调用在执行期间释放 GIL。
