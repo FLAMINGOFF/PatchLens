@@ -5,6 +5,7 @@ import io
 import itertools
 import json
 import lzma
+import shutil
 import struct
 import tarfile
 from collections.abc import Callable, Mapping
@@ -624,12 +625,17 @@ def test_argument_errors_exit_with_code_one(tmp_path: Path) -> None:
 
 
 def test_output_directory_keeps_unrelated_content(tmp_path: Path) -> None:
-    (tmp_path / "work/old").mkdir(parents=True)
-    (tmp_path / "work/old/notes.txt").write_text("mine", encoding="utf-8")
-    with pytest.raises(PatchLensError, match="was not written by patchlens fetch"):
-        _fetch(tmp_path, Replay(_debian_world()))
-    assert (tmp_path / "work/old/notes.txt").read_text(encoding="utf-8") == "mine"
-    assert not (tmp_path / "work/fetch.json").exists()
+    for name in ("old", "new"):
+        (tmp_path / "work" / name).mkdir(parents=True)
+        (tmp_path / "work" / name / "notes.txt").write_text("mine", encoding="utf-8")
+        with pytest.raises(PatchLensError, match="was not written by patchlens fetch"):
+            _fetch(tmp_path, Replay(_debian_world()))
+        # Neither directory is replaced when one of them is refused.
+        assert sorted(path.name for path in (tmp_path / "work").iterdir()) == [name]
+        assert (tmp_path / "work" / name / "notes.txt").read_text(
+            encoding="utf-8"
+        ) == "mine"
+        shutil.rmtree(tmp_path / "work" / name)
 
 
 def test_cve_advisory_is_recorded_and_the_manifest_works_as_an_advisory(

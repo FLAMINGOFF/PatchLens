@@ -41,16 +41,21 @@ def write_manifest(stage: Path, data: dict[str, Any]) -> None:
 def publish(stage: Path, out_dir: Path) -> None:
     """Move finished files into the output directory, replacing an earlier fetch."""
     previous = (out_dir / "fetch.json").is_file()
+    targets = {name: out_dir / name for name in ("old", "new")}
+    # Check both directories before replacing either, so that a refusal
+    # leaves the output directory as it was.
+    for target in targets.values():
+        if (target.exists() or target.is_symlink()) and (
+            not previous or target.is_symlink() or not target.is_dir()
+        ):
+            raise PatchLensError(
+                f"{target} already exists and was not written by patchlens fetch",
+                exit_code=1,
+            )
     try:
         out_dir.mkdir(exist_ok=True)
-        for name in ("old", "new"):
-            target = out_dir / name
-            if target.exists() or target.is_symlink():
-                if not previous or target.is_symlink() or not target.is_dir():
-                    raise PatchLensError(
-                        f"{target} already exists and was not written by patchlens fetch",
-                        exit_code=1,
-                    )
+        for name, target in targets.items():
+            if target.exists():
                 shutil.rmtree(target)
             os.replace(stage / name, target)
         os.replace(stage / "fetch.json", out_dir / "fetch.json")
