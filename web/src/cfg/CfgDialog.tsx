@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { candidateName } from "../candidateTable";
+import { noisePercent } from "../noiseRatio";
 import type { Candidate } from "../sessionApi";
 
 const Workspace = lazy(() => import("../review/Workspace"));
@@ -14,8 +15,9 @@ export function CfgDialog({
   token: string;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { i18n, t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
+  const noise = noisePercent(candidate.noise_ratio, i18n.language);
 
   useEffect(() => {
     const element = dialog.current;
@@ -42,6 +44,11 @@ export function CfgDialog({
         <h2>
           <code>{candidateName(candidate)}</code>
         </h2>
+        {noise !== undefined && (
+          <p className="noise-ratio" title={t("noise.functionExplanation")}>
+            {t("noise.label")} <strong>{noise}</strong>
+          </p>
+        )}
         <button
           className="button secondary"
           type="button"

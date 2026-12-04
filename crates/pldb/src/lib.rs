@@ -2,6 +2,7 @@
 
 mod ast;
 mod config;
+mod noise;
 mod pipeline;
 mod view;
 mod writer;
@@ -44,6 +45,11 @@ struct PairPseudocodeLines<'a> {
     new: &'a PseudocodeLines,
 }
 
+pub(crate) struct WriteEvidence<'a> {
+    pub(crate) lines: PairPseudocodeLines<'a>,
+    pub(crate) inline: &'a noise::InlineCoverage,
+}
+
 #[derive(Debug, Error)]
 pub enum PldbError {
     #[error("{0}")]
@@ -77,9 +83,12 @@ pub fn write_session(
         result,
         diffs,
         &config.json,
-        PairPseudocodeLines {
-            old: &empty,
-            new: &empty,
+        WriteEvidence {
+            lines: PairPseudocodeLines {
+                old: &empty,
+                new: &empty,
+            },
+            inline: &noise::InlineCoverage::default(),
         },
     )
 }
@@ -90,7 +99,7 @@ fn write_configured(
     result: &MatchResult,
     diffs: &[FunctionDiff],
     config_json: &str,
-    lines: PairPseudocodeLines<'_>,
+    evidence: WriteEvidence<'_>,
 ) -> Result<(), PldbError> {
     let parent = path
         .parent()
@@ -115,7 +124,7 @@ fn write_configured(
             diffs,
             config_json,
             &created_at,
-            lines,
+            evidence,
         )?;
         transaction.commit()?;
         connection.close().map_err(|(_, error)| error)?;

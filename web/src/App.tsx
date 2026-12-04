@@ -14,6 +14,7 @@ import type {
   CandidateCollection,
   SessionOverview,
 } from "./sessionApi";
+import { noisePercent } from "./noiseRatio";
 import { readPreference, savePreference } from "./preferences";
 
 type Theme = "system" | "light" | "dark";
@@ -32,6 +33,7 @@ const kinds = ["matched", "added", "removed", "inlined", "extracted", "merged"];
 function Overview({ session }: { session: SessionOverview }) {
   const { t, i18n } = useTranslation();
   const format = new Intl.NumberFormat(i18n.language);
+  const noise = noisePercent(session.summary.noise_ratio, i18n.language);
   return (
     <section className="overview" aria-labelledby="overview-heading">
       <div className="section-heading">
@@ -40,14 +42,31 @@ function Overview({ session }: { session: SessionOverview }) {
           <code>{session.name}</code>
         </p>
       </div>
-      <dl className="metrics">
+      <dl
+        className={
+          noise === undefined ? "metrics" : "metrics metrics-with-noise"
+        }
+      >
         {totals.map((key) => (
           <div key={key}>
             <dt>{t(`overview.${key}`)}</dt>
             <dd>{format.format(session.summary[key])}</dd>
           </div>
         ))}
+        {noise !== undefined && (
+          <div>
+            <dt>{t("noise.label")}</dt>
+            <dd data-session-noise aria-describedby="session-noise-description">
+              {noise}
+            </dd>
+          </div>
+        )}
       </dl>
+      {noise !== undefined && (
+        <p id="session-noise-description" className="noise-description">
+          {t("noise.overviewExplanation")}
+        </p>
+      )}
       <dl className="relations">
         {kinds.map((kind) => (
           <div key={kind}>

@@ -3,14 +3,16 @@ use std::io;
 use std::path::Path;
 use std::time::Instant;
 
-use differ::{CalleeMap, FunctionDiff};
-use matcher::{MatchKind, MatchResult, MatchStats, Side, match_functions};
+use differ::{CalleeMap, FunctionDiff, equivalent_after_inlining};
+use matcher::{Evidence, MatchKind, MatchResult, MatchStats, Side, match_functions};
 use plx::{FuncId, FunctionDetail, Plx, PlxError, Program, Pseudocode};
 use rayon::prelude::*;
 
 use crate::config::Config;
+use crate::noise::InlineCoverage;
 use crate::{
-    PairInput, PairPseudocodeLines, PldbError, PseudocodeLines, SideInput, write_configured,
+    PairInput, PairPseudocodeLines, PldbError, PseudocodeLines, SideInput, WriteEvidence,
+    write_configured,
 };
 
 #[derive(Debug)]
@@ -47,9 +49,12 @@ pub fn match_and_diff(
         &run.result,
         &run.diffs,
         &config.json,
-        PairPseudocodeLines {
-            old: &run.old.pseudocode_lines,
-            new: &run.new.pseudocode_lines,
+        WriteEvidence {
+            lines: PairPseudocodeLines {
+                old: &run.old.pseudocode_lines,
+                new: &run.new.pseudocode_lines,
+            },
+            inline: &run.inline_coverage,
         },
     )?;
     Ok(RunSummary {
@@ -120,6 +125,7 @@ struct Comparison {
     new: Artifact,
     result: MatchResult,
     diffs: Vec<FunctionDiff>,
+    inline_coverage: InlineCoverage,
     features_seconds: f64,
     matching_seconds: f64,
     diff_seconds: f64,
@@ -168,16 +174,94 @@ fn compare(old: &Plx, new: &Plx, config: &Config) -> Result<Comparison, PldbErro
         .par_iter()
         .map(|(old, new)| lookup.diff_function(old, new, &config.differ))
         .collect();
+    let inline_coverage = inline_coverage(
+        &old.program,
+        &new.program,
+        &old_details,
+        &new_details,
+        &callees.old_to_new,
+        &result,
+    );
     let diff_seconds = started.elapsed().as_secs_f64();
     Ok(Comparison {
         old,
         new,
         result,
         diffs,
+        inline_coverage,
         features_seconds,
         matching_seconds,
         diff_seconds,
     })
+}
+
+fn inline_coverage(
+    old: &Program,
+    new: &Program,
+    old_details: &BTreeMap<FuncId, &FunctionDetail>,
+    new_details: &BTreeMap<FuncId, &FunctionDetail>,
+    pairs: &BTreeMap<FuncId, FuncId>,
+    result: &MatchResult,
+) -> InlineCoverage {
+    let mut coverage = InlineCoverage::default();
+    if old.arch != new.arch
+        || old.format != new.format
+        || old.bits != 64
+        || new.bits != 64
+        || old.endian != new.endian
+    {
+        return coverage;
+    }
+    for relation in &result.matches {
+        if !matches!(relation.kind, MatchKind::Inlined | MatchKind::Extracted) {
+            continue;
+        }
+        let Some((left, right)) = relation.old.zip(relation.new) else {
+            continue;
+        };
+        let Some((old_caller, new_caller, old_callee, new_callee)) =
+            relation.evidence.iter().find_map(|evidence| {
+                if let Evidence::ChangedCall {
+                    old_caller,
+                    new_caller,
+                    old_callee,
+                    new_callee,
+                } = *evidence
+                {
+                    Some((old_caller, new_caller, old_callee, new_callee))
+                } else {
+                    None
+                }
+            })
+        else {
+            continue;
+        };
+        if pairs.get(&old_caller) != Some(&new_caller) {
+            continue;
+        }
+        let (before, body, after) = match (relation.kind, old_callee, new_callee) {
+            (MatchKind::Inlined, Some(callee), None) if callee == left && new_caller == right => (
+                old_details.get(&old_caller),
+                old_details.get(&callee),
+                new_details.get(&right),
+            ),
+            (MatchKind::Extracted, None, Some(callee)) if callee == right && old_caller == left => {
+                (
+                    new_details.get(&new_caller),
+                    new_details.get(&callee),
+                    old_details.get(&left),
+                )
+            }
+            _ => continue,
+        };
+        if let (Some(before), Some(body), Some(after)) = (before, body, after)
+            && equivalent_after_inlining(&old.arch, before, body, after)
+        {
+            coverage.hosts.insert((old_caller, new_caller));
+            coverage.relations.insert((left, right));
+        }
+    }
+    coverage
 }
 
 fn validate(plx: &Plx, side: &str) -> Result<(), PldbError> {

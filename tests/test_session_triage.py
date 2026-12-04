@@ -102,6 +102,8 @@ def test_new_export_distance_and_local_noise_cover_only_scored_edits(
 ) -> None:
     session = _session(tmp_path, "added-length-check")
     with closing(sqlite3.connect(session.path)) as db, db:
+        # Exercise the compatibility fallback for a session written before exact-site analysis.
+        db.execute("DELETE FROM meta WHERE key IN ('noise_version', 'noise_summary')")
         for side, metadata in db.execute(
             "SELECT side, program_json FROM side"
         ).fetchall():

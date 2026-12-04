@@ -5,6 +5,7 @@ mod ast;
 mod blocks;
 mod edges;
 mod function;
+mod inlining;
 mod instructions;
 mod prepare;
 
@@ -14,6 +15,7 @@ use plx::{Block, Edge, FuncId, FunctionDetail, Instruction};
 
 pub use ast::{AstEdit, AstEditDetail, AstEditEndpoint, AstEditKind, diff_ast};
 pub use function::diff_function;
+pub use inlining::equivalent_after_inlining;
 
 /// Names and pairings used to identify the same callee across the two PLXs.
 #[derive(Clone, Debug, Default)]

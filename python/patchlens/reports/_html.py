@@ -73,6 +73,10 @@ _MESSAGES = {
         "reach": "Reachability",
         "advisory": "Advisory",
         "noise": "Noise adjustment",
+        "noise_ratio": "Change noise",
+        "noise_overview": "Estimated share of analyzed changes classified as noise.",
+        "noise_function": "Estimated share of changes in this function classified as noise.",
+        "noise_unmeasured": "Not measured",
         "block_changes": "Block changes",
         "edge_changes": "Edge changes",
         "instruction_changes": "Instruction changes",
@@ -144,6 +148,10 @@ _MESSAGES = {
         "reach": "可达性",
         "advisory": "公告",
         "noise": "噪声调整",
+        "noise_ratio": "变更噪声比例",
+        "noise_overview": "本次分析中被归为噪声的变更比例估计。",
+        "noise_function": "此函数中被归为噪声的变更比例估计。",
+        "noise_unmeasured": "未测量",
         "block_changes": "基本块变化",
         "edge_changes": "控制流边变化",
         "instruction_changes": "指令变化",
@@ -218,6 +226,12 @@ def _entry(
     )
 
 
+def _noise_percent(ratio: float) -> str:
+    if 0 < ratio < 0.001:
+        return "<0.1%"
+    return f"{ratio:.1%}".replace(".0%", "%")
+
+
 def render_html(
     *,
     session_name: str | None,
@@ -239,6 +253,12 @@ def render_html(
         text=_MESSAGES[lang],
         session_name=session_name,
         summary=summary,
+        session_noise=summary.get("noise_ratio") if summary is not None else None,
+        candidate_noise=any(
+            candidate is not None and candidate.noise_ratio is not None
+            for candidate, _ in entries
+        ),
+        noise_percent=_noise_percent,
         entries=records,
         notes=notes,
         cfg_bundle=bundle

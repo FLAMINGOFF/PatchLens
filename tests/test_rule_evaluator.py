@@ -1,3 +1,4 @@
+import json
 from typing import Any
 
 from patchlens.rules.evaluator import evaluate
@@ -146,6 +147,62 @@ def test_unrelated_noise_does_not_suppress_a_clean_check() -> None:
     assert evaluate(rule, view) is not None
     view["new"]["tags"].append({"block_id": 10, "tag": "stack_cookie"})
     assert evaluate(rule, view) is None
+
+
+def _noise_site(block: int, rva: int, tag: str = "stack_cookie") -> _Row:
+    return {
+        "block_id": block,
+        "tag": "noise_site",
+        "detail": json.dumps({"tag": tag, "rva": rva}),
+    }
+
+
+def test_mitigation_in_a_shared_block_does_not_hide_a_length_check() -> None:
+    view = _guard_view()
+    rule = _rule(
+        "check_added",
+        {"comparison": "bounds", "branches_to": "error_return"},
+        "compare_operands",
+        "branches_to",
+        noise=("stack_cookie", "cfg_check"),
+    )
+    view["new"]["instructions"].insert(
+        0, _instruction(10, 96, "call", "__security_check_cookie")
+    )
+    view["diff"]["insns"].append({"old": None, "new": {"rva": 96}})
+    view["new"]["tags"] = [
+        {"block_id": None, "tag": "stack_cookie"},
+        {"block_id": 10, "tag": "stack_cookie"},
+    ]
+
+    hit = evaluate(rule, view, noise_sites=True)
+    assert hit is not None
+    assert [item["rva"] for item in hit.evidence] == [100, 104]
+
+    view["new"]["tags"].append(_noise_site(10, 96))
+    assert evaluate(rule, view) == hit
+
+
+def test_precise_noise_requires_attribution_for_the_compare_and_branch() -> None:
+    view = _guard_view()
+    rule = _rule(
+        "check_added",
+        {"comparison": "bounds"},
+        "compare_operands",
+        noise=("stack_cookie",),
+    )
+    tags = [_noise_site(10, 100), _noise_site(11, 104)]
+    view["new"]["tags"] = tags
+    assert evaluate(rule, view) is not None
+
+    tags[1] = _noise_site(10, 104, "cfg_check")
+    assert evaluate(rule, view) is not None
+
+    tags[1] = _noise_site(10, 104)
+    assert evaluate(rule, view) is None
+
+    tags.append(_noise_site(10, 104, "feature_flag"))
+    assert evaluate(rule, view) is not None
 
 
 def test_zero_status_comparison_does_not_look_like_full_width_guard() -> None:

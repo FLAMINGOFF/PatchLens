@@ -3,12 +3,29 @@
 import json
 import sqlite3
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from patchlens import _core
 from patchlens.backends.ghidra._operands import Operand, operands_for
+
+
+def _pe_version_info(read_property: Callable[[str], object]) -> str | None:
+    fields = {}
+    for name in ("FileVersion", "ProductVersion"):
+        raw = read_property(name)
+        value = str(raw).strip(" \t\r\n\x00") if raw is not None else ""
+        if 0 < len(value.encode("utf-8")) <= 256:
+            fields[name] = value
+    if not fields:
+        return None
+    return json.dumps(
+        {"format": "pe_resource_versions/v1", "fields": fields},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
 
 
 @dataclass
@@ -103,11 +120,22 @@ class Structure:
             debug_id = str(self.elf_debug.getBuildId()).lower()
         self.symbol_source = source
         compiler = self.program.getCompiler()
+        version_info = None
+        if format_name == "pe":
+            from ghidra.app.util.bin.format.pe import (  # type: ignore[import-not-found]
+                ResourceDataDirectory,
+            )
+
+            version_info = _pe_version_info(
+                lambda name: self.info.getString(
+                    ResourceDataDirectory.getPeResourceProperty(name), None
+                )
+            )
         connection.execute(
             """INSERT INTO program (
                    sha256, file_name, file_size, format, arch, bits, endian,
-                   image_base, compiler, symbol_source, debug_id
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   image_base, compiler, symbol_source, debug_id, version_info
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 digest,
                 binary.name,
@@ -120,6 +148,7 @@ class Structure:
                 str(compiler) if compiler else None,
                 source,
                 debug_id,
+                version_info,
             ),
         )
 

@@ -298,6 +298,19 @@ select {
   padding: 0.8rem 1rem;
   background: var(--surface);
 }
+.metrics-with-noise {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.noise-description {
+  margin-block-start: 0.55rem;
+  color: var(--muted);
+  font-size: 0.83rem;
+}
+.noise-ratio {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .metrics dt,
 .relations dt {
   color: var(--muted);
@@ -516,7 +529,8 @@ tbody tr:hover {
 }
 
 @media (max-width: 48rem) {
-  .metrics {
+  .metrics,
+  .metrics-with-noise {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .filters {

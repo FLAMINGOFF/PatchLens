@@ -30,7 +30,7 @@ from patchlens.backends.ghidra._decompile import (
 from patchlens.plx.cache import cache_metadata, export_cached, file_sha256
 
 ANALYSIS_OPTIONS_PATH = Path(__file__).with_name("analysis.toml")
-STRUCTURAL_EXPORT_REVISION = 2
+STRUCTURAL_EXPORT_REVISION = 3
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _DECOMPILE_STARTUP_S = 120
 

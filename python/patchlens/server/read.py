@@ -44,6 +44,9 @@ class SessionCounts(BaseModel):
     changed: int
     by_kind: dict[str, int]
     function_views: int
+    noise_ratio: float | None = Field(
+        default=None, ge=0, le=1, exclude_if=lambda ratio: ratio is None
+    )
 
 
 class SessionResponse(BaseModel):
@@ -67,6 +70,9 @@ class CandidateResponse(BaseModel):
     breakdown: dict[str, float]
     blocks: CandidateBlocks | None
     module: str | None
+    noise_ratio: float | None = Field(
+        default=None, ge=0, le=1, exclude_if=lambda ratio: ratio is None
+    )
 
 
 class CandidatesResponse(BaseModel):
@@ -286,6 +292,7 @@ def read_router() -> APIRouter:
                     breakdown=candidate.breakdown,
                     blocks=details[candidate.match_id].blocks,
                     module=details[candidate.match_id].module,
+                    noise_ratio=candidate.noise_ratio,
                 )
                 for candidate in candidates
             ],

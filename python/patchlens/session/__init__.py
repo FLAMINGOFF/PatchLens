@@ -7,7 +7,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from patchlens.errors import PatchLensError
 from patchlens.rules.model import Rule, RuleHit
@@ -50,6 +50,7 @@ class SessionSummary(TypedDict):
     changed: int
     by_kind: dict[str, int]
     function_views: int
+    noise_ratio: NotRequired[float]
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +73,7 @@ class Candidate:
     rules: tuple[RuleHit, ...]
     cwe: tuple[str, ...]
     breakdown: dict[str, float]
+    noise_ratio: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +137,7 @@ class Session:
         return read_annotations(self.path, match_id)
 
     def summary(self) -> SessionSummary:
-        """Count file pairs, function relations, marked changes, and stored views."""
+        """Read session counts and, when available, the saved change noise ratio."""
         with _read_database(self.path) as db:
             pairs, views = db.execute(
                 "SELECT (SELECT count(*) FROM pair), (SELECT count(*) FROM function_view)"
@@ -152,8 +154,14 @@ class Session:
                 by_kind[kind] += count
                 if marked == 1:
                     changed += count
+            try:
+                noise_ratio = _noise_summary_ratio(db)
+            except (TypeError, ValueError, OverflowError, RecursionError) as error:
+                raise _invalid(
+                    self.path, f"invalid stored noise summary: {error}"
+                ) from error
 
-        return {
+        summary: SessionSummary = {
             "schema_version": _SCHEMA_VERSION,
             "pairs": pairs,
             "function_matches": sum(by_kind.values()),
@@ -161,6 +169,36 @@ class Session:
             "by_kind": by_kind,
             "function_views": views,
         }
+        if noise_ratio is not None:
+            summary["noise_ratio"] = noise_ratio
+        return summary
+
+
+def _has_noise_analysis(db: sqlite3.Connection) -> bool:
+    row = db.execute("SELECT value FROM meta WHERE key = 'noise_version'").fetchone()
+    if row is None:
+        return False
+    if row[0] != "1":
+        raise ValueError(f"unsupported noise analysis version {row[0]!r}")
+    return True
+
+
+def _noise_summary_ratio(db: sqlite3.Connection) -> float | None:
+    if not _has_noise_analysis(db):
+        return None
+    row = db.execute("SELECT value FROM meta WHERE key = 'noise_summary'").fetchone()
+    if row is None or not isinstance(row[0], str):
+        raise ValueError("missing noise summary")
+    counts = json.loads(row[0])
+    if not isinstance(counts, dict) or not {"covered", "total"} <= counts.keys():
+        raise ValueError("expected covered and total noise counts")
+    tags = counts.get("tags", [])
+    if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+        raise ValueError("expected a list of noise tags")
+    covered, total = counts["covered"], counts["total"]
+    if type(covered) is not int or type(total) is not int or not 0 <= covered <= total:
+        raise ValueError("noise counts must satisfy 0 <= covered <= total")
+    return covered / total if total else 0.0
 
 
 def open_session(

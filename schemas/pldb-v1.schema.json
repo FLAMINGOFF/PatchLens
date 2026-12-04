@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "PatchLens session JSON payloads v1",
-  "description": "FunctionView describes decoded function_view.view_zst. Use Config for meta.config_json, PseudocodeProjects for meta.pseudocode_projects, Program for side.program_json, Evidence for function_match.evidence, NameList for diff_summary.calls_added and calls_removed, and NoiseTags for diff_summary.noise_tags.",
+  "description": "FunctionView describes decoded function_view.view_zst. Use Config for meta.config_json, PseudocodeProjects for meta.pseudocode_projects, NoiseSummary for meta.noise_summary, Program for side.program_json, Evidence for function_match.evidence, NameList for diff_summary.calls_added and calls_removed, and NoiseTags for diff_summary.noise_tags.",
   "$ref": "#/$defs/FunctionView",
   "$defs": {
     "Id": {"type": "integer", "minimum": 1},
@@ -15,6 +15,15 @@
     "UnitNumber": {"type": "number", "minimum": 0, "maximum": 1},
     "NameList": {"type": "array", "items": {"type": "string"}},
     "NoiseTags": {"$ref": "#/$defs/NameList", "uniqueItems": true},
+    "NoiseSummary": {
+      "type": "object",
+      "required": ["covered", "total"],
+      "properties": {
+        "covered": {"$ref": "#/$defs/Count", "description": "Observed change units attributed to noise. This count cannot exceed total."},
+        "total": {"$ref": "#/$defs/Count"},
+        "tags": {"$ref": "#/$defs/NoiseTags"}
+      }
+    },
     "PseudocodeProjects": {
       "type": "object",
       "propertyNames": {"pattern": "^[1-9][0-9]*$"},

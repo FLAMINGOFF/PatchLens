@@ -1,5 +1,6 @@
 import json
 import os
+import sqlite3
 import subprocess
 import sysconfig
 from collections.abc import Iterator
@@ -132,6 +133,18 @@ def _serve(tmp_path: Path) -> Iterator[tuple[str, str]]:
 
 
 def test_open_and_explore_a_local_session(tmp_path: Path, session_path: Path) -> None:
+    with closing(sqlite3.connect(session_path)) as db, db:
+        db.executemany(
+            "INSERT OR REPLACE INTO meta VALUES (?, ?)",
+            [
+                ("noise_version", "1"),
+                ("noise_summary", '{"covered":1,"total":4,"tags":["wil_telemetry"]}'),
+            ],
+        )
+        db.execute(
+            """UPDATE diff_summary SET noise_ratio = 0.5 WHERE match_id =
+               (SELECT id FROM function_match WHERE new_name = 'patchlens_case')"""
+        )
     with _serve(tmp_path) as (origin, token), sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             executable_path=os.environ.get("PATCHLENS_CHROMIUM_EXECUTABLE"),
@@ -187,11 +200,13 @@ def test_open_and_explore_a_local_session(tmp_path: Path, session_path: Path) ->
         assert opened.value.request.post_data_json == {"path": str(session_path)}
         expect(page.get_by_role("heading", name="Overview", exact=True)).to_be_visible()
         expect(page.get_by_text(session_path.name, exact=True)).to_be_visible()
+        expect(page.locator("[data-session-noise]")).to_have_text("25%")
 
         table = page.get_by_role("table", name="Candidates", exact=True)
         rows = table.get_by_role("row").filter(has=page.get_by_role("cell"))
         expect(rows).to_have_count(2)
         expect(rows.nth(0)).to_contain_text("patchlens_case")
+        expect(rows.nth(0).locator("[data-candidate-noise]")).to_have_text("50%")
         expect(rows.nth(1)).to_contain_text("CountValue")
         expect(rows.nth(0).get_by_text("3", exact=True)).to_be_visible()
         expect(
@@ -233,6 +248,9 @@ def test_open_and_explore_a_local_session(tmp_path: Path, session_path: Path) ->
         expect(page.get_by_role("heading", name="会话概览", exact=True)).to_be_visible()
         localized_table = page.get_by_role("table", name="候选函数", exact=True)
         expect(localized_table).to_contain_text("patchlens_case")
+        expect(
+            localized_table.get_by_role("columnheader", name="变更噪声比例")
+        ).to_be_visible()
 
         page.set_viewport_size({"width": 390, "height": 844})
         assert document.evaluate("node => node.scrollWidth === node.clientWidth")

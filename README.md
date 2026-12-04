@@ -197,6 +197,10 @@ The detailed workbench highlights the selected block's instruction and mapped ps
 
 在详细工作台中选中块后，两组差异视图会高亮对应的指令和已映射的伪代码行。面板也显示已保存的调用邻域、规则证据，以及保存在会话中的备注和结论。
 
+The workbench and HTML report show the measured noise percentage for the session and each candidate. The JSON report carries the same ratios. They reflect the saved evidence for changes such as compiler instrumentation, telemetry, inlining, and version metadata.
+
+工作台和 HTML 报告会显示会话和各候选函数的噪声比例，JSON 报告也包含相同数值。这些比例来自会话保存的证据，例如编译器插桩、遥测、内联和版本元数据。
+
 To package the built Web interface in a local wheel, run `just build-web` followed by `uv build --wheel`. / 要将构建后的 Web 界面打包进本地 wheel，请先运行 `just build-web`，再运行 `uv build --wheel`。
 
 ## Project resources

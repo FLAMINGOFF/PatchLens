@@ -2,6 +2,8 @@ import base64
 import hashlib
 import json
 import re
+import sqlite3
+from contextlib import closing
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -134,6 +136,67 @@ def test_report_json_has_structural_counts_and_repeats_exactly(
     reopened = patchlens.open(session.path)
     assert patchlens.report(reopened, fmt="json", out=output) == output
     assert output.read_bytes() == first
+
+
+def test_measured_noise_is_shared_by_reports_and_the_web_api(
+    session: Session, tmp_path: Path
+) -> None:
+    candidate = session.triage()[0]
+    with closing(sqlite3.connect(session.path)) as db, db:
+        db.executemany(
+            "INSERT OR REPLACE INTO meta VALUES (?, ?)",
+            [
+                ("noise_version", "1"),
+                ("noise_summary", '{"covered":6,"total":16,"tags":["wil_telemetry"]}'),
+            ],
+        )
+        db.execute(
+            "UPDATE diff_summary SET noise_ratio = ? WHERE match_id = ?",
+            (0.625, candidate.match_id),
+        )
+
+    def check_json(*, measured: bool) -> None:
+        exported = patchlens.report(session, fmt="json", out=tmp_path / "noise.json")
+        report = _validate_json(exported.read_text(encoding="utf-8"), "triage")
+        report_row = next(
+            row for row in report["candidates"] if row["match_id"] == candidate.match_id
+        )
+        application = create_app(session)
+        with TestClient(
+            application,
+            base_url="http://127.0.0.1",
+            headers={"Authorization": f"Bearer {application.state.access_token}"},
+        ) as client:
+            summary = client.get("/api/session").json()["summary"]
+            items = client.get("/api/candidates").json()["items"]
+            live_row = next(
+                row for row in items if row["match_id"] == candidate.match_id
+            )
+        assert report["summary"] == summary
+        if measured:
+            assert summary["noise_ratio"] == 0.375
+            assert report_row["noise_ratio"] == live_row["noise_ratio"] == 0.625
+        else:
+            for row in (summary, report_row, live_row):
+                assert "noise_ratio" not in row
+
+    check_json(measured=True)
+    for lang, label in (("en", "Change noise"), ("zh-CN", "变更噪声比例")):
+        output = patchlens.report(
+            session, out=tmp_path / f"noise-{lang}.html", lang=lang
+        )
+        text = output.read_text(encoding="utf-8")
+        assert label in text
+        assert re.search(r"<dd data-session-noise[^>]*>37\.5%</dd>", text)
+        assert "data-candidate-noise>62.5%</td>" in text
+
+    with closing(sqlite3.connect(session.path)) as db, db:
+        db.execute("DELETE FROM meta WHERE key IN ('noise_version', 'noise_summary')")
+    check_json(measured=False)
+    legacy = patchlens.report(session, out=tmp_path / "legacy.html").read_text(
+        encoding="utf-8"
+    )
+    assert "data-session-noise" not in legacy and "data-candidate-noise" not in legacy
 
 
 def test_full_and_single_function_html_escape_both_pseudocode_sides(

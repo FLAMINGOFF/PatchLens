@@ -15,7 +15,13 @@ from patchlens.rules import load_rules
 from patchlens.rules.evaluator import evaluate
 from patchlens.rules.loader import load_rule
 from patchlens.rules.model import Rule, RuleHit
-from patchlens.session import Candidate, CandidateEndpoint, _invalid, _read_database
+from patchlens.session import (
+    Candidate,
+    CandidateEndpoint,
+    _has_noise_analysis,
+    _invalid,
+    _read_database,
+)
 from patchlens.session._views import decode_function_view
 
 _MARKER = "scoring_version"
@@ -266,6 +272,7 @@ def _export_maps(db: sqlite3.Connection) -> dict[tuple[int, str], dict[str, int]
 
 def _score_inputs(db: sqlite3.Connection, rules: tuple[Rule, ...]) -> list[_Record]:
     exports = _export_maps(db)
+    noise_measured = _has_noise_analysis(db)
     result = []
     rows = db.execute(
         """SELECT fm.id, fm.pair_id, fm.old_fid, fm.new_fid, ds.match_id, fv.view_zst
@@ -301,7 +308,7 @@ def _score_inputs(db: sqlite3.Connection, rules: tuple[Rule, ...]) -> list[_Reco
         hits = []
         if view is not None:
             for rule in rules:
-                when = evaluate(rule, view)
+                when = evaluate(rule, view, noise_sites=noise_measured)
                 if when is not None:
                     hits.append(
                         {
@@ -320,7 +327,9 @@ def _score_inputs(db: sqlite3.Connection, rules: tuple[Rule, ...]) -> list[_Reco
                 "old_insns": old.insns,
                 "new_insns": new.insns,
                 "export_distance": distance,
-                "noise": 0.0 if view is None else _noise_fraction(view),
+                "noise": 0.0
+                if view is None or noise_measured
+                else _noise_fraction(view),
                 "hits": hits,
             }
         )
@@ -366,8 +375,9 @@ def _candidate_rows(
     rows = db.execute(
         """WITH ranked AS (
                SELECT f.id, f.rank, f.score, f.match_id, f.breakdown, f.cwe,
-                      fm.old_name, fm.old_rva, fm.new_name, fm.new_rva
+                      fm.old_name, fm.old_rva, fm.new_name, fm.new_rva, ds.noise_ratio
                FROM finding AS f JOIN function_match AS fm ON fm.id = f.match_id
+               LEFT JOIN diff_summary AS ds ON ds.match_id = fm.id
                ORDER BY f.rank, f.match_id LIMIT ? OFFSET ?
            )
            SELECT ranked.*, rh.rule_id, rh.strength, rh.evidence
@@ -377,6 +387,7 @@ def _candidate_rows(
     )
     candidates = []
     try:
+        noise_measured = _has_noise_analysis(db)
         for _, group in groupby(rows, key=lambda row: row["id"]):
             first = next(group)
             hits = tuple(
@@ -392,6 +403,11 @@ def _candidate_rows(
                 isinstance(item, str) for item in cwe
             ):
                 raise ValueError("invalid finding CWE list")
+            noise_ratio = None
+            if noise_measured and first["noise_ratio"] is not None:
+                noise_ratio = _finite(first["noise_ratio"], "noise ratio")
+                if not 0 <= noise_ratio <= 1:
+                    raise ValueError("noise ratio must be between zero and one")
             candidates.append(
                 Candidate(
                     rank=first["rank"],
@@ -404,6 +420,7 @@ def _candidate_rows(
                     breakdown={
                         term: _finite(breakdown[term], term) for term in _SCORE_TERMS
                     },
+                    noise_ratio=noise_ratio,
                 )
             )
     except (TypeError, ValueError, OverflowError, RecursionError) as error:

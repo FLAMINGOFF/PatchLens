@@ -68,12 +68,14 @@
     {% if summary is not none %}
     <section id="summary" aria-labelledby="summary-title">
       <h2 id="summary-title">{{ text.summary }}</h2>
-      <dl class="metrics">
+      <dl class="metrics{% if session_noise is not none %} metrics-with-noise{% endif %}">
         <div><dt>{{ text.pairs }}</dt><dd>{{ summary.pairs }}</dd></div>
         <div><dt>{{ text.relations }}</dt><dd>{{ summary.function_matches }}</dd></div>
         <div><dt>{{ text.changed }}</dt><dd>{{ summary.changed }}</dd></div>
         <div><dt>{{ text.views }}</dt><dd>{{ summary.function_views }}</dd></div>
+        {% if session_noise is not none %}<div><dt>{{ text.noise_ratio }}</dt><dd data-session-noise aria-describedby="session-noise-description">{{ noise_percent(session_noise) }}</dd></div>{% endif %}
       </dl>
+      {% if session_noise is not none %}<p id="session-noise-description" class="noise-description muted">{{ text.noise_overview }}</p>{% endif %}
       <dl class="relation-counts">
         {% for kind in ('matched', 'added', 'removed', 'inlined', 'extracted', 'merged') %}
           <div><dt>{{ text[kind] }}</dt><dd>{{ summary.by_kind[kind] }}</dd></div>
@@ -93,6 +95,7 @@
             <th scope="col" class="number">{{ text.score }}</th>
             <th scope="col">{{ text.rules }}</th>
             <th scope="col" class="number">{{ text.changed_blocks }}</th>
+            {% if candidate_noise %}<th scope="col" class="number" title="{{ text.noise_function }}">{{ text.noise_ratio }}</th>{% endif %}
           </tr></thead>
           <tbody>
           {% for entry in entries if entry.candidate is not none %}
@@ -112,6 +115,7 @@
                 {% else %}<span class="muted">—</span>{% endif %}
               </td>
               <td class="number">{{ entry.changed_blocks }}</td>
+              {% if candidate_noise %}<td class="number" data-candidate-noise>{{ noise_percent(candidate.noise_ratio) if candidate.noise_ratio is not none else text.noise_unmeasured }}</td>{% endif %}
             </tr>
           {% endfor %}
           </tbody>
@@ -159,6 +163,7 @@
                 {% endfor %}
               </dl>
               {% if candidate.cwe %}<p class="cwe"><strong>{{ text.cwe }}</strong> <code>{{ candidate.cwe|join(', ')|forceescape }}</code></p>{% endif %}
+              {% if candidate.noise_ratio is not none %}<p class="noise-description" title="{{ text.noise_function }}"><strong>{{ text.noise_ratio }}</strong> {{ noise_percent(candidate.noise_ratio) }}</p>{% endif %}
             </section>
             {% endif %}
 

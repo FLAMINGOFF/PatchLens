@@ -73,6 +73,8 @@ code { overflow-wrap: anywhere; }
   overflow: hidden;
 }
 .metrics div { background: var(--paper); padding: .9rem 1rem; }
+.metrics-with-noise { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.noise-description { margin-block-start: .55rem; font-size: .86rem; }
 .metrics dt { font-size: .91rem; }
 .metrics dd { font-size: clamp(1.4rem, 3vw, 2rem); font-weight: 700; }
 .relation-counts, .code-status {
@@ -152,7 +154,7 @@ pre {
 
 @media (max-width: 42rem) {
   main { padding-block-start: 2rem; }
-  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrics, .metrics-with-noise { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ranking { min-inline-size: 38rem; }
   .function-count { display: block; margin-inline-start: 1.1rem; }
 }

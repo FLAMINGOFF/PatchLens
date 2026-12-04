@@ -25,6 +25,9 @@ def triage_payload(
 ) -> dict[str, object]:
     """Build the shared v1 triage representation."""
     rows = [asdict(candidate) for candidate in candidates]
+    for row in rows:
+        if diffs is None or row["noise_ratio"] is None:
+            row.pop("noise_ratio")
     if diffs is not None:
         for row, diff in zip(rows, diffs, strict=True):
             row["blocks"] = {

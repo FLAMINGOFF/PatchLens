@@ -1,5 +1,6 @@
 """Annotate compiler and runtime noise from structural PLX rows."""
 
+import json
 import re
 import sqlite3
 from collections import defaultdict
@@ -33,6 +34,7 @@ _TAGS = (
     "stack_cookie",
     "thunk",
     "wil_telemetry",
+    "noise_site",
 )
 
 _Tags = dict[tuple[int, int | None, str], set[str]]
@@ -70,20 +72,29 @@ def _add_symbols(
     block: int | None,
     source: str,
     *names: str | None,
+    rva: int | None = None,
 ) -> None:
     for raw in names:
         if raw and (tag := _symbol_tag(_symbol_name(raw))) is not None:
             detail = f"{source}: {_symbol_name(raw)}"
             tags[function, block, tag].add(detail)
+            if block is not None and rva is not None:
+                _site(tags, function, block, tag, rva)
             if source == "call" and tag == "stack_cookie":
                 tags[function, None, tag].add(detail)
+
+
+def _site(tags: _Tags, function: int, block: int, tag: str, rva: int) -> None:
+    tags[function, block, "noise_site"].add(
+        json.dumps({"tag": tag, "rva": rva}, separators=(",", ":"), sort_keys=True)
+    )
 
 
 def _same_block(*instructions: _Insn) -> bool:
     return len({instruction.block for instruction in instructions}) == 1
 
 
-def _elf_x64_save(trace: list[_Insn], branch: int) -> int | None:
+def _elf_x64_save(trace: list[_Insn], branch: int) -> tuple[_Insn, ...] | None:
     if branch < 2:
         return None
     load, check, jump = trace[branch - 2 : branch + 1]
@@ -115,13 +126,13 @@ def _elf_x64_save(trace: list[_Insn], branch: int) -> int | None:
             and _TLS_GUARD.fullmatch(guard.args[1])
             and save.args == (stack_slot, guard.args[0])
         ):
-            return save.block
+            return guard, save
     return None
 
 
 def _pe_x64_save(
     trace: list[_Insn], branch: int, globals_at: dict[int, set[str]]
-) -> int | None:
+) -> tuple[_Insn, ...] | None:
     if branch < 3:
         return None
     load, mix, check, jump = trace[branch - 3 : branch + 1]
@@ -153,13 +164,13 @@ def _pe_x64_save(
             and save.args == (stack_slot, guard.args[0])
             and bool(globals_at.get(guard.rva, set()) & guard_refs)
         ):
-            return save.block
+            return guard, encode, save
     return None
 
 
 def _arm64_save(
     trace: list[_Insn], branch: int, globals_at: dict[int, set[str]]
-) -> int | None:
+) -> tuple[_Insn, ...] | None:
     if branch < 2:
         return None
     load, check, jump = trace[branch - 2 : branch + 1]
@@ -193,15 +204,20 @@ def _arm64_save(
             or save.args != (expected_register, stack_slot)
         ):
             continue
-        if not any(
-            item.block == guard.block
-            and item.op == "ldr"
-            and len(item.args) == 2
-            and item.args[0] == expected_register
-            and item.args[1].startswith(f"[{expected_register},")
-            and item.rva in globals_at
-            for item in prologue[:index]
-        ):
+        pointer = next(
+            (
+                item
+                for item in reversed(prologue[:index])
+                if item.block == guard.block
+                and item.op == "ldr"
+                and len(item.args) == 2
+                and item.args[0] == expected_register
+                and item.args[1].startswith(f"[{expected_register},")
+                and item.rva in globals_at
+            ),
+            None,
+        )
+        if pointer is None:
             continue
         if not any(
             item.args
@@ -209,7 +225,7 @@ def _arm64_save(
             and not item.op.startswith("st")
             for item in prologue[index + 2 :]
         ):
-            return save.block
+            return pointer, guard, save
     return None
 
 
@@ -219,6 +235,7 @@ def _guard_tags(
     platform: tuple[str, str],
     globals_by_function: dict[int, dict[int, set[str]]],
     failure_blocks: set[int],
+    failure_sites: dict[int, set[int]],
 ) -> None:
     mismatch_targets = {
         source: destination
@@ -258,21 +275,27 @@ def _guard_tags(
                 continue
             if platform == ("x86_64", "elf"):
                 save = _elf_x64_save(trace, index)
+                verification_start = index - 2
             elif platform == ("x86_64", "pe"):
                 save = _pe_x64_save(trace, index, globals_at)
+                verification_start = index - 3
             else:
                 save = _arm64_save(trace, index, globals_at)
+                verification_start = index - 2
             if save is not None:
+                failure = mismatch_targets[instruction.block]
                 tags[function, None, "stack_cookie"].add(
                     "verified guard instrumentation"
                 )
-                tags[function, save, "stack_cookie"].add("guard save")
+                tags[function, save[-1].block, "stack_cookie"].add("guard save")
                 tags[function, instruction.block, "stack_cookie"].add(
                     "guard verification"
                 )
-                tags[function, mismatch_targets[instruction.block], "stack_cookie"].add(
-                    "guard failure"
-                )
+                tags[function, failure, "stack_cookie"].add("guard failure")
+                for site in (*save, *trace[verification_start : index + 1]):
+                    _site(tags, function, site.block, "stack_cookie", site.rva)
+                for rva in failure_sites.get(failure, ()):
+                    _site(tags, function, failure, "stack_cookie", rva)
 
 
 def tag_plx(connection: sqlite3.Connection) -> None:
@@ -287,9 +310,10 @@ def tag_plx(connection: sqlite3.Connection) -> None:
             tags[function, None, "thunk"].add("function flag")
 
     failure_blocks: set[int] = set()
+    failure_sites: dict[int, set[int]] = defaultdict(set)
     trap_helpers: set[int] = set()
-    for function, block, count, mnemonic in connection.execute(
-        """SELECT b.function_id, b.id, f.n_insns, lower(i.mnemonic)
+    for function, block, rva, count, mnemonic in connection.execute(
+        """SELECT b.function_id, b.id, i.rva, f.n_insns, lower(i.mnemonic)
            FROM insn i JOIN block b ON b.id = i.block_id
            JOIN function f ON f.id = b.function_id
            WHERE lower(i.mnemonic) IN ('ud2', 'brk', 'int3', 'lfence', 'csdb', 'sb')"""
@@ -299,18 +323,24 @@ def tag_plx(connection: sqlite3.Connection) -> None:
             and mnemonic in {"csdb", "sb"}
         ):
             tags[function, block, "spectre_fence"].add(f"instruction: {mnemonic}")
+            _site(tags, function, block, "spectre_fence", rva)
         elif mnemonic in {"ud2", "brk", "int3"}:
             failure_blocks.add(block)
+            failure_sites[block].add(rva)
             if count == 1 and mnemonic != "int3":
                 trap_helpers.add(function)
 
-    for function, block, callee, external, target, demangled in connection.execute(
-        """SELECT c.caller_id, b.id, c.callee_id, c.callee_ext, f.name, f.demangled
+    for function, block, rva, callee, external, target, demangled in connection.execute(
+        """SELECT c.caller_id, b.id, c.site_rva, c.callee_id, c.callee_ext, f.name, f.demangled
            FROM call c JOIN block b ON b.function_id = c.caller_id
              AND c.site_rva >= b.start_rva AND c.site_rva < b.end_rva
            LEFT JOIN function f ON f.id = c.callee_id"""
     ):
-        _add_symbols(tags, function, block, "call", external, target, demangled)
+        _add_symbols(
+            tags, function, block, "call", external, target, demangled, rva=rva
+        )
+        if callee in trap_helpers:
+            failure_sites[block].add(rva)
         if callee in trap_helpers or (function, block, "stack_cookie") in tags:
             failure_blocks.add(block)
 
@@ -321,7 +351,7 @@ def tag_plx(connection: sqlite3.Connection) -> None:
         """SELECT function_id, block_id, insn_rva, kind, value FROM ref
            WHERE kind IN ('global', 'import', 'func_ptr')"""
     ):
-        _add_symbols(tags, function, block, "reference", value)
+        _add_symbols(tags, function, block, "reference", value, rva=rva)
         if kind == "global":
             globals_by_function[function][rva].add(value)
 
@@ -330,15 +360,25 @@ def tag_plx(connection: sqlite3.Connection) -> None:
         ("x86_64", "pe"),
         ("aarch64", "elf"),
     ):
-        _guard_tags(connection, tags, platform, globals_by_function, failure_blocks)
+        _guard_tags(
+            connection,
+            tags,
+            platform,
+            globals_by_function,
+            failure_blocks,
+            failure_sites,
+        )
 
     connection.executemany("DELETE FROM tag WHERE tag = ?", ((tag,) for tag in _TAGS))
     connection.executemany(
         "INSERT INTO tag (function_id, block_id, tag, detail) VALUES (?, ?, ?, ?)",
         (
-            (function, block, tag, ", ".join(sorted(details)))
+            (function, block, tag, detail)
             for (function, block, tag), details in sorted(
                 tags.items(), key=lambda item: (item[0][0], item[0][1] or 0, item[0][2])
+            )
+            for detail in (
+                sorted(details) if tag == "noise_site" else [", ".join(sorted(details))]
             )
         ),
     )

@@ -9,6 +9,7 @@ export interface SessionOverview {
     changed: number;
     by_kind: Record<string, number>;
     function_views: number;
+    noise_ratio?: number | null;
   };
 }
 
@@ -24,6 +25,7 @@ export interface Candidate {
   new: Endpoint;
   module?: string | null;
   score: number;
+  noise_ratio?: number | null;
   breakdown: Record<string, number>;
   rules: {
     rule_id: string;

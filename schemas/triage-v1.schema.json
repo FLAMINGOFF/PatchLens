@@ -27,6 +27,7 @@
   },
   "$defs": {
     "count": { "type": "integer", "minimum": 0 },
+    "noise_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
     "summary": {
       "type": "object",
       "additionalProperties": false,
@@ -37,6 +38,7 @@
         "function_matches": { "$ref": "#/$defs/count" },
         "changed": { "$ref": "#/$defs/count" },
         "function_views": { "$ref": "#/$defs/count" },
+        "noise_ratio": { "$ref": "#/$defs/noise_ratio" },
         "by_kind": {
           "type": "object",
           "additionalProperties": false,
@@ -106,6 +108,7 @@
         "rules": { "type": "array", "items": { "$ref": "#/$defs/hit" } },
         "cwe": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
         "breakdown": { "$ref": "#/$defs/breakdown" },
+        "noise_ratio": { "$ref": "#/$defs/noise_ratio" },
         "blocks": { "$ref": "#/$defs/blocks" }
       }
     }

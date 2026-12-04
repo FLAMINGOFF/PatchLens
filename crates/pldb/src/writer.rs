@@ -9,7 +9,7 @@ use plx::{Edge, FuncId, FunctionDetail};
 use rusqlite::{Statement, Transaction, params};
 use serde_json::Value;
 
-use crate::{PairInput, PairPseudocodeLines, PldbError, SideInput, view};
+use crate::{PairInput, PldbError, SideInput, WriteEvidence, noise, view};
 
 type Functions<'a> = BTreeMap<FuncId, &'a FunctionDetail>;
 const EXPORTED_FUNCTION_FLAG: i64 = 64;
@@ -50,7 +50,7 @@ pub(crate) fn populate(
     diffs: &[FunctionDiff],
     config_json: &str,
     created_at: &str,
-    lines: PairPseudocodeLines<'_>,
+    evidence: WriteEvidence<'_>,
 ) -> Result<(), PldbError> {
     let mut meta = tx.prepare("INSERT INTO meta (key, value) VALUES (?1, ?2)")?;
     for (key, value) in [
@@ -59,6 +59,7 @@ pub(crate) fn populate(
         ("matcher_version", env!("CARGO_PKG_VERSION")),
         ("created_at", created_at),
         ("config_json", config_json),
+        ("noise_version", "1"),
     ] {
         meta.execute(params![key, value])?;
     }
@@ -99,6 +100,7 @@ pub(crate) fn populate(
          ) VALUES (?1, 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
     )?;
     let mut details = DetailRows::new(tx)?;
+    let mut aggregate = noise::resources(pair.old.program, pair.new.program);
     for (index, row) in rows.into_iter().enumerate() {
         let id = sql_integer(index + 1)?;
         let key = match_order(row);
@@ -145,21 +147,44 @@ pub(crate) fn populate(
             serde_json::to_string(&view::evidence(&row.evidence))?,
         ])?;
 
-        if let (Some(diff), Some(old), Some(new)) = (diff, old, new) {
-            details.matched(id, diff, old, new)?;
+        let coverage = if let (Some(diff), Some(old), Some(new)) = (diff, old, new) {
+            let coverage = noise::matched(
+                diff,
+                old,
+                new,
+                evidence.inline.hosts.contains(&(diff.old, diff.new)),
+            );
+            details.matched(id, diff, old, new, &coverage)?;
+            coverage
         } else if let (Some(old), None) = (old, new) {
-            details.one_sided(id, Version::Old, old, &old_functions)?;
+            let coverage = noise::one_sided(old);
+            details.one_sided(id, Version::Old, old, &old_functions, &coverage)?;
+            coverage
         } else if let (None, Some(new)) = (old, new) {
-            details.one_sided(id, Version::New, new, &new_functions)?;
+            let coverage = noise::one_sided(new);
+            details.one_sided(id, Version::New, new, &new_functions, &coverage)?;
+            coverage
         } else {
-            details.summary(id, &DiffSummary::default(), old, new)?;
-        }
+            let expanded = matches!(row.kind, MatchKind::Inlined | MatchKind::Extracted)
+                && row
+                    .old
+                    .zip(row.new)
+                    .is_some_and(|ids| evidence.inline.relations.contains(&ids));
+            let coverage = if expanded {
+                noise::Coverage::classified("inlining", 1)
+            } else {
+                noise::Coverage::unclassified(1)
+            };
+            details.summary(id, &DiffSummary::default(), &coverage)?;
+            coverage
+        };
+        aggregate.merge(&coverage);
 
         if changed || diff.is_some_and(|diff| diff.layout_only) {
             let old_code = row.old.and_then(|fid| pair.old.pseudocode.get(&fid));
             let new_code = row.new.and_then(|fid| pair.new.pseudocode.get(&fid));
-            let old_lines = row.old.and_then(|fid| lines.old.get(&fid));
-            let new_lines = row.new.and_then(|fid| lines.new.get(&fid));
+            let old_lines = row.old.and_then(|fid| evidence.lines.old.get(&fid));
+            let new_lines = row.new.and_then(|fid| evidence.lines.new.get(&fid));
             details.view.execute(params![
                 id,
                 view::encode(
@@ -180,6 +205,7 @@ pub(crate) fn populate(
             old.0, new.0
         )));
     }
+    meta.execute(params!["noise_summary", serde_json::to_string(&aggregate)?])?;
     Ok(())
 }
 
@@ -386,7 +412,7 @@ impl<'tx> DetailRows<'tx> {
             summary: tx.prepare(
                 "INSERT INTO diff_summary (match_id, blocks_added, blocks_removed, blocks_modified,
                                            edges_changed, insns_changed, calls_added, calls_removed, noise_tags, noise_ratio)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0.0)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             )?,
             view: tx.prepare("INSERT INTO function_view (match_id, view_zst) VALUES (?1, ?2)")?,
         })
@@ -398,6 +424,7 @@ impl<'tx> DetailRows<'tx> {
         diff: &FunctionDiff,
         old: &FunctionDetail,
         new: &FunctionDetail,
+        coverage: &noise::Coverage,
     ) -> Result<(), PldbError> {
         validate_edits(diff, old, Version::Old)?;
         validate_edits(diff, new, Version::New)?;
@@ -436,7 +463,7 @@ impl<'tx> DetailRows<'tx> {
             ])?;
         }
         if diff.changed || diff.layout_only {
-            self.summary(id, &diff.summary, Some(old), Some(new))?;
+            self.summary(id, &diff.summary, coverage)?;
         }
         Ok(())
     }
@@ -464,6 +491,7 @@ impl<'tx> DetailRows<'tx> {
         version: Version,
         body: &FunctionDetail,
         functions: &Functions<'_>,
+        coverage: &noise::Coverage,
     ) -> Result<(), PldbError> {
         let (status, change, edit) = version.endpoint(
             (
@@ -547,8 +575,7 @@ impl<'tx> DetailRows<'tx> {
                 calls_removed: calls_removed.unwrap_or_default(),
                 ..DiffSummary::default()
             },
-            old,
-            new,
+            coverage,
         )
     }
 
@@ -556,15 +583,8 @@ impl<'tx> DetailRows<'tx> {
         &mut self,
         id: i64,
         summary: &DiffSummary,
-        old: Option<&FunctionDetail>,
-        new: Option<&FunctionDetail>,
+        coverage: &noise::Coverage,
     ) -> Result<(), PldbError> {
-        let tags: BTreeSet<_> = old
-            .into_iter()
-            .chain(new)
-            .flat_map(|detail| &detail.tags)
-            .map(|tag| &tag.tag)
-            .collect();
         self.summary.execute(params![
             id,
             sql_integer(summary.blocks_added)?,
@@ -574,7 +594,8 @@ impl<'tx> DetailRows<'tx> {
             sql_integer(summary.insns_changed)?,
             call_names(&summary.calls_added)?,
             call_names(&summary.calls_removed)?,
-            serde_json::to_string(&tags)?
+            serde_json::to_string(&coverage.tags)?,
+            coverage.ratio(),
         ])?;
         Ok(())
     }

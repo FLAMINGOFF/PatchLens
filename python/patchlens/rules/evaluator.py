@@ -1,5 +1,6 @@
 """Evaluate structural change rules against a single decoded function view."""
 
+import json
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -55,6 +56,9 @@ _RAW_OPERANDS = re.compile(r",\s*(?![^\[\]]*\])")
 _NORM_OPERANDS = re.compile(r"\S*\[[^\]]*\]|\S+")
 _FIELD_OFFSET = re.compile(r"(?:\+|-|,)\s*#?(?:0x[0-9a-f]+|[0-9]+)\b")
 _FEATURE_NAME = re.compile(r"feature_[0-9]+__private_isenabled.*", re.IGNORECASE)
+_NOISE_SITE_TAGS = frozenset(
+    {"stack_cookie", "cfg_check", "spectre_fence", "wil_telemetry", "feature_flag"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -657,8 +661,76 @@ def _feature_flags(change: _Change) -> list[_Evidence]:
     return result
 
 
-def _is_noise(change: _Change, evidence: list[_Evidence], value: object) -> bool:
+def _tagged_sites(side: _Side) -> dict[int, set[str]]:
+    sites: dict[int, set[str]] = defaultdict(set)
+    for row in side.tags:
+        if row.get("tag") != "noise_site" or not isinstance(
+            detail := row.get("detail"), str
+        ):
+            continue
+        try:
+            site = json.loads(detail)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(site, dict):
+            continue
+        rva, tag = site.get("rva"), site.get("tag")
+        block = row.get("block_id")
+        if (
+            type(rva) is int
+            and type(block) is int
+            and isinstance(tag, str)
+            and tag in _NOISE_SITE_TAGS
+            and (instruction := side.instructions.get(rva)) is not None
+            and instruction.block == block
+        ):
+            sites[rva].add(tag)
+    return sites
+
+
+def _attributed_noise(
+    sides: dict[str, _Side], evidence: list[_Evidence], tags: set[str]
+) -> bool:
+    locations: set[tuple[str, int]] = set()
+    for row in evidence:
+        name = row.get("side", "new")
+        block, rva = row.get("block"), row.get("rva")
+        if (
+            not isinstance(name, str)
+            or name not in sides
+            or type(block) is not int
+            or type(rva) is not int
+            or (instruction := sides[name].instructions.get(rva)) is None
+            or instruction.block != block
+        ):
+            return False
+        locations.add((name, rva))
+        for field in ("check_rva", "branch_rva", "old_rva"):
+            if field in row:
+                secondary = row[field]
+                if type(secondary) is not int:
+                    return False
+                locations.add(("old" if field == "old_rva" else name, secondary))
+
+    classified = {name: _tagged_sites(side) for name, side in sides.items()}
+    for name, rva in locations:
+        labels = classified[name].get(rva)
+        if not labels or "feature_flag" in labels or tags.isdisjoint(labels):
+            return False
+    return bool(locations)
+
+
+def _is_noise(
+    change: _Change, evidence: list[_Evidence], value: object, noise_sites: bool
+) -> bool:
     tags = set(_patterns(value))
+    sides = {"old": change.old, "new": change.new}
+    if noise_sites or any(
+        row.get("tag") == "noise_site" for side in sides.values() for row in side.tags
+    ):
+        return _attributed_noise(sides, evidence, tags)
+
+    # Older views only store function- or block-level noise labels.
     locations = {
         (row.get("side", "new"), row["block"])
         for row in evidence
@@ -708,7 +780,9 @@ def _predicate(change: _Change, predicate: Predicate) -> list[_Evidence]:
             return []
 
 
-def evaluate(rule: Rule, view: dict[str, Any]) -> RuleHit | None:
+def evaluate(
+    rule: Rule, view: dict[str, Any], *, noise_sites: bool = False
+) -> RuleHit | None:
     """Return stable localized evidence when all rule conditions hold."""
     diff = view.get("diff")
     if (
@@ -728,7 +802,7 @@ def evaluate(rule: Rule, view: dict[str, Any]) -> RuleHit | None:
             if item not in evidence:
                 evidence.append(item)
     if not evidence or any(
-        _is_noise(change, evidence, predicate.value)
+        _is_noise(change, evidence, predicate.value, noise_sites)
         if predicate.name == "noise"
         else _predicate(change, predicate)
         for predicate in rule.unless

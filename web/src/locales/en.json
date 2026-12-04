@@ -149,6 +149,12 @@
     "saved": "Annotation saved.",
     "saveError": "Could not save the annotation."
   },
+  "noise": {
+    "label": "Change noise",
+    "overviewExplanation": "Estimated share of analyzed changes classified as noise.",
+    "functionExplanation": "Estimated share of changes in this function classified as noise.",
+    "unmeasured": "Not measured"
+  },
   "terms": {
     "rules": "Rules",
     "magnitude": "Change magnitude",

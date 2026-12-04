@@ -145,6 +145,12 @@
     "saved": "标注已保存。",
     "saveError": "无法保存标注。"
   },
+  "noise": {
+    "label": "变更噪声比例",
+    "overviewExplanation": "本次分析中被归为噪声的变更比例估计。",
+    "functionExplanation": "此函数中被归为噪声的变更比例估计。",
+    "unmeasured": "未测量"
+  },
   "terms": {
     "rules": "规则",
     "magnitude": "变化幅度",

@@ -9,6 +9,7 @@ import {
 } from "./candidateTable";
 import type { Filters, Sort, SortKey } from "./candidateTable";
 import type { Candidate, CandidateCollection, Endpoint } from "./sessionApi";
+import { noisePercent } from "./noiseRatio";
 
 const defaultFilters = { search: "", rule: "", module: "" };
 const rowsPerPage = 50;
@@ -119,6 +120,9 @@ export function Candidates({
   );
   const pageCount = Math.ceil(visible.length / rowsPerPage);
   const rows = visible.slice(page * rowsPerPage, (page + 1) * rowsPerPage);
+  const hasNoise = candidates.items.some(
+    (candidate) => candidate.noise_ratio != null,
+  );
   const options = useMemo(() => {
     const collator = new Intl.Collator(i18n.language);
     const rules = new Set<string>();
@@ -232,6 +236,11 @@ export function Candidates({
                 {sortHeading("score")}
                 <th scope="col">{t("table.rules")}</th>
                 {sortHeading("blocks")}
+                {hasNoise && (
+                  <th scope="col" title={t("noise.functionExplanation")}>
+                    {t("noise.label")}
+                  </th>
+                )}
                 {onOpenCfg && <th scope="col">{t("cfg.graphColumn")}</th>}
               </tr>
             </thead>
@@ -271,6 +280,12 @@ export function Candidates({
                   <td>
                     <BlockCounts blocks={candidate.blocks} />
                   </td>
+                  {hasNoise && (
+                    <td className="noise-ratio" data-candidate-noise>
+                      {noisePercent(candidate.noise_ratio, i18n.language) ??
+                        t("noise.unmeasured")}
+                    </td>
+                  )}
                   {onOpenCfg && (
                     <td>
                       <button

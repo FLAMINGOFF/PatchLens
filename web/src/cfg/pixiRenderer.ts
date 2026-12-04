@@ -173,13 +173,14 @@ export async function createPixiRenderer(
     if (app.renderer.gl.isContextLost()) return;
     const showOverview =
       overviewValid && view.scale * nativeResolution <= overviewResolution;
-    // Limit pixel bandwidth while moving through an overview. The idle frame
-    // and detailed view keep native resolution without changing coordinates.
+    // Reduce overview rendering cost while moving, including when a narrow pane is
+    // already under the pixel budget. Idle and detail frames stay at native
+    // resolution without changing graph coordinates.
     const resolution =
       moving && showOverview
         ? Math.min(
-            nativeResolution,
-            Math.sqrt(300_000 / (size.width * size.height)),
+            nativeResolution * 0.7,
+            Math.sqrt(170_000 / (size.width * size.height)),
           )
         : nativeResolution;
     if (previousSize !== size || app.renderer.resolution !== resolution) {

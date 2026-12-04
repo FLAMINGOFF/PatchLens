@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from collections.abc import Iterator, Sequence
 from contextlib import closing
@@ -63,9 +64,18 @@ def _rows(db: sqlite3.Connection) -> list[tuple[int, int | None, str, str]]:
     return [
         (function, block, tag, detail)
         for function, block, tag, detail in db.execute(
-            "SELECT function_id, block_id, tag, detail FROM tag ORDER BY function_id, block_id, tag"
+            "SELECT function_id, block_id, tag, detail FROM tag ORDER BY function_id, block_id, tag, detail"
         )
     ]
+
+
+def _sites(db: sqlite3.Connection) -> set[tuple[int, int | None, str, int]]:
+    return {
+        (fid, block, site["tag"], site["rva"])
+        for fid, block, kind, detail in _rows(db)
+        if kind == "noise_site"
+        for site in (json.loads(detail),)
+    }
 
 
 def test_symbol_references_instructions_and_thunks_refresh_tags(
@@ -112,7 +122,7 @@ def test_symbol_references_instructions_and_thunks_refresh_tags(
     first = _rows(db)
     tag_plx(db)
     assert _rows(db) == first
-    assert first == [
+    assert [row for row in first if row[2] != "noise_site"] == [
         (1, None, "stack_cookie", "call: __stack_chk_fail"),
         (
             1,
@@ -129,6 +139,12 @@ def test_symbol_references_instructions_and_thunks_refresh_tags(
         (5, None, "thunk", "function flag"),
         (6, None, "cfg_incomplete", "backend annotation"),
     ]
+    assert _sites(db) == {
+        (1, 10, "stack_cookie", 0x100),
+        (1, 10, "cfg_check", 0x101),
+        (1, 10, "spectre_fence", 0x102),
+        (1, 10, "wil_telemetry", 0x102),
+    }
 
 
 @pytest.mark.parametrize(
@@ -157,6 +173,7 @@ def test_stripped_tls_guard_needs_a_matching_check_and_failure_edge(
         [
             ("MOV", "RAX, qword ptr FS:[0x28]"),
             ("MOV", f"qword ptr [RSP + {saved_slot}], RAX"),
+            ("ADD", "EDI, 1"),
             ("MOV", "RDX, qword ptr [RSP + 0x18]"),
             ("SUB", f"RDX, qword ptr {checking_operand}"),
             ("JNZ", "branch"),
@@ -172,7 +189,7 @@ def test_stripped_tls_guard_needs_a_matching_check_and_failure_edge(
     )
 
     tag_plx(db)
-    assert _rows(db) == (
+    assert [row for row in _rows(db) if row[2] != "noise_site"] == (
         [
             (1, None, "stack_cookie", "verified guard instrumentation"),
             (1, 10, "stack_cookie", "guard save, guard verification"),
@@ -180,6 +197,12 @@ def test_stripped_tls_guard_needs_a_matching_check_and_failure_edge(
         ]
         if tagged
         else []
+    )
+    assert _sites(db) == (
+        {(1, 10, "stack_cookie", rva) for rva in (0x100, 0x101, 0x103, 0x104, 0x105)}
+        | {(1, 12, "stack_cookie", 0x120)}
+        if tagged
+        else set()
     )
 
 
