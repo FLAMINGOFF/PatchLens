@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from importlib import import_module
 from pathlib import Path
 from textwrap import dedent
+from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -174,10 +175,18 @@ def test_patchlens_run_and_compare(
     cache = manifest.parent / "analysis-cache"
 
     def patchlens(
-        pairs: Sequence[synth.SyntheticPair], *, timeout_s: float, settings: Settings
+        pairs: Sequence[synth.SyntheticPair],
+        *,
+        timeout_s: float,
+        settings: Settings,
+        features: list[dict[str, Any]] | None = None,
     ) -> list[BenchmarkResult]:
         assert timeout_s == 75
         assert settings.cache_dir == cache
+        if features is not None:
+            features.extend(
+                {"case": pair.case_id, "label": bool(pair.fixed_new)} for pair in pairs
+            )
         return [
             BenchmarkResult(
                 pair.case_id,
@@ -265,6 +274,21 @@ def test_patchlens_run_and_compare(
     assert result.exit_code == 2
     assert "also names an input report" in result.stderr
     assert alias.read_bytes() == Path(paths["patchlens"]).read_bytes() == before
+
+    features = manifest.parent / "features.jsonl"
+    options = ["--timeout", "75", "--features", str(features)]
+    result = runner.invoke(app, [*_args(manifest, "bindiff"), *options])
+    assert result.exit_code == 1
+    assert "Features come from PatchLens runs only" in result.stderr
+    assert not features.exists()
+    result = runner.invoke(
+        app, ["--cache-dir", str(cache), *_args(manifest, "patchlens"), *options]
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert features.read_text(encoding="utf-8").splitlines() == [
+        '{"case": "added-length-check", "label": true}',
+        '{"case": "function-layout", "label": false}',
+    ]
 
 
 @pytest.mark.ghidra

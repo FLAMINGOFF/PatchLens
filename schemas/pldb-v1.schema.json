@@ -214,6 +214,16 @@
             }
           },
           {
+            "description": "Inputs to the logistic confidence of a one-to-one match, recorded after its other evidence.",
+            "additionalProperties": false,
+            "required": ["kind", "margin", "neighbor_agreement"],
+            "properties": {
+              "kind": {"const": "confidence_inputs"},
+              "margin": {"type": "number", "minimum": -1, "maximum": 1},
+              "neighbor_agreement": {"type": "number", "minimum": 0, "maximum": 1}
+            }
+          },
+          {
             "additionalProperties": false,
             "required": ["kind", "normalized", "byte_identical"],
             "properties": {

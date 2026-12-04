@@ -260,6 +260,7 @@ mod tests {
             new: FuncId(new),
             similarity: confidence,
             confidence,
+            inputs: crate::ConfidenceInputs::default(),
             evidence: Vec::new(),
         }
     }

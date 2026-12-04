@@ -32,6 +32,12 @@ PatchBench v0 清单齐备后，用 M1 和 M2-08 两个版本分别对同一组�
 
 Once the PatchBench v0 manifest is ready, run `bench run --tool patchlens` on the same inputs with the M1 and M2-08 versions. Confirm that Top-5 is not lower than M1, and spot-check the advisory and reach terms for triage runs with `--advisory <CVE>`. The synthetic comparison is recorded in the M2-08 pull request. [Advisory and reach conventions](design/patchlens-design.md)
 
+## M2-09 · 在 PatchBench 上拟合权重 / Fit weights on PatchBench
+
+PatchBench v0 清单齐备后，对全部样本运行 `bench run --tool patchlens --features <路径>`（去符号和带符号各一次），再运行 `uv run --locked --no-sync python scripts/fit_weights.py <特征...> -o python/patchlens/data/weights.json`。只有输出中 `fit.accepted` 为真，即拟合权重在测试集上的 Top-5 高于手工权重时，才提交新的权重文件。提交前用新权重复跑 `bench run`，确认匹配 F1 不下降，因为置信度会影响指派顺序。[权重拟合约定](design/patchlens-design.md) · [命令](bench/README.md#权重拟合--weight-fitting)
+
+Once the PatchBench v0 manifest is ready, run `bench run --tool patchlens --features <path>` on every case, once for stripped and once for debug builds. Then run `uv run --locked --no-sync python scripts/fit_weights.py <features...> -o python/patchlens/data/weights.json`. Commit the new weights only when the output reports `fit.accepted` as true, which means the fitted weights rank better than the manual weights by test-set Top-5. Before committing, rerun `bench run` with the new weights and confirm that matching F1 does not drop, because confidence affects the assignment order. [Weight fitting conventions](design/patchlens-design.md) · [Commands](bench/README.md#权重拟合--weight-fitting)
+
 ## M1-17 · PatchBench 对比表复核 / PatchBench comparison review
 
 准备可在本机复核的 PatchBench v0 清单与真值标签。当前 `bench run` 读取合成清单，真实输入的适配和复跑等清单齐备后验收。复跑时对三种工具使用同一组输入与标签，记录版本、输入哈希、匹配 F1、Top-1/5/25、MRR 和耗时。[合成样本指标口径](bench/README.md)

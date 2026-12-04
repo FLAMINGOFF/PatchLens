@@ -1017,6 +1017,14 @@ M1-13 研判约定
 - M1 的噪声估计用实际编辑的指令位置计算，统计落在编译器缓解措施或遥测标签块中的比例，并与已有 `diff_summary.noise_ratio` 取较大值。评分分解的噪声项保存为负贡献，五项相加为总分。JSON 报告使用 `schemas/triage-v1.schema.json`。
 - 默认变化幅度、导出距离和噪声权重分别为 0.35、0.12 和 0.30，规则项累加各规则的权重乘命中强度。变化幅度对新增 1 至 5 个块的局部编辑给足新增块系数，按编辑宽度和相对变化比例折减大范围变动，单侧关系的幅度系数为 0.25。
 
+M2-09 权重拟合约定
+
+- 置信度系数和评分权重随包发布在 `python/patchlens/data/weights.json`（`patchlens.weights/v1`，格式见 `schemas/weights-v1.schema.json`）。`confidence` 包含六个阶段先验（plugin、anchor_name、anchor_hash、anchor_ref、propagation、assignment）和 similarity、margin、neighbor_agreement 三个系数。`scoring` 包含 magnitude、reach、advisory、noise 四个 0 到 1 的权重，规则权重仍写在规则文件中。`source` 取 `manual` 或 `fit`，`fit` 保存拟合记录。diff 把文件中的系数放在配置项 `matcher.confidence` 之下，配置可以逐项覆盖。Rust 默认值与该文件相同，由测试核对。
+- 一对一配对的证据追加 `confidence_inputs`，记录 margin 和 neighbor_agreement，可据此复算置信度。
+- `bench run --tool patchlens --features <路径>` 另外写出 JSON Lines 特征。标注范围内的每个候选写一行，包含规则得分、四个未加权评分项，以及是否为修复函数。带 `confidence_inputs` 的每个配对写一行，包含阶段、相似度、差距、邻居一致度，以及是否与真值一致。
+- `scripts/fit_weights.py <特征...> -o <权重文件>` 按样本划分训练集和测试集，PatchBench 中每个 CVE 为一个样本。默认种子为 20251204，测试比例为 0.3。训练集上做 5 折交叉验证，为两组权重分别从 1、0.1、0.01 中选择向手工权重收缩的 L2 强度。置信度使用带阶段截距的逻辑回归，以带回溯的牛顿法求解，没有样本的阶段保持手工先验。评分使用同一样本对内修复函数与其他候选的成对逻辑损失，规则系数固定为 1，四个权重限制在 0 到 1 之间，以坐标下降求解，每步最小化损失的二次上界，因此损失不会上升。结果保留 6 位小数，不含时间戳，相同输入得到逐字节相同的文件。
+- 输出的 `fit` 记录输入的 SHA-256、训练和测试样本、交叉验证结果，以及手工权重和拟合权重在测试集上的 Top-1、Top-5、MRR、对数损失和 Brier 分数。拟合权重的测试集 Top-5 高于手工权重时 `accepted` 为真，只有这时才替换随包的权重文件。合成样本上手工权重已全部首位命中，拟合结果不被接受，随包权重仍为手工值。PatchBench 上的拟合等 M0-06 的清单齐备后由维护者运行。
+
 M2-08 公告关联与可达性约定
 
 - 会话的 `side.program_json.entry_distances` 按函数 ID 记录到最近攻击面入口的距离，`entry_kinds` 记录入口函数的类型。入口类型为 `export`（导出函数）、`program_entry`（程序入口）、`ioctl`（名称含 DeviceControl、ioctl 或 fsctl）、`rpc`（`s_` 或 `Rpc` 加大写字母开头）、`syscall`（`__x64_sys_`、`sys_` 等前缀）和 `parser`（名称含 parse、recv、receive、decode、deserializ 或 unmarshal）。按名称判断时跳过 Ghidra 推断的名称和导入桩。距离沿本地已解析调用和函数指针引用做广度优先搜索，因此 DriverEntry 登记的分发函数与它相距一步。reach 项仍为 `w_e/(1+d)`。旧会话没有 `entry_distances` 时使用 `export_distances`，再没有时沿用 M1 的导出标志规则。

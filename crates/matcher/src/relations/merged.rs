@@ -193,6 +193,7 @@ pub(super) fn merged(context: &Context<'_>) -> Vec<FunctionMatch> {
                 + 0.05 * f64::from(ordinal_callers > 0)
                 + 0.04 * f64::from(callers > 1)
                 + 0.05 * f64::from(both_signatures),
+            inputs: None,
             evidence,
         });
     }

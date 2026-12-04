@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
+from typing import Any
 
 from patchlens.api import diff_files
 from patchlens.backends.base import BackendError
@@ -21,12 +22,14 @@ from patchlens.bench.synth import SyntheticPair
 from patchlens.config import Settings, resolve_settings
 from patchlens.errors import PatchLensError
 from patchlens.session import _read_database
+from patchlens.weights import SCORING_KEYS, STAGES
 
 
 @dataclass(frozen=True, slots=True)
 class _Observation:
     matches: list[Match]
     ranking: list[tuple[int | None, int | None]]
+    features: dict[str, list[dict[str, Any]]] | None = None
 
 
 def run_patchlens(
@@ -34,8 +37,13 @@ def run_patchlens(
     *,
     timeout_s: float,
     settings: Settings | None = None,
+    features: list[dict[str, Any]] | None = None,
 ) -> list[BenchmarkResult]:
-    """Run comparison and triage with a per-pair wall deadline and a shared export cache."""
+    """Run comparison and triage with a per-pair wall deadline and a shared export cache.
+
+    With `features`, append labeled rows for weight fitting: the unweighted score
+    terms of each candidate and the confidence inputs of each match in scope.
+    """
     if not math.isfinite(timeout_s) or timeout_s <= 0:
         raise ValueError("Benchmark timeout must be finite and positive")
     if settings is None:
@@ -52,13 +60,22 @@ def run_patchlens(
             )
             start = perf_counter()
             try:
-                observation = _run(pair.old, pair.new, output, case_settings, timeout_s)
+                observation = _run(
+                    pair.old,
+                    pair.new,
+                    output,
+                    case_settings,
+                    timeout_s,
+                    features=features is not None,
+                )
             except BackendError as error:
                 raise BackendError(
                     f"{pair.case_id} ({pair.target}, {pair.symbols}): {error}",
                     exit_code=error.exit_code,
                 ) from error
             elapsed = perf_counter() - start
+            if features is not None:
+                features.extend(_labeled_features(pair, observation))
             metrics = measure(
                 [
                     match
@@ -85,8 +102,82 @@ def _in_scope(pair: SyntheticPair, old: int | None, new: int | None) -> bool:
     )
 
 
+def _labeled_features(
+    pair: SyntheticPair, observation: _Observation
+) -> list[dict[str, Any]]:
+    """Label the rows in the benchmark scope with the reference fixes and pairs."""
+    if observation.features is None:
+        raise ValueError("The PatchLens worker returned no features")
+    source = {"case": pair.case_id, "target": pair.target, "symbols": pair.symbols}
+    rows: list[dict[str, Any]] = []
+    for row in observation.features["candidates"]:
+        old, new = _rva(row["old_rva"]), _rva(row["new_rva"])
+        if not _in_scope(pair, old, new):
+            continue
+        match_id = row["match_id"]
+        if isinstance(match_id, bool) or not isinstance(match_id, int):
+            raise ValueError("Invalid PatchLens benchmark match ID")
+        terms = {key: _unit(row[key]) for key in SCORING_KEYS}
+        rows.append(
+            {
+                "kind": "candidate",
+                **source,
+                "match_id": match_id,
+                "old_rva": old,
+                "new_rva": new,
+                "label": new is not None and new in pair.fixed_new,
+                "rules": _number(row["rules"], minimum=0.0),
+                "terms": terms,
+            }
+        )
+    for row in observation.features["matches"]:
+        old, new = _rva(row["old_rva"]), _rva(row["new_rva"])
+        if old is None or new is None or not _in_scope(pair, old, new):
+            continue
+        if row["stage"] not in STAGES:
+            raise ValueError("Invalid PatchLens benchmark match stage")
+        rows.append(
+            {
+                "kind": "match",
+                **source,
+                "old_rva": old,
+                "new_rva": new,
+                "label": (old, new) in pair.expected,
+                "stage": row["stage"],
+                "similarity": _unit(row["similarity"]),
+                "margin": _number(row["margin"], minimum=-1.0, maximum=1.0),
+                "neighbor_agreement": _unit(row["neighbor_agreement"]),
+            }
+        )
+    return rows
+
+
+def _number(
+    value: object, *, minimum: float = -math.inf, maximum: float = math.inf
+) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or not minimum <= value <= maximum
+    ):
+        raise ValueError("Invalid PatchLens benchmark feature")
+    return float(value)
+
+
+def _unit(value: object) -> float:
+    # Allow rounding just above 1 in products of unit factors.
+    return min(1.0, _number(value, minimum=0.0, maximum=1.0 + 1e-9))
+
+
 def _run(
-    old: Path, new: Path, output: Path, settings: Settings, timeout_s: float
+    old: Path,
+    new: Path,
+    output: Path,
+    settings: Settings,
+    timeout_s: float,
+    *,
+    features: bool = False,
 ) -> _Observation:
     deadline = perf_counter() + timeout_s
     command = [
@@ -96,6 +187,7 @@ def _run(
         str(old),
         str(new),
         str(output),
+        *(["--features"] if features else []),
     ]
     config = json.dumps(asdict(settings), default=os.fspath, allow_nan=False)
     with subprocess.Popen(
@@ -180,7 +272,15 @@ def _decode(stdout: str) -> _Observation:
         if old is None and new is None:
             raise ValueError("PatchLens benchmark candidate has no endpoints")
         ranking.append((old, new))
-    return _Observation(matches, ranking)
+    features = response.get("features")
+    if features is not None and not (
+        isinstance(features, dict)
+        and all(
+            isinstance(features.get(key), list) for key in ("candidates", "matches")
+        )
+    ):
+        raise ValueError("Invalid PatchLens benchmark features")
+    return _Observation(matches, ranking, features)
 
 
 def _rva(value: object) -> int | None:
@@ -193,7 +293,11 @@ def _rva(value: object) -> int | None:
 
 def _worker() -> int:
     try:
-        old, new, output = (Path(argument) for argument in sys.argv[1:])
+        arguments = sys.argv[1:]
+        collect = arguments[3:] == ["--features"]
+        if collect:
+            arguments = arguments[:3]
+        old, new, output = (Path(argument) for argument in arguments)
         config = json.load(sys.stdin)
         for key in ("cache_dir", "ghidra_install_dir"):
             if config[key] is not None:
@@ -201,6 +305,7 @@ def _worker() -> int:
         if config["symbols"] not in ("auto", "none"):
             config["symbols"] = Path(config["symbols"])
         session, _ = diff_files(old, new, Settings(**config), out=output)
+        features = _features(session.path) if collect else None
         candidates = session.triage()
         with _read_database(session.path) as db:
             matches = db.execute(
@@ -213,18 +318,59 @@ def _worker() -> int:
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error) as error:
         print(error, file=sys.stderr)
         return 10
-    print(
-        json.dumps(
-            {
-                "matches": matches,
-                "ranking": [
-                    (candidate.old.rva, candidate.new.rva) for candidate in candidates
-                ],
-            },
-            allow_nan=False,
-        )
-    )
+    response: dict[str, object] = {
+        "matches": matches,
+        "ranking": [(candidate.old.rva, candidate.new.rva) for candidate in candidates],
+    }
+    if features is not None:
+        response["features"] = features
+    print(json.dumps(response, allow_nan=False))
     return 0
+
+
+def _features(path: Path) -> dict[str, list[dict[str, Any]]]:
+    """Read unweighted score terms and the confidence inputs of each match."""
+    from patchlens.session.triage import triage_session
+
+    unit = dict.fromkeys(SCORING_KEYS, 1.0)
+    candidates = [
+        {
+            "match_id": candidate.match_id,
+            "old_rva": candidate.old.rva,
+            "new_rva": candidate.new.rva,
+            **{key: candidate.breakdown[key] for key in ("rules", *SCORING_KEYS)},
+            # Noise is stored as a negative contribution.
+            "noise": 0.0 - candidate.breakdown["noise"],
+        }
+        for candidate in triage_session(path, scoring=unit)
+    ]
+    matches = []
+    with _read_database(path) as db:
+        rows = db.execute(
+            """SELECT old_rva, new_rva, stage, similarity, evidence FROM function_match
+               WHERE kind = 'matched' ORDER BY pair_id, id"""
+        ).fetchall()
+    for old_rva, new_rva, stage, similarity, evidence in rows:
+        inputs = next(
+            (
+                item
+                for item in json.loads(evidence)
+                if isinstance(item, dict) and item.get("kind") == "confidence_inputs"
+            ),
+            None,
+        )
+        if inputs is not None:
+            matches.append(
+                {
+                    "old_rva": old_rva,
+                    "new_rva": new_rva,
+                    "stage": stage,
+                    "similarity": similarity,
+                    "margin": inputs["margin"],
+                    "neighbor_agreement": inputs["neighbor_agreement"],
+                }
+            )
+    return {"candidates": candidates, "matches": matches}
 
 
 if __name__ == "__main__":

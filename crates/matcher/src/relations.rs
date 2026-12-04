@@ -83,6 +83,7 @@ fn unmatched(old: Option<FuncId>, new: Option<FuncId>, kind: MatchKind) -> Funct
         stage: None,
         similarity: 0.0,
         confidence: 0.0,
+        inputs: None,
         evidence: Vec::new(),
     }
 }

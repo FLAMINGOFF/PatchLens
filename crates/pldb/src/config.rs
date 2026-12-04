@@ -1,6 +1,6 @@
 use differ::DiffConfig;
 use features::FeatureConfig;
-use matcher::{MatchConfig, MatchWeights};
+use matcher::{ConfidenceWeights, MatchConfig, MatchWeights};
 use plx::FuncId;
 use serde::Deserialize;
 use serde_json::Value;
@@ -31,6 +31,12 @@ impl Config {
                 value
                     .get("matcher")
                     .and_then(|section| section.get("weights")),
+            ),
+            (
+                "matcher.confidence",
+                value
+                    .get("matcher")
+                    .and_then(|section| section.get("confidence")),
             ),
         ] {
             if section.is_some_and(|section| !section.is_object()) {
@@ -68,6 +74,16 @@ impl Config {
                 "Matching weights must be finite and nonnegative".to_owned(),
             ));
         }
+        let confidence = settings.matcher.confidence;
+        if confidence
+            .values()
+            .into_iter()
+            .any(|value| !value.is_finite())
+        {
+            return Err(PldbError::Input(
+                "Confidence coefficients must be finite".to_owned(),
+            ));
+        }
         Ok(Self {
             json,
             features: FeatureConfig {
@@ -92,6 +108,7 @@ impl Config {
                     minhash: weights.minhash,
                     normalized: weights.normalized,
                 },
+                confidence: confidence.into(),
             },
             differ: DiffConfig {
                 top_k: settings.differ.top_k,
@@ -135,6 +152,7 @@ struct MatcherSettings {
     top_k: usize,
     seed_pairs: Vec<(i64, i64)>,
     weights: WeightSettings,
+    confidence: ConfidenceSettings,
 }
 
 impl Default for MatcherSettings {
@@ -145,7 +163,68 @@ impl Default for MatcherSettings {
             top_k: defaults.top_k,
             seed_pairs: Vec::new(),
             weights: WeightSettings::default(),
+            confidence: ConfidenceSettings::default(),
         }
+    }
+}
+
+/// Logistic confidence coefficients; stage priors are named after the stages.
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct ConfidenceSettings {
+    plugin: f64,
+    anchor_name: f64,
+    anchor_hash: f64,
+    anchor_ref: f64,
+    propagation: f64,
+    assignment: f64,
+    similarity: f64,
+    margin: f64,
+    neighbor_agreement: f64,
+}
+
+impl ConfidenceSettings {
+    fn values(&self) -> [f64; 9] {
+        ConfidenceWeights::from(self).values()
+    }
+}
+
+impl Default for ConfidenceSettings {
+    fn default() -> Self {
+        let defaults = ConfidenceWeights::default();
+        Self {
+            plugin: defaults.plugin,
+            anchor_name: defaults.anchor_name,
+            anchor_hash: defaults.anchor_hash,
+            anchor_ref: defaults.anchor_ref,
+            propagation: defaults.propagation,
+            assignment: defaults.assignment,
+            similarity: defaults.similarity,
+            margin: defaults.margin,
+            neighbor_agreement: defaults.neighbor_agreement,
+        }
+    }
+}
+
+impl From<&ConfidenceSettings> for ConfidenceWeights {
+    fn from(settings: &ConfidenceSettings) -> Self {
+        Self {
+            plugin: settings.plugin,
+            anchor_name: settings.anchor_name,
+            anchor_hash: settings.anchor_hash,
+            anchor_ref: settings.anchor_ref,
+            propagation: settings.propagation,
+            assignment: settings.assignment,
+            similarity: settings.similarity,
+            margin: settings.margin,
+            neighbor_agreement: settings.neighbor_agreement,
+        }
+    }
+}
+
+impl From<ConfidenceSettings> for ConfidenceWeights {
+    fn from(settings: ConfidenceSettings) -> Self {
+        Self::from(&settings)
     }
 }
 
@@ -215,6 +294,34 @@ mod tests {
     }
 
     #[test]
+    fn reads_confidence_coefficients_and_keeps_other_defaults() {
+        let config =
+            Config::parse(r#"{"matcher":{"confidence":{"assignment":-2.0,"margin":3.0}}}"#)
+                .unwrap();
+        let defaults = matcher::ConfidenceWeights::default();
+        assert_eq!(
+            config.matcher.confidence,
+            matcher::ConfidenceWeights {
+                assignment: -2.0,
+                margin: 3.0,
+                ..defaults
+            }
+        );
+    }
+
+    #[test]
+    fn shipped_confidence_weights_match_the_defaults() {
+        let shipped: Value =
+            serde_json::from_str(include_str!("../../../python/patchlens/data/weights.json"))
+                .unwrap();
+        let config = Config::parse(
+            &serde_json::json!({"matcher": {"confidence": shipped["confidence"]}}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(config.matcher.confidence, ConfidenceWeights::default());
+    }
+
+    #[test]
     fn rejects_invalid_or_unknown_configuration_before_comparing() {
         for config in [
             "null",
@@ -226,6 +333,8 @@ mod tests {
             r#"{"differ":{"deletion_cost":1.1}}"#,
             r#"{"matcher":{"weights":{"references":-1}}}"#,
             r#"{"matcher":{"topk":2}}"#,
+            r#"{"matcher":{"confidence":[4.0]}}"#,
+            r#"{"matcher":{"confidence":{"anchor":1.0}}}"#,
         ] {
             assert!(Config::parse(config).is_err(), "configuration: {config}");
         }

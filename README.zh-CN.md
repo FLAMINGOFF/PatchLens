@@ -167,6 +167,8 @@ uv run --no-sync patchlens bench run testdata/synth/out/manifest.json --tool bin
 
 默认比较 GCC x86_64 去符号样本。可用 `--target`、`--symbols` 和可重复的 `--case` 选择样本。报告逐样本给出匹配 F1、Top-1/5/25、倒数排名与对比耗时。汇总对所有样本计算平均 F1，对补丁样本计算平均排序指标。复跑时逐项比较质量指标，墙钟耗时单独记录。[基准报告格式](schemas/bench-v1.schema.json)
 
+PatchLens 运行加 `--features <路径>` 可写出带标签的特征，供 `scripts/fit_weights.py` 拟合随包发布在 `python/patchlens/data/weights.json` 的置信度与评分权重。[基准命令与结果](docs/bench/README.md)
+
 ## 项目资料
 
 - [设计文档和任务清单](docs/design/patchlens-design.md)

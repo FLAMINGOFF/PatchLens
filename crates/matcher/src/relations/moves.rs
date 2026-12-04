@@ -66,6 +66,7 @@ pub(super) fn moves(context: &Context<'_>, merged: &BTreeSet<FuncId>) -> Vec<Fun
                     similarity: overlap.score,
                     // Even complete overlap of the measured features is circumstantial.
                     confidence: 0.55 + 0.35 * overlap.score,
+                    inputs: None,
                     evidence: vec![
                         Evidence::ChangedCall {
                             old_caller,

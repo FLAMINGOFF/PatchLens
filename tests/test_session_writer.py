@@ -162,7 +162,10 @@ def _assert_contents(db: sqlite3.Connection) -> None:
         "SELECT id, changed, stage, evidence FROM function_match WHERE old_fid = 3 AND new_fid = 3"
     ).fetchone()
     assert changed == 1 and stage == "anchor_name"
-    assert json.loads(raw_evidence) == [{"kind": "name", "name": "patchlens_case"}]
+    assert json.loads(raw_evidence) == [
+        {"kind": "name", "name": "patchlens_case"},
+        {"kind": "confidence_inputs", "margin": 0.0, "neighbor_agreement": 0.0},
+    ]
     assert db.execute(
         """SELECT old_fid, changed FROM function_match
            WHERE kind = 'matched' AND old_fid IN (1, 2) ORDER BY old_fid"""

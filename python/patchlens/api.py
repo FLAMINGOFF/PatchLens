@@ -23,6 +23,7 @@ from patchlens.session._pseudocode_projects import (
     ProjectReference,
     capture_project,
 )
+from patchlens.weights import load_weights
 
 _SQLITE_HEADER = b"SQLite format 3\0"
 
@@ -254,6 +255,18 @@ def _compare(
         ) from error
 
 
+def core_config(core: Mapping[str, object]) -> dict[str, object]:
+    """Add the shipped confidence weights under any configured ones."""
+    matcher = core.get("matcher", {})
+    if not isinstance(matcher, Mapping):
+        return dict(core)
+    configured = matcher.get("confidence", {})
+    if not isinstance(configured, Mapping):
+        return dict(core)
+    confidence = {**load_weights().confidence, **configured}
+    return {**core, "matcher": {**matcher, "confidence": confidence}}
+
+
 def diff_files(
     old: str | Path,
     new: str | Path,
@@ -264,7 +277,9 @@ def diff_files(
     """Analyze two local inputs, write a session, and return it with native timings."""
     previous, current = _identify(old), _identify(new)
     try:
-        config_json = json.dumps(settings.core, sort_keys=True, allow_nan=False)
+        config_json = json.dumps(
+            core_config(settings.core), sort_keys=True, allow_nan=False
+        )
         output = _path(out).resolve() if out is not None else None
     except (ValueError, TypeError, OSError, RuntimeError) as error:
         if isinstance(error, PatchLensError):

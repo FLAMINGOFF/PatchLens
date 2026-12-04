@@ -2,6 +2,7 @@
 
 mod anchors;
 mod assignment;
+mod confidence;
 mod matching;
 mod names;
 mod propagation;
@@ -12,6 +13,7 @@ mod similarity;
 use features::{FeatureSet, ReferenceFeatures};
 use plx::{FuncId, Plx, PlxError};
 
+pub use confidence::{ConfidenceInputs, ConfidenceWeights};
 pub use similarity::MatchWeights;
 
 /// An analyzed artifact and the features computed from that artifact.
@@ -93,6 +95,7 @@ pub struct MatchConfig {
     /// Caller-supplied one-to-one seeds, applied before the automatic anchors.
     pub seed_pairs: Vec<(FuncId, FuncId)>,
     pub weights: MatchWeights,
+    pub confidence: ConfidenceWeights,
 }
 
 impl Default for MatchConfig {
@@ -102,6 +105,7 @@ impl Default for MatchConfig {
             top_k: 16,
             seed_pairs: Vec::new(),
             weights: MatchWeights::default(),
+            confidence: ConfidenceWeights::default(),
         }
     }
 }
@@ -124,6 +128,8 @@ pub struct FunctionMatch {
     pub stage: Option<Stage>,
     pub similarity: f64,
     pub confidence: f64,
+    /// Margin and neighbor agreement behind `confidence` for one-to-one matches.
+    pub inputs: Option<ConfidenceInputs>,
     pub evidence: Vec<Evidence>,
 }
 
@@ -182,5 +188,6 @@ pub(crate) struct Candidate {
     pub(crate) new: FuncId,
     pub(crate) similarity: f64,
     pub(crate) confidence: f64,
+    pub(crate) inputs: ConfidenceInputs,
     pub(crate) evidence: Vec<Evidence>,
 }
