@@ -20,6 +20,12 @@ Review the recorded comparison. On licensed IDA or Binary Ninja installations, r
 
 在 PatchBench 清单和基线结果齐备后，由维护者复跑并验收。 / The maintainer reruns and reviews the baselines after the PatchBench manifest and baseline results are ready.
 
+## M1-11 · Windows 补丁真实下载 / Real Windows patch download
+
+在能访问 `api.msrc.microsoft.com`、`winbindex.m417z.com` 或 `raw.githubusercontent.com`，以及 `msdl.microsoft.com` 的机器上运行 `uv run pytest -m network tests/test_fetch_windows.py`，再手动运行 `patchlens fetch windows --cve CVE-2025-29824 --file clfs.sys --arch x64 -o work/`。确认 `work/fetch.json` 中新版来自 KB5055523，旧版与新版都带 PDB，断开网络后再次运行同一命令仍能完成。开发环境的代理拦截了 MSRC 和微软符号服务器，因此这一步只能在本机完成。[获取约定](design/patchlens-design.md)
+
+On a machine that can reach `api.msrc.microsoft.com`, `winbindex.m417z.com` or `raw.githubusercontent.com`, and `msdl.microsoft.com`, run `uv run pytest -m network tests/test_fetch_windows.py`, then run `patchlens fetch windows --cve CVE-2025-29824 --file clfs.sys --arch x64 -o work/`. Confirm that `work/fetch.json` takes the new build from KB5055523, that both builds have PDBs, and that the same command still completes with the network disconnected. The development proxy blocks MSRC and the Microsoft symbol server, so this step needs a local machine. [Fetch conventions](design/patchlens-design.md)
+
 ## M1-17 · PatchBench 对比表复核 / PatchBench comparison review
 
 准备可在本机复核的 PatchBench v0 清单与真值标签。当前 `bench run` 读取合成清单，真实输入的适配和复跑等清单齐备后验收。复跑时对三种工具使用同一组输入与标签，记录版本、输入哈希、匹配 F1、Top-1/5/25、MRR 和耗时。[合成样本指标口径](bench/README.md)
