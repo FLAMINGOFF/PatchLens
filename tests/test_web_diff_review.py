@@ -100,6 +100,14 @@ def _editor(page: Page, kind: str, side: str) -> Locator:
     )
 
 
+def _wait_for_layout(page: Page, new_id: int) -> None:
+    """Let the lazily loaded layout module finish before this server stops."""
+    graph = page.locator("[data-cfg-view]")
+    expect(
+        graph.locator(f"[data-cfg-side='new'] [data-block-id='{new_id}']")
+    ).to_be_visible()
+
+
 def _check_linked_lines(page: Page, old_id: int, new_id: int) -> None:
     graph = page.locator("[data-cfg-view]")
     old = graph.locator(f"[data-cfg-side='old'] [data-block-id='{old_id}']")
@@ -215,6 +223,7 @@ def test_linked_diff_and_review_persistence(
                 _open_review(page, token)
                 expect(notes.get_by_text(_NOTE, exact=True)).to_be_visible()
                 expect(notes.get_by_text("Confirmed", exact=True)).to_be_visible()
+                _wait_for_layout(page, new_id)
 
             with _serve(tmp_path) as (origin, token):
                 active_origin = origin
@@ -222,6 +231,7 @@ def test_linked_diff_and_review_persistence(
                 _open_review(page, token, session)
                 expect(notes.get_by_text(_NOTE, exact=True)).to_be_visible()
                 expect(notes.get_by_text("Confirmed", exact=True)).to_be_visible()
+                _wait_for_layout(page, new_id)
 
             assert [
                 (saved.kind, saved.value)
