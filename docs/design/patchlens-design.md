@@ -692,6 +692,7 @@ insn.norm 的写法：调用和跳转目标写成 fn:<function.id> 或 imp:<模�
 计算归一化哈希时，fn:<function.id> 换成被调函数的符号名（有符号时）或 fn，这样哈希不受函数编号变化影响；差异层比较指令时，再按匹配结果判断两侧的 fn:<function.id> 是否对应同一个函数。
 大文本和二进制大字段用 zstd 压缩，列名以 _zst 结尾。
 读到不认识的大版本（user_version）直接报错，退出码 2。
+Python 写入入口为 patchlens.plx.create_plx(path)。上下文启动事务并返回启用外键检查的 sqlite3.Connection，供调用方写入分析数据。上下文成功退出后原子发布 SQLite 文件，路径已有文件时将其替换。
 .pldb v1 表结构
 一次对比一份会话库。单文件对比只有一对文件（pair.id = 1）；目录树对比（M3）把多对文件放进同一个库，所以 side 和 function_match 带 pair_id，其余表都挂在 match_id 上。
 

@@ -22,6 +22,12 @@ The web shell has a local development server and a production build.
 
 From `web/`, use `corepack pnpm dev` to start the server or `corepack pnpm build` to build the application.
 
+## Storage formats
+
+PLX stores analysis for one artifact. Python writers can initialize a PLX database with `patchlens.plx.create_plx(path)`. The context manager provides a SQLite connection with foreign key checks enabled. On successful exit, it publishes the database atomically and replaces any existing destination. [PLX v1 schema](schemas/plx-v1.sql)
+
+A session database (`.pldb`) stores the results of a comparison. [Session database v1 schema](schemas/pldb-v1.sql)
+
 ## Project resources
 
 - [Design and task list](docs/design/patchlens-design.md)

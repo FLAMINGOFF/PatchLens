@@ -9,5 +9,6 @@ fn version() -> &'static str {
 
 #[pymodule]
 fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(version, module)?)
+    module.add_function(wrap_pyfunction!(version, module)?)?;
+    module.add("_PLX_V1_SQL", include_str!("../../../schemas/plx-v1.sql"))
 }

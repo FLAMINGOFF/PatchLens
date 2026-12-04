@@ -20,6 +20,12 @@ uv run --no-sync python -c "import patchlens._core"
 
 在 `web/` 目录下运行 `corepack pnpm dev` 启动本地开发服务器，或运行 `corepack pnpm build` 生成生产构建。
 
+## 存储格式
+
+PLX 保存单个文件的分析数据。Python 写入器可用 `patchlens.plx.create_plx(path)` 初始化 PLX 数据库。上下文提供启用外键检查的 SQLite 连接，成功退出后原子发布并替换已有的目标文件。[PLX v1 表结构](schemas/plx-v1.sql)
+
+会话库（`.pldb`）保存一次对比的结果。[会话库 v1 表结构](schemas/pldb-v1.sql)
+
 ## 项目资料
 
 - [设计文档和任务清单](docs/design/patchlens-design.md)

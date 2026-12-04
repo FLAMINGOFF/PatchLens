@@ -1,1 +1,3 @@
+_PLX_V1_SQL: str
+
 def version() -> str: ...
