@@ -1062,6 +1062,9 @@ patchlens.rules	规则包	提供 YAML 规则目录，或注册 Python 谓词
 patchlens.reports	报告格式	render(session, out_path, options) -> None
 patchlens.llm	LLM 提供方	complete(messages, json_schema) -> dict
 patchlens.matchers	匹配阶段	返回 seed_pairs，作为锚点交给 Rust 匹配器继续传播
+
+已有本地版本可用 `scripts/local_artifact_receipt.py` 记录 SHA-256。脚本输出遵循 `schemas/local-artifact-receipt-v1.schema.json`，记录两版文件和可选符号文件的绝对路径与哈希。M1-11 的在线验收条件保持待办，见 [人工待办](../human-todo.md)。
+
 规则谓词 v1
 规则作用在一个函数对的差异上：when 下的谓词全部满足才算命中，unless 下任一满足就不算。命中强度默认为 1，也可以按证据多少给 0 到 1 之间的值。
 

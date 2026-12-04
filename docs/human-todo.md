@@ -19,3 +19,17 @@ Review the recorded comparison. On licensed IDA or Binary Ninja installations, r
 ## M0-08 · M0 最终验收 / Final M0 review
 
 在 PatchBench 清单和基线结果齐备后，由维护者复跑并验收。 / The maintainer reruns and reviews the baselines after the PatchBench manifest and baseline results are ready.
+
+## M1-11 · 本地文件校验记录 / Local artifact checksums
+
+这条命令读取已在本地的旧版和新版文件，把绝对路径和 SHA-256 哈希以 JSON 格式写到标准输出。用 `--old-symbols PATH` 和 `--new-symbols PATH` 附上相应版本的符号文件。
+
+This command prints a JSON receipt with the absolute paths and SHA-256 hashes of two existing local files. Add `--old-symbols PATH` or `--new-symbols PATH` to include either version's symbol file.
+
+```sh
+python scripts/local_artifact_receipt.py --old OLD --new NEW
+```
+
+请维护者确认已有的本地文件和来源记录是否足以满足需求。原任务中按 CVE 获取文件、缓存复用和网络故障行为的验收仍待完成。M2-08 对 M1-11 的依赖尚未满足。
+
+The maintainer can confirm whether existing local artifacts and provenance records are sufficient. The original acceptance checks for CVE-based acquisition, cache reuse, and network failure behavior are pending. M2-08 still depends on completion of M1-11.

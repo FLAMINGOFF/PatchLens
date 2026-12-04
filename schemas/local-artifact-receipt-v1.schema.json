@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens local artifact receipt v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "old", "new"],
+  "properties": {
+    "schema": { "const": "patchlens.local-artifact-receipt/v1" },
+    "old": { "$ref": "#/$defs/version" },
+    "new": { "$ref": "#/$defs/version" }
+  },
+  "$defs": {
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "version": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["binary", "symbols"],
+      "properties": {
+        "binary": { "$ref": "#/$defs/artifact" },
+        "symbols": { "anyOf": [{ "$ref": "#/$defs/artifact" }, { "type": "null" }] }
+      }
+    }
+  }
+}
