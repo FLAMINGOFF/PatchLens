@@ -36,7 +36,8 @@
         "enum": [
           "added_block", "check_added", "compare_operands", "branches_to",
           "calls_added", "calls_removed", "call_replaced", "checked_call_added",
-          "overflow_check_added", "feature_flag_added", "noise"
+          "overflow_check_added", "feature_flag_added", "jcc_changed",
+          "ext_changed", "store_null_after_call", "call_removed_for_error", "noise"
         ]
       }
     },
@@ -66,6 +67,19 @@
         "comparison": { "enum": ["bounds", "zero"] }
       }
     },
+    "kindChange": {
+      "type": "object",
+      "required": ["from", "to"],
+      "propertyNames": { "enum": ["from", "to"] },
+      "not": {
+        "anyOf": [
+          { "properties": { "from": { "const": "signed" }, "to": { "const": "signed" } } },
+          { "properties": { "from": { "const": "unsigned" }, "to": { "const": "unsigned" } } },
+          { "properties": { "from": { "const": "sign" }, "to": { "const": "sign" } } },
+          { "properties": { "from": { "const": "zero" }, "to": { "const": "zero" } } }
+        ]
+      }
+    },
     "predicates": {
       "type": "object",
       "additionalProperties": false,
@@ -88,6 +102,30 @@
           "additionalProperties": false,
           "required": ["targets"],
           "properties": { "targets": { "$ref": "#/$defs/patterns" } }
+        },
+        "jcc_changed": {
+          "$ref": "#/$defs/kindChange",
+          "properties": {
+            "from": { "enum": ["signed", "unsigned"] },
+            "to": { "enum": ["signed", "unsigned"] }
+          }
+        },
+        "ext_changed": {
+          "$ref": "#/$defs/kindChange",
+          "properties": {
+            "from": { "enum": ["sign", "zero"] },
+            "to": { "enum": ["sign", "zero"] }
+          }
+        },
+        "store_null_after_call": { "$ref": "#/$defs/patterns" },
+        "call_removed_for_error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["targets"],
+          "properties": {
+            "targets": { "$ref": "#/$defs/patterns" },
+            "branches_to": { "enum": ["error_return", "fastfail", "abort"] }
+          }
         },
         "overflow_check_added": { "const": true },
         "feature_flag_added": { "const": true },

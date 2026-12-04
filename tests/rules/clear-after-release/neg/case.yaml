@@ -1,0 +1,4 @@
+old: testdata/fixtures/rules/clear-after-release-new.sql
+new: testdata/fixtures/rules/clear-after-release-old.sql
+function: patchlens_case
+expect: false

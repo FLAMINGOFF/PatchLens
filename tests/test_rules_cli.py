@@ -36,8 +36,8 @@ def test_all_rule_cases_through_native_comparison() -> None:
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
     Draft202012Validator(schema).validate(payload)
-    assert (payload["rules"], payload["passed"], payload["failed"]) == (5, 10, 0)
-    assert len(payload["cases"]) == 10
+    assert (payload["rules"], payload["passed"], payload["failed"]) == (13, 26, 0)
+    assert len(payload["cases"]) == 26
     for rule in {item["rule_id"] for item in payload["cases"]}:
         cases = [item for item in payload["cases"] if item["rule_id"] == rule]
         assert {(item["expected"], item["actual"]) for item in cases} == {

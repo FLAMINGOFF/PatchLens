@@ -27,6 +27,8 @@ _COMPARISON_FIELDS = ("compares_with", "branches_to", "comparison")
 _COMPARE_OPERANDS = ("const", "field", "arg", "ret")
 _BRANCH_DESTINATIONS = ("error_return", "fastfail", "abort")
 _COMPARISON_KINDS = ("bounds", "zero")
+_JUMP_CLASSES = ("signed", "unsigned")
+_EXTENSIONS = ("sign", "zero")
 _EVIDENCE = (
     "added_block",
     "check_added",
@@ -38,6 +40,10 @@ _EVIDENCE = (
     "checked_call_added",
     "overflow_check_added",
     "feature_flag_added",
+    "jcc_changed",
+    "ext_changed",
+    "store_null_after_call",
+    "call_removed_for_error",
     "noise",
 )
 _CWE = re.compile(r"CWE-[1-9][0-9]*")
@@ -262,6 +268,25 @@ def _predicate(
         case "checked_call_added":
             fields = node.mapping(allowed=("targets",), required=("targets",))
             return {"targets": _strings(fields["targets"], nonempty=True)}
+        case "jcc_changed" | "ext_changed":
+            fields = node.mapping(allowed=("from", "to"), required=("from", "to"))
+            kinds = _JUMP_CLASSES if name == "jcc_changed" else _EXTENSIONS
+            change = {key: _choice(fields[key], kinds) for key in ("from", "to")}
+            if change["from"] == change["to"]:
+                raise node.error(f"{name} must change between two kinds")
+            return change
+        case "store_null_after_call":
+            return _strings(node, nonempty=True)
+        case "call_removed_for_error":
+            fields = node.mapping(
+                allowed=("targets", "branches_to"), required=("targets",)
+            )
+            return {
+                "targets": _strings(fields["targets"], nonempty=True),
+                "branches_to": _choice(fields["branches_to"], _BRANCH_DESTINATIONS)
+                if "branches_to" in fields
+                else "error_return",
+            }
         case "feature_flag_added" | "overflow_check_added":
             if not node.boolean():
                 raise node.error(f"{name} must be true")

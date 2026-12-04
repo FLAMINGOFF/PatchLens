@@ -1,0 +1,37 @@
+id: generic.reference-count
+title:
+  en: Added reference counting or locking
+  zh-CN: 新增引用计数或加锁
+cwe: [CWE-416, CWE-362, CWE-667]
+weight: 0.6
+when:
+  calls_added:
+    - 'ObReferenceObject*'
+    - 'ObDereferenceObject*'
+    - 'ObfReferenceObject*'
+    - 'ObfDereferenceObject*'
+    - '*AddRef'
+    - 'InterlockedIncrement*'
+    - 'InterlockedDecrement*'
+    - 'KeAcquire*Lock*'
+    - 'KeRelease*Lock*'
+    - 'ExAcquire*'
+    - 'ExRelease*'
+    - 'AcquireSRWLock*'
+    - 'ReleaseSRWLock*'
+    - 'EnterCriticalSection'
+    - 'LeaveCriticalSection'
+    - 'kref_get*'
+    - 'kref_put*'
+    - 'refcount_inc*'
+    - 'refcount_dec*'
+    - 'mutex_lock*'
+    - 'mutex_unlock'
+    - 'spin_lock*'
+    - 'spin_unlock*'
+    - 'pthread_mutex_lock'
+    - 'pthread_mutex_unlock'
+evidence: [calls_added]
+tests:
+  positive: tests/rules/reference-count/pos/
+  negative: tests/rules/reference-count/neg/

@@ -136,6 +136,8 @@ fn compare(
 
     summary.calls_added = extra_calls(&new.calls, &old.calls, &retained_new, &retained_old);
     summary.calls_removed = extra_calls(&old.calls, &new.calls, &retained_old, &retained_new);
+    summary.old_calls = all_calls(&old.calls);
+    summary.new_calls = all_calls(&new.calls);
     summary.insns_changed = insns.len();
     summary.instruction_distance = insns
         .iter()
@@ -214,6 +216,12 @@ fn extra_calls(
         .collect();
     extra.sort_by_key(|call| call.rva);
     extra
+}
+
+fn all_calls(calls: &BTreeMap<String, Vec<CallSite>>) -> Vec<CallSite> {
+    let mut sites: Vec<_> = calls.values().flatten().cloned().collect();
+    sites.sort_by(|left, right| (left.rva, &left.target).cmp(&(right.rva, &right.target)));
+    sites
 }
 
 fn call_targets<'a>(prepared: &'a Prepared<'_>) -> BTreeMap<i64, &'a str> {
@@ -448,6 +456,29 @@ mod tests {
         assert!(result.summary.calls_removed.is_empty());
         assert_eq!(result.insns.len(), 1);
         assert_eq!(result.insns[0].new.as_ref().unwrap().rva, 0x80);
+
+        // Every resolved site stays available to rules, including retained calls.
+        let rvas = |sites: &[CallSite]| sites.iter().map(|site| site.rva).collect::<Vec<_>>();
+        let sites = |detail: &FunctionDetail| {
+            detail
+                .calls
+                .iter()
+                .map(|call| call.site_rva)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(rvas(&result.summary.old_calls), sites(&old));
+        assert_eq!(rvas(&result.summary.new_calls), sites(&new));
+        assert_eq!(
+            result.summary.new_calls.len(),
+            result.summary.old_calls.len() + 1
+        );
+        assert!(
+            result
+                .summary
+                .new_calls
+                .iter()
+                .all(|site| site.target == result.summary.new_calls[0].target)
+        );
     }
 
     #[test]

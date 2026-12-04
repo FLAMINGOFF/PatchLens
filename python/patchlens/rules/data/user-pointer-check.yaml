@@ -1,0 +1,22 @@
+id: generic.user-pointer-check
+title:
+  en: Added user-mode pointer validation
+  zh-CN: 新增用户态指针校验
+cwe: [CWE-822, CWE-781]
+weight: 0.7
+when:
+  calls_added:
+    - 'ProbeForRead'
+    - 'ProbeForWrite'
+    - 'MmProbeAndLockPages'
+    - 'MmIsAddressValid'
+    - 'copy_from_user'
+    - 'copy_to_user'
+    - '_copy_from_user'
+    - '_copy_to_user'
+    - 'access_ok'
+    - '__access_ok'
+evidence: [calls_added]
+tests:
+  positive: tests/rules/user-pointer-check/pos/
+  negative: tests/rules/user-pointer-check/neg/

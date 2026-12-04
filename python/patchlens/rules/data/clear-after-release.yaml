@@ -1,0 +1,26 @@
+id: generic.clear-after-release
+title:
+  en: Pointer cleared after release
+  zh-CN: 释放后将指针置空
+cwe: [CWE-416, CWE-415]
+weight: 0.7
+when:
+  store_null_after_call:
+    - 'free'
+    - 'kfree'
+    - 'vfree'
+    - 'ExFreePool*'
+    - 'RtlFreeHeap'
+    - 'HeapFree'
+    - 'LocalFree'
+    - 'GlobalFree'
+    - 'CoTaskMemFree'
+    - 'MmFreeContiguousMemory'
+    - 'IoFreeMdl'
+    - 'IoFreeIrp'
+    - 'ObDereferenceObject*'
+    - 'ObfDereferenceObject*'
+evidence: [store_null_after_call]
+tests:
+  positive: tests/rules/clear-after-release/pos/
+  negative: tests/rules/clear-after-release/neg/

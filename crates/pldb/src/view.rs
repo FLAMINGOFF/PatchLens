@@ -412,6 +412,8 @@ fn summary(summary: &DiffSummary) -> Value {
         "instruction_distance": summary.instruction_distance,
         "calls_added": summary.calls_added.iter().map(call_site).collect::<Vec<_>>(),
         "calls_removed": summary.calls_removed.iter().map(call_site).collect::<Vec<_>>(),
+        "old_calls": summary.old_calls.iter().map(call_site).collect::<Vec<_>>(),
+        "new_calls": summary.new_calls.iter().map(call_site).collect::<Vec<_>>(),
         "ir_changed": summary.ir_changed,
     })
 }

@@ -1,0 +1,16 @@
+id: generic.signed-to-unsigned
+title:
+  en: Signed comparison changed to unsigned
+  zh-CN: 有符号比较改为无符号比较
+cwe: [CWE-195, CWE-681]
+weight: 0.6
+when:
+  jcc_changed:
+    from: signed
+    to: unsigned
+unless:
+  noise: [stack_cookie, cfg_check]
+evidence: [jcc_changed]
+tests:
+  positive: tests/rules/signed-to-unsigned/pos/
+  negative: tests/rules/signed-to-unsigned/neg/
