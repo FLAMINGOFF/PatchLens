@@ -28,6 +28,10 @@ Rust 调用者可用 `plx::Plx::open` 打开 PLX，并读取程序、函数、�
 
 会话库（`.pldb`）保存一次对比的结果。[会话库 v1 表结构](schemas/pldb-v1.sql)
 
+## 函数特征
+
+Rust 调用者可用 `features::compute(&plx, &FeatureConfig::default())` 计算函数和基本块签名、CFG 指标、引用集合与 MinHash。运行 `RAYON_NUM_THREADS=8 cargo bench --locked -p features --bench compute_30k` 可对生成的 3 万个函数运行 Criterion 基准。
+
 ## 合成样本
 
 启动 Docker 后运行 `just synth`，可构建 ELF x86_64（GCC 和 Clang）、ELF aarch64 和带 PDB 的 PE x64 样本。各目标均有带符号和去符号版本，产物与 SHA-256 清单写入 `testdata/synth/out/`。工具链镜像使用 `linux/amd64`，其他架构的主机需要在 Docker 中启用 amd64 模拟。

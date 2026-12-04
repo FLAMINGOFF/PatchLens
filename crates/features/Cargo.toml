@@ -6,7 +6,19 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+petgraph = { version = "0.8", default-features = false, features = ["std"] }
+plx = { path = "../plx" }
+rayon = "1.11"
+thiserror = "2"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 
 [dev-dependencies]
+criterion = { version = "0.8", default-features = false }
 insta = { version = "1.49", default-features = false }
+proptest = { version = "1", default-features = false, features = ["std"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+tempfile = "3"
+
+[[bench]]
+name = "compute_30k"
+harness = false

@@ -116,6 +116,10 @@ jobs:
         run: cargo test --locked -p plx --test generated_corpus -- --ignored
       - name: Measure the Rust reader on 30,000 synthetic functions
         run: cargo bench --locked -p plx --bench read_30k
+      - name: Measure Rust feature extraction on 30,000 synthetic functions
+        env:
+          RAYON_NUM_THREADS: "8"
+        run: cargo bench --locked -p features --bench compute_30k
 
   check-commits:
     name: Commit policy

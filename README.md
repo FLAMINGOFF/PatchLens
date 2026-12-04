@@ -30,6 +30,10 @@ Rust callers can open PLX with `plx::Plx::open` and read the program, functions,
 
 A session database (`.pldb`) stores the results of a comparison. [Session database v1 schema](schemas/pldb-v1.sql)
 
+## Function features
+
+Rust callers can run `features::compute(&plx, &FeatureConfig::default())` to compute per-function and per-block signatures, CFG metrics, reference sets, and MinHash sketches. Run `RAYON_NUM_THREADS=8 cargo bench --locked -p features --bench compute_30k` for the Criterion benchmark on 30,000 generated functions.
+
 ## Synthetic samples
 
 With Docker running, `just synth` builds debug and stripped sample pairs for ELF x86_64 (GCC and Clang), ELF aarch64, and PE x64 with PDBs. It writes the artifacts and their SHA-256 manifest to `testdata/synth/out/`. The toolchain image uses `linux/amd64`, so hosts with other architectures need amd64 emulation enabled in Docker.
