@@ -4,3 +4,9 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+
+[dependencies]
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+[dev-dependencies]
+insta = { version = "1.49", default-features = false }

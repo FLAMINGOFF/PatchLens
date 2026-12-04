@@ -56,7 +56,7 @@ CREATE TABLE insn (
   bytes    BLOB NOT NULL,
   mnemonic TEXT NOT NULL,
   operands TEXT NOT NULL,
-  norm     TEXT NOT NULL,
+  norm     TEXT NOT NULL,                -- Space-separated normalized mnemonic and operands.
   PRIMARY KEY (block_id, idx)
 ) WITHOUT ROWID;
 
@@ -110,7 +110,7 @@ CREATE TABLE ir_summary (
   op_hist     TEXT NOT NULL
 );
 
-CREATE TABLE tag (
+CREATE TABLE tag (                      -- Function or block annotation from the tagger.
   function_id INTEGER NOT NULL REFERENCES function(id),
   block_id    INTEGER,
   tag         TEXT NOT NULL,

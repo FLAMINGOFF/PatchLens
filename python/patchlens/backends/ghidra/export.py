@@ -19,9 +19,13 @@ from typing import Any
 from patchlens import _core
 from patchlens.backends.base import DwarfFile, SymbolConfig
 from patchlens.backends.ghidra._structure import Structure
-from patchlens.backends.ghidra.backend import ANALYSIS_OPTIONS_PATH
+from patchlens.backends.ghidra.backend import (
+    ANALYSIS_OPTIONS_PATH,
+    STRUCTURAL_EXPORT_REVISION,
+)
 from patchlens.plx import create_plx
 from patchlens.plx.cache import file_sha256
+from patchlens.plx.tagger import tag_plx
 
 _PROGRAM_PATH = "/program"
 _SETTINGS_PROPERTY = "PatchLens Analysis Options"
@@ -221,6 +225,7 @@ def _write_export(
             ("schema_version", "1"),
             ("backend", "ghidra"),
             ("backend_version", ghidra_version),
+            ("structural_export_revision", str(STRUCTURAL_EXPORT_REVISION)),
             ("analysis_options", options),
             ("patchlens_version", _core.version()),
             ("created_at", datetime.now(UTC).isoformat()),
@@ -229,6 +234,7 @@ def _write_export(
     structure = Structure(program)
     structure.write_program(connection, binary, digest)
     structure.write_functions(connection)
+    tag_plx(connection)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from patchlens.backends.base import BackendError, SymbolConfig
 from patchlens.backends.ghidra import GhidraBackend
+from patchlens.backends.ghidra.backend import STRUCTURAL_EXPORT_REVISION
 from patchlens.plx.cache import export_cached, file_sha256
 
 
@@ -140,6 +141,34 @@ def test_cache_export_uses_exactly_the_hashed_options_snapshot(
     )
     assert result.read_bytes() == original
     assert observed == [original]
+
+
+def test_normalization_revision_invalidates_legacy_plx(
+    backend: GhidraBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    binary = tmp_path / "input.bin"
+    binary.write_bytes(b"simulated input")
+    exports = []
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        exports.append(command)
+        _stage_worker_outputs(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    output = backend.export_cached(binary)
+    sidecar = output.with_suffix(".json")
+    metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert (
+        metadata["analysis_options"].pop("structural_export_revision")
+        == STRUCTURAL_EXPORT_REVISION
+    )
+    sidecar.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n", "utf-8")
+
+    assert backend.export_cached(binary) == output
+    assert len(exports) == 2
+    assert backend.export_cached(binary) == output
+    assert len(exports) == 2
 
 
 @pytest.mark.parametrize(

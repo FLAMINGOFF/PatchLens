@@ -44,6 +44,8 @@ just test-ghidra
 
 Python 后端导出 PLX v1 结构数据。`GhidraBackend(cache_dir).export_cached(binary)` 会复用已校验的结果和对应的 Ghidra 工程。缓存记录输入文件的 SHA-256、后端版本、分析选项和本地符号输入。可通过 `SymbolConfig(directory=...)` 指定包含同名 PDB 或独立 ELF 调试文件的本地目录。
 
+对 x86_64 和 AArch64，PLX 保留原始反汇编并记录归一化指令 token，其中保留范围内的立即数，并用符号化引用表示目标。`tag` 表记录导出时识别的编译器插桩、功能检查与 thunk。结构导出修订号变化时，导出器重新生成缓存中的 PLX。
+
 ## 合成样本基线
 
 先运行 `just synth`。将 GhIDriff 1.0.0 安装到独立 Python 环境，并在该环境安装 Ghidra 12.1.4 内置的 PyGhidra wheel。用 `PATCHLENS_GHIDRIFF` 指向该环境的 `ghidriff` 可执行文件，或将它加入 `PATH`。[GhIDriff 发行版](https://github.com/clearbluejar/ghidriff/releases)

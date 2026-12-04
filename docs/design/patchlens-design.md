@@ -563,7 +563,7 @@ PLX v1 表结构
 -- schemas/plx-v1.sql
 PRAGMA user_version = 1;
 
-CREATE TABLE meta (              -- schema_version、backend、backend_version、analysis_options、patchlens_version、created_at
+CREATE TABLE meta (              -- schema_version、backend、backend_version、analysis_options、patchlens_version、created_at、structural_export_revision（Ghidra）
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
@@ -689,6 +689,7 @@ CREATE INDEX tag_by_function   ON tag(function_id);
 地址一律存 RVA，即虚拟地址减去 program.image_base，显示时再加回基址。
 function.flags 的位：1 thunk，2 库函数（FID 或签名识别），4 导入桩，8 不返回，16 CFG 不完整（跳转表解析失败），32 有多个分块，64 导出函数，128 程序入口。block.flags 的位：1 函数入口块，2 返回块，4 跳转表目标，8 以不返回调用结束。
 insn.norm 的写法：调用和跳转目标写成 fn:<function.id> 或 imp:<模块!名称>；字符串引用写成 str:<内容的 xxh3 哈希>；全局变量写成 g:<名称>，没有名称时写 g；栈上局部变量按偏移排序写成 var0、var1……；寄存器保留原名；绝对值小于 0x10000 的立即数保留，其余写 imm。
+函数内分支使用 bb:<函数内基本块序号>。无法解析的直接目标写成 target。内存操作数保留可区分寻址方式的寄存器、索引与结构，已解析的地址使用上述引用 token。导入名和全局变量名中的空白与百分号按 UTF-8 字节转义为 %XX。
 计算归一化哈希时，fn:<function.id> 换成被调函数的符号名（有符号时）或 fn，这样哈希不受函数编号变化影响；差异层比较指令时，再按匹配结果判断两侧的 fn:<function.id> 是否对应同一个函数。
 大文本和二进制大字段用 zstd 压缩，列名以 _zst 结尾。
 读到不认识的大版本（user_version）直接报错，退出码 2。
@@ -983,6 +984,7 @@ API：按 Ghidra 自带 PyGhidra 的 README 使用当前接口（pyghidra.start(
 分析选项：开启 PDB 或 DWARF 加载、函数 ID、反编译器的 switch 分析，关掉与差异无关的耗时分析器。选项清单放在 backends/ghidra/analysis.toml，它的哈希参与缓存键。
 时间限制：单个二进制的分析默认 30 分钟；单个函数反编译 30 秒，超时的函数在 pseudocode.status 记为 timeout，不中断整体流程。
 结构导出：函数（含分块）、块、指令（原始与归一化两种）、边（区分 fallthrough、true、false、jump、switch）、调用（按地址给调用点编号）、引用，以及每个函数的 P-code 操作码统计（写入 ir_summary）。
+结构导出完成后由 plx/tagger.py 写入噪声标签。Ghidra 缓存记录结构导出修订号，归一化或标签规则变更时重新生成 PLX。
 按需反编译：Backend.decompile() 只处理给定的函数，用 DecompInterface 取 C 代码和 Clang token 树，转换后写入 pseudocode 与 ast_node。
 噪声标签：导出后由与后端无关的 plx/tagger.py 按函数名和调用目标统一写入 tag，识别对象包括 __security_check_cookie、__stack_chk_fail、_guard_check_icall、_guard_dispatch_icall、lfence、wil_details_*、Feature_*__private_IsEnabled* 等。
 收尾：先写临时文件，validate_plx 通过后再原子改名；不通过就删掉临时文件，以退出码 5 结束。

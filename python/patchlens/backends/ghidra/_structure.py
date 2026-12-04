@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from patchlens import _core
+from patchlens.backends.ghidra._operands import Operand, operands_for
+
 
 @dataclass
 class Block:
@@ -235,6 +238,7 @@ class Structure:
             {edge for block in blocks for edge in self._edges(block, by_address)}
         )
         switch_targets = {dst for _, dst, kind, _ in edges if kind == "switch"}
+        instruction_data, stack_slots = self._scan_operands(function_id, blocks)
         site_index = 0
         pcode: Counter[str] = Counter()
         for block in blocks:
@@ -268,9 +272,17 @@ class Structure:
             )
             for index, instruction in enumerate(block.instructions):
                 rva = self.rva(instruction.getAddress())
-                call = self._call(function_id, instruction)
+                call, operands = instruction_data[instruction.getAddress()]
                 self._write_instruction(
-                    connection, function_id, block.id, index, instruction, call
+                    connection,
+                    function_id,
+                    block.id,
+                    index,
+                    instruction,
+                    call,
+                    _core.normalize_insn(
+                        str(instruction.getMnemonicString()), operands, stack_slots
+                    ),
                 )
                 pcode.update(
                     str(operation.getMnemonic()) for operation in instruction.getPcode()
@@ -298,6 +310,33 @@ class Structure:
             "INSERT INTO ir_summary (function_id, ir_kind, op_hist) VALUES (?, 'pcode', ?)",
             (function_id, json.dumps(pcode, sort_keys=True, separators=(",", ":"))),
         )
+
+    def _scan_operands(
+        self, function_id: int, blocks: list[Block]
+    ) -> tuple[dict[Any, tuple[Call | None, list[Operand]]], list[int]]:
+        block_indices = {
+            block.instructions[0].getAddress(): index
+            for index, block in enumerate(blocks)
+        }
+        instructions: dict[Any, tuple[Call | None, list[Operand]]] = {}
+        offsets: set[int] = set()
+        for block in blocks:
+            for instruction in block.instructions:
+                call = self._call(function_id, instruction)
+                operands = operands_for(
+                    instruction,
+                    call=(call.callee_id, call.external) if call else None,
+                    base=self.base,
+                    function_ids=self.function_ids,
+                    block_indices=block_indices,
+                    listing=self.listing,
+                    symbols=self.symbols,
+                )
+                offsets.update(
+                    number for kind, number, _ in operands if kind == "stack"
+                )
+                instructions[instruction.getAddress()] = (call, operands)
+        return instructions, sorted(offsets)
 
     @staticmethod
     def _unresolved_jump(instruction: Any) -> bool:
@@ -415,6 +454,7 @@ class Structure:
         index: int,
         instruction: Any,
         call: Call | None,
+        normalized: str,
     ) -> None:
         rva = self.rva(instruction.getAddress())
         count = instruction.getNumOperands()
@@ -422,12 +462,6 @@ class Structure:
         operands = [
             str(instruction.getDefaultOperandRepresentation(i)) for i in range(count)
         ]
-        if call and call.external is not None:
-            normalized = [f"imp:{call.external}"]
-        elif call and call.callee_id is not None:
-            normalized = [f"fn:{call.callee_id}"]
-        else:
-            normalized = ["".join(operand.lower().split()) for operand in operands]
         connection.execute(
             """INSERT INTO insn (block_id, idx, rva, bytes, mnemonic, operands, norm)
                VALUES (?, ?, ?, ?, ?, ?, ?)""",
@@ -438,7 +472,7 @@ class Structure:
                 bytes(instruction.getBytes()),
                 mnemonic,
                 ", ".join(operands),
-                " ".join([mnemonic.lower(), *normalized]),
+                normalized,
             ),
         )
         references = set(self._data_refs(instruction))

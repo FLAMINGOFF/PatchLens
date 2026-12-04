@@ -46,6 +46,8 @@ cache-keys = [
     { file = "crates/pyo3-core/src/**/*.rs" },
     { file = "crates/plx/Cargo.toml" },
     { file = "crates/plx/src/**/*.rs" },
+    { file = "crates/features/Cargo.toml" },
+    { file = "crates/features/src/**/*.rs" },
     { file = "schemas/plx-v1.sql" },
 ]
 

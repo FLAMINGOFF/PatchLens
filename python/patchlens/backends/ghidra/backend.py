@@ -18,6 +18,14 @@ from patchlens.backends.base import (
 from patchlens.plx.cache import cache_metadata, export_cached, file_sha256
 
 ANALYSIS_OPTIONS_PATH = Path(__file__).with_name("analysis.toml")
+STRUCTURAL_EXPORT_REVISION = 2
+
+
+def _cache_options(options: bytes) -> dict[str, str | int]:
+    return {
+        "sha256": hashlib.sha256(options).hexdigest(),
+        "structural_export_revision": STRUCTURAL_EXPORT_REVISION,
+    }
 
 
 class GhidraBackend:
@@ -85,7 +93,7 @@ class GhidraBackend:
             self.cache_dir,
             self,
             symbols=symbols,
-            analysis_options={"sha256": hashlib.sha256(options).hexdigest()},
+            analysis_options=_cache_options(options),
             timeout_s=timeout_s,
             _exporter=exporter,
         )
@@ -117,7 +125,7 @@ class GhidraBackend:
 
         binary = binary.resolve(strict=True)
         digest = file_sha256(binary)
-        settings = {"sha256": hashlib.sha256(options).hexdigest()}
+        settings = _cache_options(options)
         metadata = cache_metadata(binary, digest, self, symbols, settings)
         key = hashlib.sha256(metadata.encode("utf-8")).hexdigest()
         project_root = self.cache_dir / "ghidra" / digest

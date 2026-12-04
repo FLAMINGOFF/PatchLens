@@ -46,6 +46,8 @@ just test-ghidra
 
 The Python backend exports structural PLX v1 data. `GhidraBackend(cache_dir).export_cached(binary)` reuses validated results and the corresponding Ghidra project. The cache records the input SHA-256, backend version, analysis options, and local symbol inputs. Pass `SymbolConfig(directory=...)` to select a directory containing a same-stem PDB or a detached ELF debug file.
 
+For x86_64 and AArch64, PLX preserves the original disassembly and records normalized instruction tokens with symbolic targets and bounded immediates. Its `tag` table records observed compiler instrumentation, feature checks, and thunks alongside the code. The exporter refreshes cached PLX files when the structural export revision changes.
+
 ## Synthetic baselines
 
 Run `just synth` first. Install GhIDriff 1.0.0 in its own Python environment with the PyGhidra wheel bundled with Ghidra 12.1.4. Set `PATCHLENS_GHIDRIFF` to that environment's `ghidriff` executable, or place it on `PATH`. [GhIDriff releases](https://github.com/clearbluejar/ghidriff/releases)
