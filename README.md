@@ -76,10 +76,12 @@ The command reads the CVE title, impact, CWE and fixing updates from the MSRC CV
 
 ```sh
 patchlens triage comparison.pldb --top 10
-patchlens --json triage comparison.pldb --top 5
+patchlens --json triage comparison.pldb --top 5 --advisory CVE-2025-29824
 ```
 
 Triage evaluates the rules against the saved comparison and writes findings, score contributions, and rule evidence to the session. `--top` limits the displayed rows. The Python session exposes the same ranked data. [Triage report schema](schemas/triage-v1.schema.json)
+
+The reach term uses the call distance from attack-surface entries: exports, program entry points, and functions whose names mark IOCTL dispatch, RPC handlers, system calls, or parsers. `--advisory` accepts a CVE ID, a `fetch.json` manifest, or a local advisory file. A CVE ID is read from MSRC, then from NVD, and cached like fetch responses. The advisory term rates agreement between the advisory and each function: CWE and impact against the rules that hit, function names against advisory keywords, and the file name against the component. The session keeps the advisory, and later triage runs reuse it. [Advisory file schema](schemas/advisory-v1.schema.json)
 
 ```python
 for candidate in session.candidates(top=10):

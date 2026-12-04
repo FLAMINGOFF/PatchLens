@@ -38,8 +38,23 @@ type Side = (i64, String, String);
 struct Snapshot {
     created_at: String,
     sides: Vec<Side>,
+    #[serde(default)]
+    advisory: Option<AdvisoryRecord>,
     #[serde(deserialize_with = "object_list")]
     candidates: Vec<CandidateInput>,
+}
+
+/// The advisory used for this ranking, stored beside the findings.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AdvisoryRecord {
+    id: String,
+    source: String,
+    title: Option<String>,
+    impact: Option<String>,
+    cwe: Vec<String>,
+    component: Option<String>,
+    raw_json: String,
 }
 
 #[derive(Deserialize)]
@@ -50,7 +65,9 @@ struct CandidateInput {
     new_blocks: u64,
     old_insns: u64,
     new_insns: u64,
-    export_distance: Option<u64>,
+    entry_distance: Option<u64>,
+    #[serde(default)]
+    advisory: f64,
     noise: f64,
     #[serde(deserialize_with = "object_list")]
     hits: Vec<Hit>,
@@ -137,6 +154,9 @@ pub fn score_session(
     connection.pragma_update(None, "trusted_schema", false)?;
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     validate_snapshot(&tx, &snapshot)?;
+    if let Some(advisory) = &snapshot.advisory {
+        write_advisory(&tx, advisory)?;
+    }
     let findings = score_changes(&tx, snapshot.candidates, &weights)?;
     write_findings(&tx, &findings)?;
     tx.commit()?;
@@ -147,6 +167,7 @@ fn validate_weights(weights: &Weights) -> Result<(), ScoreError> {
     for (name, value) in [
         ("magnitude", weights.magnitude),
         ("reach", weights.reach),
+        ("advisory", weights.advisory),
         ("noise", weights.noise),
     ] {
         unit_interval(value, &format!("{name} weight"))?;
@@ -229,6 +250,7 @@ fn score_changes(
             .ok_or_else(|| invalid(format!("session snapshot is missing changed match ID {id}")))?;
         unit_interval(change.noise, "stored noise ratio")?;
         unit_interval(candidate.noise, "candidate noise ratio")?;
+        unit_interval(candidate.advisory, "candidate advisory match")?;
         let rules = rule_contribution(&mut candidate.hits)?;
         let size = measure_size(&change, &candidate, &mut approximate)?;
         let breakdown = contributions(
@@ -236,7 +258,8 @@ fn score_changes(
             &change.edits,
             &size,
             rules,
-            candidate.export_distance,
+            candidate.entry_distance,
+            candidate.advisory,
             change.noise.max(candidate.noise),
         );
         findings.push(Finding {
@@ -337,6 +360,43 @@ fn measure_size(
     })
 }
 
+fn write_advisory(tx: &Transaction<'_>, advisory: &AdvisoryRecord) -> Result<(), ScoreError> {
+    if advisory.id.trim().is_empty() || advisory.source.trim().is_empty() {
+        return Err(invalid("advisory ID and source must not be empty"));
+    }
+    validate_cwes(&advisory.cwe)?;
+    serde_json::from_str::<Value>(&advisory.raw_json)?;
+    // A session keeps the one advisory its current ranking used.
+    tx.execute("DELETE FROM advisory", [])?;
+    tx.execute(
+        "INSERT INTO advisory (id, source, title, impact, cwe, component, raw_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            advisory.id,
+            advisory.source,
+            advisory.title,
+            advisory.impact,
+            serde_json::to_string(&advisory.cwe)?,
+            advisory.component,
+            advisory.raw_json,
+        ],
+    )?;
+    Ok(())
+}
+
+fn validate_cwes(cwes: &[String]) -> Result<(), ScoreError> {
+    for cwe in cwes {
+        if !cwe.strip_prefix("CWE-").is_some_and(|number| {
+            !number.is_empty()
+                && !number.starts_with('0')
+                && number.bytes().all(|digit| digit.is_ascii_digit())
+        }) {
+            return Err(invalid(format!("invalid CWE identifier {cwe:?}")));
+        }
+    }
+    Ok(())
+}
+
 fn rule_contribution(hits: &mut [Hit]) -> Result<f64, ScoreError> {
     hits.sort_unstable_by(|left, right| left.rule_id.cmp(&right.rule_id));
     if let Some(pair) = hits
@@ -352,15 +412,7 @@ fn rule_contribution(hits: &mut [Hit]) -> Result<f64, ScoreError> {
         }
         unit_interval(hit.weight, "rule weight")?;
         unit_interval(hit.strength, "rule strength")?;
-        for cwe in &hit.cwe {
-            if !cwe.strip_prefix("CWE-").is_some_and(|number| {
-                !number.is_empty()
-                    && !number.starts_with('0')
-                    && number.bytes().all(|digit| digit.is_ascii_digit())
-            }) {
-                return Err(invalid(format!("invalid CWE identifier {cwe:?}")));
-            }
-        }
+        validate_cwes(&hit.cwe)?;
         total += hit.weight * hit.strength;
     }
     Ok(total)

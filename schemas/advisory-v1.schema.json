@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens advisory v1",
+  "description": "An advisory for `patchlens triage --advisory <file>`. A fetch.json manifest is also accepted. The same object is stored in the session's advisory.raw_json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id"],
+  "properties": {
+    "schema": { "const": "patchlens.advisory/v1" },
+    "id": { "type": "string", "pattern": "\\S" },
+    "source": { "type": "string", "pattern": "\\S", "default": "local" },
+    "title": { "$ref": "#/$defs/optionalText" },
+    "description": { "$ref": "#/$defs/optionalText" },
+    "impact": {
+      "enum": ["rce", "eop", "info_disclosure", "dos", "bypass", "spoofing", "tampering", null]
+    },
+    "cwe": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^CWE-[1-9][0-9]*$" }
+    },
+    "component": { "$ref": "#/$defs/optionalText" },
+    "keywords": { "$ref": "#/$defs/words" },
+    "files": { "$ref": "#/$defs/words" }
+  },
+  "$defs": {
+    "optionalText": { "type": ["string", "null"] },
+    "words": { "type": "array", "items": { "type": "string", "pattern": "\\S" } }
+  }
+}

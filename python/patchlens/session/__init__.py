@@ -6,9 +6,11 @@ from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from functools import cache
+from os import PathLike
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
+from patchlens.advisory import Advisory
 from patchlens.errors import PatchLensError
 from patchlens.rules.model import Rule, RuleHit
 from patchlens.session._annotations import Annotation, AnnotationKind
@@ -102,14 +104,24 @@ class Session:
     def triage(
         self,
         *,
-        advisory: str | None = None,
+        advisory: str | PathLike[str] | Advisory | None = None,
         rules: str | Path | Iterable[Rule] | None = None,
         llm: bool = False,
     ) -> list[Candidate]:
-        """Apply local rules, replace saved scores, and return every ranked candidate."""
+        """Apply local rules, replace saved scores, and return every ranked candidate.
+
+        `advisory` is a CVE ID, an advisory JSON file, a fetch.json manifest or an
+        `Advisory`. Without one, the advisory saved by an earlier run is reused.
+        """
         from patchlens.session.triage import triage_session
 
-        return triage_session(self.path, advisory=advisory, rules=rules, llm=llm)
+        return triage_session(
+            self.path,
+            advisory=advisory,
+            rules=rules,
+            llm=llm,
+            cache_dir=self.cache_dir,
+        )
 
     def candidates(self, top: int = 10) -> list[Candidate]:
         """Read saved rankings, running default triage before the first query."""

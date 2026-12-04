@@ -2,6 +2,7 @@
 
 mod ast;
 mod config;
+mod entries;
 mod noise;
 mod pipeline;
 mod view;

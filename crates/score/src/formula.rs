@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) struct Weights {
     pub(crate) magnitude: f64,
     pub(crate) reach: f64,
+    pub(crate) advisory: f64,
     pub(crate) noise: f64,
 }
 
@@ -15,6 +16,7 @@ impl Default for Weights {
         Self {
             magnitude: 0.35,
             reach: 0.12,
+            advisory: 0.30,
             noise: 0.30,
         }
     }
@@ -56,14 +58,15 @@ pub(crate) fn contributions(
     edits: &Edits,
     size: &Size,
     rules: f64,
-    export_distance: Option<u64>,
+    entry_distance: Option<u64>,
+    advisory_match: f64,
     noise_ratio: f64,
 ) -> Breakdown {
     Breakdown {
         rules,
         magnitude: weights.magnitude * magnitude(edits, size),
-        reach: export_distance.map_or(0.0, |distance| weights.reach / (1.0 + distance as f64)),
-        advisory: 0.0,
+        reach: entry_distance.map_or(0.0, |distance| weights.reach / (1.0 + distance as f64)),
+        advisory: weights.advisory * advisory_match,
         noise: 0.0 - weights.noise * noise_ratio,
     }
 }
@@ -116,13 +119,17 @@ mod tests {
             instructions: 20,
             one_sided: false,
         };
-        let breakdown = contributions(&Weights::default(), &edits, &size, 0.48, Some(2), 0.25);
+        let breakdown = contributions(&Weights::default(), &edits, &size, 0.48, Some(2), 0.0, 0.25);
         assert!((breakdown.rules - 0.48).abs() < 1e-12);
         assert!((breakdown.magnitude - 0.35).abs() < 1e-12);
         assert!((breakdown.reach - 0.04).abs() < 1e-12);
         assert_eq!(breakdown.advisory, 0.0);
         assert!((breakdown.noise - (-0.075)).abs() < 1e-12);
         assert!((breakdown.total() - 0.795).abs() < 1e-12);
+
+        let matched = contributions(&Weights::default(), &edits, &size, 0.48, Some(2), 0.5, 0.25);
+        assert!((matched.advisory - 0.15).abs() < 1e-12);
+        assert!((matched.total() - 0.945).abs() < 1e-12);
     }
 
     #[test]
