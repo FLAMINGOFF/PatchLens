@@ -1,0 +1,28 @@
+id: generic.permission-check
+title:
+  en: Added permission check
+  zh-CN: 新增权限检查
+cwe: [CWE-862, CWE-863, CWE-285]
+weight: 0.7
+when:
+  checked_call_added:
+    targets:
+      - 'SeAccessCheck*'
+      - 'SePrivilegeCheck'
+      - 'SeSinglePrivilegeCheck'
+      - 'SeTokenIsAdmin'
+      - 'SeCheckPrivilegedObject'
+      - 'ObCheckObjectAccess'
+      - 'RtlCheckTokenMembership*'
+      - 'AccessCheck*'
+      - 'PrivilegeCheck'
+      - 'CheckTokenMembership*'
+      - 'capable'
+      - 'ns_capable*'
+      - 'file_ns_capable'
+      - 'inode_permission'
+      - 'security_*'
+evidence: [checked_call_added, compare_operands]
+tests:
+  positive: tests/rules/permission-check/pos/
+  negative: tests/rules/permission-check/neg/

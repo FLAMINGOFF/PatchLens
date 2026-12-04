@@ -3,6 +3,7 @@
 import json
 import re
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from typing import Any
@@ -56,6 +57,23 @@ _RAW_OPERANDS = re.compile(r",\s*(?![^\[\]]*\])")
 _NORM_OPERANDS = re.compile(r"\S*\[[^\]]*\]|\S+")
 _FIELD_OFFSET = re.compile(r"(?:\+|-|,)\s*#?(?:0x[0-9a-f]+|[0-9]+)\b")
 _FEATURE_NAME = re.compile(r"feature_[0-9]+__private_isenabled.*", re.IGNORECASE)
+_SIGNED_CONDITIONS = frozenset("g ge l le ng nge nl nle gt lt".split())
+_UNSIGNED_CONDITIONS = frozenset(
+    "a ae b be na nae nb nbe c nc hi hs lo ls cs cc".split()
+)
+_CONDITIONAL_SELECTS = frozenset(
+    "csel csinc csinv csneg cset csetm cinc cinv cneg ccmp ccmn fcsel".split()
+)
+_SIGN_EXTENSIONS = frozenset(
+    "movsx movsxd movsbl movsbw movsbq movswl movswq movslq cbw cwde cdqe "
+    "sxtb sxth sxtw sbfx sbfiz ldrsb ldrsh ldrsw ldursb ldursh ldursw".split()
+)
+_ZERO_EXTENSIONS = frozenset(
+    "movzx movzbl movzbw movzbq movzwl movzwq uxtb uxth uxtw ubfx ubfiz".split()
+)
+_CALL_OPS = frozenset({"call", "bl", "blr"})
+_ARM_FLAG_WRITES = frozenset("cmp cmn tst adds subs ands adcs sbcs".split())
+_ARM_REGISTER = re.compile(r"[wx](?:[0-9]|[12][0-9]|30|zr)|w?sp")
 _NOISE_SITE_TAGS = frozenset(
     {"stack_cookie", "cfg_check", "spectre_fence", "wil_telemetry", "feature_flag"}
 )
@@ -138,8 +156,13 @@ class _Change:
         self.removed_calls: list[_Row] = sorted(
             summary.get("calls_removed", []), key=_call_order
         )
-        self.old = _Side(view["old"], self.removed_calls)
-        self.new = _Side(view["new"], self.added_calls)
+        # Newer views name every resolved call site, including unchanged ones.
+        self.old = _Side(
+            view["old"], [*summary.get("old_calls", []), *self.removed_calls]
+        )
+        self.new = _Side(
+            view["new"], [*summary.get("new_calls", []), *self.added_calls]
+        )
         self.blocks: list[_Row] = sorted(
             (row for row in diff.get("blocks", []) if row["new"] is not None),
             key=lambda row: row["new"],
@@ -219,6 +242,15 @@ def _conditional(instruction: _Insn) -> bool:
     )
 
 
+def _writes_flags(instruction: _Insn) -> bool:
+    if instruction.mnemonic not in _FLAG_WRITES:
+        return False
+    # AArch64 data-processing instructions only set flags in their S forms.
+    return instruction.mnemonic in _ARM_FLAG_WRITES or not (
+        instruction.operands and _ARM_REGISTER.fullmatch(instruction.operands[0])
+    )
+
+
 def _consumer(instructions: list[_Insn], index: int) -> _Insn | None:
     compare = instructions[index]
     if compare.mnemonic in {"cbz", "cbnz"}:
@@ -226,7 +258,7 @@ def _consumer(instructions: list[_Insn], index: int) -> _Insn | None:
     for instruction in instructions[index + 1 :]:
         if _conditional(instruction):
             return instruction
-        if instruction.mnemonic in _FLAG_WRITES or instruction.mnemonic in {
+        if _writes_flags(instruction) or instruction.mnemonic in {
             "call",
             "bl",
             "blr",
@@ -661,6 +693,250 @@ def _feature_flags(change: _Change) -> list[_Evidence]:
     return result
 
 
+def _condition_class(instruction: _Insn) -> str | None:
+    mnemonic = instruction.mnemonic
+    if mnemonic.startswith("j") and mnemonic != "jmp":
+        condition = mnemonic[1:]
+    elif mnemonic.startswith("cmov"):
+        condition = mnemonic[4:]
+    elif mnemonic.startswith("set"):
+        condition = mnemonic[3:]
+    elif mnemonic.startswith("b."):
+        condition = mnemonic[2:]
+    elif mnemonic in _CONDITIONAL_SELECTS and instruction.operands:
+        condition = instruction.operands[-1]
+    else:
+        return None
+    if condition in _SIGNED_CONDITIONS:
+        return "signed"
+    if condition in _UNSIGNED_CONDITIONS:
+        return "unsigned"
+    return None
+
+
+def _extension_class(instruction: _Insn) -> str | None:
+    if instruction.mnemonic in _SIGN_EXTENSIONS:
+        return "sign"
+    if instruction.mnemonic in _ZERO_EXTENSIONS:
+        return "zero"
+    return None
+
+
+def _counterparts(
+    change: _Change, classify: Callable[[_Insn], str | None]
+) -> list[tuple[_Insn, _Insn]]:
+    """Pair classified instructions that changed within matched blocks."""
+    pairs: list[tuple[_Insn, _Insn]] = []
+    for block in change.blocks:
+        if block["status"] != "modified" or block["old"] is None:
+            continue
+        new_rows = [
+            row for row in change.new.blocks.get(block["new"], []) if classify(row)
+        ]
+        old_rows = [
+            row for row in change.old.blocks.get(block["old"], []) if classify(row)
+        ]
+        paired = False
+        for row in new_rows:
+            old_rva = change.edits.get(row.rva)
+            before = change.old.instructions.get(old_rva) if old_rva else None
+            if before is not None and before.block == block["old"] and classify(before):
+                pairs.append((before, row))
+                paired = True
+        # Without an instruction-level pairing, compare the block's classified
+        # instructions in order when both sides keep the same number of them.
+        if not paired and new_rows and len(new_rows) == len(old_rows):
+            pairs.extend(
+                (before, row)
+                for before, row in zip(old_rows, new_rows, strict=True)
+                if change.fresh(row)
+            )
+    return pairs
+
+
+def _kind_changed(
+    change: _Change, value: object, classify: Callable[[_Insn], str | None], kind: str
+) -> list[_Evidence]:
+    if not isinstance(value, dict):
+        return []
+    return [
+        after.evidence(
+            kind,
+            old_block=before.block,
+            old_rva=before.rva,
+            old_mnemonic=before.mnemonic,
+            mnemonic=after.mnemonic,
+        )
+        for before, after in _counterparts(change, classify)
+        if classify(before) == value.get("from") and classify(after) == value.get("to")
+    ]
+
+
+def _zero_store(instruction: _Insn, zeroed: set[str]) -> bool:
+    match instruction.mnemonic, instruction.operands:
+        case ("mov" | "movq" | "movl" | "and", (target, source)) if "[" in target:
+            return _integer(source) == 0 or _register(source) in zeroed
+        case ("str" | "stur", (source, target)) if "[" in target:
+            return source in {"xzr", "wzr"} or _register(source) in zeroed
+    return False
+
+
+def _zeroes(instruction: _Insn) -> bool:
+    operands = instruction.operands
+    if instruction.mnemonic in {"xor", "eor", "sub"}:
+        return len(operands) >= 2 and len(set(operands)) == 1
+    return (
+        instruction.mnemonic in {"mov", "movq", "movl", "movz"}
+        and len(operands) == 2
+        and _integer(operands[1]) == 0
+    )
+
+
+def _null_stores(change: _Change, value: object) -> list[_Evidence]:
+    patterns = _patterns(value)
+    result: list[_Evidence] = []
+    for rva, target in sorted(change.new.call_targets.items()):
+        call = change.new.instructions.get(rva)
+        if (
+            call is None
+            or call.mnemonic not in _CALL_OPS
+            or not _matches(target, patterns)
+        ):
+            continue
+        block, start = call.block, rva
+        zeroed: set[str] = set()
+        visited: set[int] = set()
+        while block not in visited:
+            visited.add(block)
+            store = None
+            for instruction in change.new.blocks.get(block, []):
+                if instruction.rva <= start:
+                    continue
+                if instruction.mnemonic in _CALL_OPS | _RETURN_OPS:
+                    break
+                if _zero_store(instruction, zeroed):
+                    store = instruction
+                    break
+                if instruction.mnemonic in _REGISTER_WRITES | {"eor"} and (
+                    instruction.operands
+                ):
+                    register = _register(instruction.operands[0])
+                    if register is not None and _zeroes(instruction):
+                        zeroed.add(register)
+                    else:
+                        zeroed.discard(register or "")
+            else:
+                successors = {target for _, target in change.new.edges.get(block, [])}
+                if len(successors) == 1:
+                    (block,) = successors
+                    start = -1
+                    continue
+            if store is not None and change.fresh(store):
+                result.append(
+                    store.evidence(
+                        "store_null_after_call", target=target, call_rva=call.rva
+                    )
+                )
+            break
+    return result
+
+
+def _error_values(side: _Side, block: int, start: _Insn) -> bool:
+    """Follow a register holding an error status until the function returns."""
+    (register,) = start.operands[:1] or ("",)
+    carriers = {_register(register)} - {None}
+    visited: set[int] = set()
+    after = start.rva
+    while carriers and block not in visited:
+        visited.add(block)
+        for instruction in side.blocks.get(block, []):
+            if instruction.rva <= after:
+                continue
+            operands = [_register(operand) for operand in instruction.operands]
+            if instruction.mnemonic in _RETURN_OPS:
+                return bool(carriers & {"rax", "x0"})
+            if instruction.mnemonic in _CALL_OPS:
+                carriers.clear()
+                break
+            if not operands:
+                continue
+            destination, sources = operands[0], operands[1:]
+            if destination is None:
+                continue
+            selected = instruction.mnemonic.startswith("cmov") or (
+                instruction.mnemonic in _CONDITIONAL_SELECTS
+            )
+            if instruction.mnemonic in {"mov", "movq", "movl"} or selected:
+                if carriers.intersection(sources):
+                    carriers.add(destination)
+                elif not selected:
+                    carriers.discard(destination)
+            elif instruction.mnemonic in _REGISTER_WRITES:
+                carriers.discard(destination)
+        else:
+            successors = {target for _, target in side.edges.get(block, [])}
+            if len(successors) != 1:
+                return False
+            (block,) = successors
+            after = -1
+            continue
+        break
+    return False
+
+
+def _status_instruction(instruction: _Insn) -> bool:
+    if len(instruction.operands) != 2 or _register(instruction.operands[0]) is None:
+        return False
+    alias = _Insn(
+        instruction.block,
+        instruction.rva,
+        instruction.mnemonic,
+        instruction.normalized,
+        ("rax", instruction.operands[1]),
+    )
+    return _error_value(alias)
+
+
+def _removed_for_error(change: _Change, value: object) -> list[_Evidence]:
+    if not isinstance(value, dict):
+        return []
+    patterns = _patterns(value.get("targets"))
+    removed = [row for row in change.removed_calls if _matches(row["target"], patterns)]
+    if not removed:
+        return []
+    kind = value.get("branches_to", "error_return")
+    paths: list[_Evidence] = []
+    for row in change.blocks:
+        block = row["new"]
+        if row["status"] == "unchanged":
+            continue
+        for instruction in change.new.blocks.get(block, []):
+            if not change.fresh(instruction):
+                continue
+            if kind == "error_return" and _status_instruction(instruction):
+                found = _error_values(change.new, block, instruction)
+            elif instruction.mnemonic in _CALL_OPS:
+                name = change.new.call_targets.get(instruction.rva, "")
+                found = _failure_path_call(name, str(kind))
+            else:
+                found = False
+            if found:
+                paths.append(instruction.evidence("call_removed_for_error"))
+    if not paths:
+        return []
+    return [
+        _call_evidence(change.old, row, "call_removed_for_error", old=True)
+        for row in removed
+    ] + paths
+
+
+def _failure_path_call(target: str, kind: str) -> bool:
+    name = target.rsplit("!", 1)[-1].lower()
+    if kind in {"fastfail", "error_return"}:
+        return name in {"__fastfail", "__fastfail2"}
+    return kind == "abort" and name in {"abort", "_abort"}
+
+
 def _tagged_sites(side: _Side) -> dict[int, set[str]]:
     sites: dict[int, set[str]] = defaultdict(set)
     for row in side.tags:
@@ -776,6 +1052,18 @@ def _predicate(change: _Change, predicate: Predicate) -> list[_Evidence]:
             return _overflow_checks(change)
         case "feature_flag_added" if predicate.value is True:
             return _feature_flags(change)
+        case "jcc_changed":
+            return _kind_changed(
+                change, predicate.value, _condition_class, "jcc_changed"
+            )
+        case "ext_changed":
+            return _kind_changed(
+                change, predicate.value, _extension_class, "ext_changed"
+            )
+        case "store_null_after_call":
+            return _null_stores(change, predicate.value)
+        case "call_removed_for_error":
+            return _removed_for_error(change, predicate.value)
         case _:
             return []
 

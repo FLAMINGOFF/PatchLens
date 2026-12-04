@@ -1,0 +1,4 @@
+old: testdata/fixtures/rules/signed-to-unsigned-old.sql
+new: testdata/fixtures/rules/signed-to-unsigned-new.sql
+function: patchlens_case
+expect: true

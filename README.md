@@ -111,7 +111,7 @@ Open the HTML file locally to review candidates and their block, instruction, an
 
 ## Test structural rules
 
-From a project checkout, run the five built-in rules against their positive and negative examples. Each example compares a pair of small synthetic PLX fixtures through the native matcher and differ.
+From a project checkout, run the 13 built-in rules against their positive and negative examples. Each example compares a pair of small synthetic PLX fixtures through the native matcher and differ.
 
 ```sh
 patchlens rules test
