@@ -116,9 +116,14 @@ Each comparison uses the saved trees. A pair with an absent side or missing tree
 ```sh
 patchlens report comparison.pldb -f html -o comparison.html
 patchlens report comparison.pldb -f json -o comparison.json
+patchlens report comparison.pldb -f md -o comparison.md
+patchlens report comparison.pldb -f sarif -o comparison.sarif
+patchlens report comparison.pldb -f bindiff -o comparison.BinDiff
 ```
 
 Open the HTML file locally to review candidates and their block, instruction, and pseudocode changes. Use `patchlens.report(session)` to write HTML beside the session from Python, or `function.to_html("function.html")` for one function. `just test-browser` checks the offline report in Playwright Chromium. [JSON report format](schemas/triage-v1.schema.json)
+
+Markdown reports carry the same sections as HTML for review threads and wikis. SARIF 2.1.0 lists each ranked change with its strongest rule, CWE tags, and function address for code scanning dashboards. The BinDiff 8 results database holds the one-to-one function, block, and instruction matches; it reads the cached analysis exports, and BinDiff needs `<filename>.BinExport` files from BinExport beside it to open the diff. [Report conventions](docs/design/patchlens-design.md)
 
 ## Test structural rules
 

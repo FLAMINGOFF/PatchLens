@@ -347,6 +347,7 @@ patchlens triage clfs.pldb --advisory CVE-2026-XXXXX --top 10
 # 查看与分享
 patchlens serve clfs.pldb                       # 本地 Web 界面
 patchlens report clfs.pldb -f html -o clfs.html
+patchlens report clfs.pldb -f sarif -o clfs.sarif     # 代码扫描平台
 
 # 批量：两个固件目录整体对比，先找出变化的文件再逐个对比
 patchlens diff-tree fw_v1.2.3/ fw_v1.2.4/ -o fw.pldb
@@ -1045,6 +1046,13 @@ M1-15 报告约定
 - `patchlens report` 用 `-f html|json` 选择文件格式，`-o` 指定路径。默认在标准输出打印生成的文件路径，`--json` 用 `schemas/report-v1.schema.json` 输出路径和格式。Python `patchlens.report(session)` 默认在会话旁生成同名 `.html`。`FunctionDiff.to_html(path)` 输出单个函数的离线视图。
 - HTML 包含会话概要、排序候选、逐函数的块与指令编辑、伪代码统一差异及已保存的备注。样式和数据全部内嵌。报告复用会话里保存的排序，按本地工程批量补齐可用的伪代码。
 - `triage --json` 保持原有字段。JSON 报告沿用 `patchlens.triage/v1` 的排序、规则证据和分数分解，另带会话概要与候选块数。会话中有备注或唯一公告时一并写入。文件只写会话名，命令行研判输出使用会话路径。
+
+M2-10 报告格式约定
+
+- `patchlens report` 另支持 `-f md`（也接受 `markdown`）、`-f sarif` 和 `-f bindiff`。省略 `-o` 时分别写到会话旁的 `.md`、`.sarif` 和 `.BinDiff`。`--json` 的 `format` 字段使用规范名 `md`、`sarif`、`bindiff`。`--lang` 决定 Markdown 和 SARIF 的说明文字。三种格式都不含当前时间，同一会话重复导出内容相同。
+- Markdown 采用 GitHub 风格表格，包含与 HTML 报告相同的会话概要、候选表、逐函数的评分分解、规则、块与边变化、指令差异、伪代码统一差异和人工标注。函数名等外部文本放在行内代码中，表格内转义竖线；代码块的围栏比正文中最长的反引号串更长。
+- SARIF 2.1.0 每次运行对应一个会话，结果按保存的排序排列。有规则命中时 `ruleId` 取强度最高的规则，级别为 `warning`；否则使用 `patchlens.changed-function`，级别为 `note`。规则描述带 CWE 标签（如 `external/cwe/cwe-787`）。位置给出所在文件、函数名和 `absoluteAddress`（映像基址加 RVA），一对一配对另在 `relatedLocations` 给出旧版函数。`rank` 为分数乘以 100 后截到 0 至 100，完整分数、分解和规则强度写在 `properties`。测试用 OASIS 官方 Schema（`testdata/fixtures/sarif`）校验。
+- BinDiff 结果库使用 BinDiff 8 写出的七张表和列顺序。函数表只含一对一配对，地址为映像基址加 RVA，算法按匹配阶段命名。基本块表取两侧都存在的块配对，算法区分未变化和已修改；指令表在块内按顺序配对，跳过已删除和新增的指令。两张算法表的最后一项分别为 BinDiff 保留的手工匹配。`file` 表记录 BinExport 文件名（两侧文件名主干相同时加 `_old`、`_new`）、原文件名和 SHA-256。整体相似度按函数指令数加权，置信度取已配对函数的加权平均。导出需要缓存目录中与会话一致的两份 PLX，缺失或已变化时退出码 2。BinDiff 打开结果时需要同目录下由 BinExport 生成的 `<文件名>.BinExport`，这一步由维护者人工验证。
 
 M1-17 基准约定
 
