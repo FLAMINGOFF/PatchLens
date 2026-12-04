@@ -53,6 +53,8 @@ patchlens --json diff old.so new.so -o comparison.pldb --symbols auto
 
 可直接对比已有的 PLX。`--symbols` 接受 `auto`、`none` 或本地符号目录。用 `--cache-dir` 或 `PATCHLENS_CACHE_DIR` 选择分析缓存目录，用 `--config` 选择 TOML 配置。[命令行和配置规格](docs/design/patchlens-design.md)
 
+也可直接对比 IDA Pro、Ghidra 或 Binary Ninja 的 BinExport 导出器生成的 BinExport2 文件，例如 `patchlens diff old.so.BinExport new.so.BinExport`。原二进制放在同一目录、名称为文件中记录的名称或去掉 `.BinExport` 后的文件名时，PatchLens 核对它的 SHA-256 和代码字节，并从中读取基址、格式、导出表和调试信息。没有原二进制时，基址取最低的已装载节区，只有库函数和导入名称能作为匹配锚点。`--backend binexport` 让二进制输入改用同目录的 `<文件名>.BinExport` 或 `<主干名>.BinExport`，不运行 Ghidra。BinExport 不含伪代码，函数视图只显示汇编差异。BinDiff 结果库导出读取按二进制哈希缓存的分析结果，暂不支持由 `.BinExport` 输入生成的会话，这时可直接用 BinDiff 打开这两个文件。[BinExport 导入约定](docs/design/patchlens-design.md)
+
 ```python
 import patchlens
 
