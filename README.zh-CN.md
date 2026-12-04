@@ -2,7 +2,16 @@
 
 [English](README.md)
 
-PatchLens 是一个开源的二进制补丁差异分析项目。M0-01 提供 Rust 工作区、Python 包和 React Web 骨架。
+PatchLens 对比同一二进制的两个版本：配对函数，列出基本块和指令差异，并给像安全修复的改动排序。它用 Ghidra 分析 ELF 和 PE 文件，也能读取 BinExport2 文件，可导出 HTML、JSON、Markdown、SARIF 和 BinDiff 报告，并提供本地 Web 工作台辅助研判。[文档站](https://flamingoff.github.io/PatchLens/zh/)
+
+## 安装
+
+每次发布都会在 PyPI 提供 Linux x86_64 与 aarch64、macOS arm64 和 Windows x64 的 abi3 轮子，支持 Python 3.11 到 3.13。用下面的命令安装最新的预发布版本。用 Ghidra 分析还需要 JDK 21 和 Ghidra，见[Ghidra 结构导出](#ghidra-结构导出)；[Docker 镜像](#docker)已包含两者。首个版本发布前，请按下一节从源码构建。
+
+```sh
+pip install --pre patchlens
+patchlens --version
+```
 
 ## 开发环境
 
@@ -19,6 +28,8 @@ uv run --no-sync python -c "import patchlens._core"
 ```
 
 在 `web/` 目录下运行 `corepack pnpm dev` 启动本地开发服务器，或运行 `corepack pnpm build` 生成生产构建。
+
+运行 `just site` 把文档站构建到 `site/.vitepress/dist`。文档站直接渲染这两份 README 和基准文档，有死链时构建失败。编辑时可在 `site/` 下运行 `corepack pnpm dev` 预览。
 
 ## Docker
 
@@ -180,6 +191,7 @@ PatchLens 运行加 `--features <路径>` 可写出带标签的特征，供 `scr
 
 ## 项目资料
 
+- [文档站](https://flamingoff.github.io/PatchLens/zh/)
 - [设计文档和任务清单](docs/design/patchlens-design.md)
 - [贡献流程](AGENTS.md)
 - [Apache 2.0 许可证](LICENSE)

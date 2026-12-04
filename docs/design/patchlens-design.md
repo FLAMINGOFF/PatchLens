@@ -1066,8 +1066,16 @@ M2-12 回归门禁约定
 - `scripts/bench_suite.py` 只用标准库，读取基准组 TOML（`name` 加若干 `[[groups]]`，每组 `target`、`symbols` 和可选的 `cases`；不写 `cases` 表示该组全部样本），按组调用 `patchlens bench run --tool patchlens --json`，写出 `patchlens.bench-suite/v1`（`schemas/bench-suite-v1.schema.json`）。它由 PR 的副本驱动基线提交的 `patchlens` 命令，因此不能依赖新代码。
 - `patchlens bench gate <结果...> --baseline <结果...> [--threshold 0.02] [--markdown <路径>]` 接收 `bench run` 报告或基准组文件，按（构建目标、符号配置、样本）合并，只接受 PatchLens 的报告。两边的样本集合和有无修复标签必须一致，否则退出码 2。Match F1、Top-1、Top-5、Top-25、MRR 五项汇总指标中任一项降幅超过阈值（严格大于，留 1e-9 的浮点余量）时退出码 5。耗时只报告不判断。`--json` 输出 `patchlens.bench-gate/v1`（`schemas/bench-gate-v1.schema.json`），列出各指标的基线值、当前值、差值和是否下降，以及指标有变化的样本。Markdown 摘要中英对照，CI 写入作业摘要。
 - 夜间工作流 `.github/workflows/nightly.yml` 在带 `self-hosted, linux, x64, patchlens-bench` 标签的机器上运行 `bench/suites/nightly.toml`（四个目标、两种符号配置的全部合成样本），只由定时任务和手动触发启动，仓库变量 `PATCHLENS_NIGHTLY_BENCH` 为 `true` 时才执行。结果与 `bench-results` 分支上的 `baseline.json` 比较；通过时成为新基线，未通过时基线不变、发布后作业失败。手动触发可勾选 `baseline` 接受有意的下降或样本变化。
-- `scripts/bench_publish.py` 向 `bench-results` 分支写入 `nightly/<日期>-<提交前 12 位>.json`、`latest.json`、`baseline.json`、`history.json`（`patchlens.bench-history/v1`，按日期和提交倒序，同一日期和提交重跑时替换）、中英文 `index.html` 和 `.nojekyll`，由 GitHub Pages 从该分支发布。分支上的提交与仓库其余提交一样署名 FLAMINGOFF。文档站上线后从这个分支取页面和数据，不在主分支保存结果。
+- `scripts/bench_publish.py` 向 `bench-results` 分支写入 `nightly/<日期>-<提交前 12 位>.json`、`latest.json`、`baseline.json`、`history.json`（`patchlens.bench-history/v1`，按日期和提交倒序，同一日期和提交重跑时替换）、中英文 `index.html` 和 `.nojekyll`。分支上的提交与仓库其余提交一样署名 FLAMINGOFF。M2-13 的文档站在构建时取出这个分支，放在 `/bench-results/` 下，不在主分支保存结果。
 - 目前夜间全量只含合成样本。M0-06 的 PatchBench 清单、`bench fetch` 和真实输入的 `bench run` 适配合入后，再把真实 CVE 加入夜间组；清单扩到 100 个 CVE（至少 10 个负对照）由人工完成。
+
+M2-13 发布与文档站约定
+
+- 版本：`pyproject.toml` 用 PEP 440，`Cargo.toml` 工作区用 SemVer，两者须对应，例如 `0.1.0a1` 对 `0.1.0-alpha.1`；标签为 `v` 加 Python 版本。`scripts/check_release.py` 核对三者，并输出是否为预发布。
+- `.github/workflows/release.yml`：推送 `v*` 标签时，先在 Ubuntu 构建 Web 界面和报告资源，再用 maturin-action 1.16.0 按 `rust-toolchain.toml` 的工具链构建四个平台的 abi3 轮子（Linux x86_64 与 aarch64 在 manylinux_2_28 容器中构建，aarch64 使用原生 ARM 运行器；macOS arm64；Windows x64）和源码包。每个轮子在干净虚拟环境中安装，运行 `patchlens --version`，并检查包内的 Web 资源。随后经可信发布（`pypi` 环境，OIDC，不存令牌）上传 PyPI，再建立 GitHub Release，预发布版本标为预发布。手动触发只构建和检查，用于发布演练。
+- 文档站：`site/` 用 VitePress 1.6.4 直接渲染仓库中的 README（英文为根路径，中文在 `/zh/`）、`docs/bench/` 和后端决策记录，`site/pages.mjs` 列出发布的文件。指向这些文件的相对链接改写为站内路径，其余相对链接改写为 GitHub 上的文件，构建时检查死链。设计文档含大量非 Markdown 排版，只在导航中链接到 GitHub。
+- `.github/workflows/docs.yml`：PR 只构建；`main` 的推送、夜间基准完成和手动触发时构建并部署到 GitHub Pages，同时把 `bench-results` 分支放在 `/bench-results/` 下（分支不存在时放占位页）。仓库变量 `PATCHLENS_DOCS_SITE` 为 `true` 时才上传和部署，避免 Pages 未启用时 `main` 出现失败。
+- PyPI 名称、可信发布者、`pypi` 环境、Pages 来源、100 个 CVE 的 Top-5 验收和打标签发布由人工完成，步骤见 `docs/human-todo.md`。
 
 M2-01 本地服务约定
 

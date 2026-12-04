@@ -1,0 +1,193 @@
+name: Release
+
+# A tag such as v0.1.0a1 builds the wheels and the source distribution,
+# publishes them to PyPI through trusted publishing, and creates a GitHub
+# release. Starting the workflow by hand builds and checks everything without
+# publishing, as a rehearsal.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    name: Check versions
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Match the tag with pyproject.toml and Cargo.toml
+        id: check
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: python scripts/check_release.py ${TAG:+--tag "$TAG"} >> "$GITHUB_OUTPUT"
+
+  web:
+    name: Build the web interface
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Install Corepack in an isolated prefix
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/patchlens-corepack" corepack@0.36.0
+          echo "$RUNNER_TEMP/patchlens-corepack/bin" >> "$GITHUB_PATH"
+      - name: Build the workbench and report assets
+        working-directory: web
+        run: |
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm build
+          corepack pnpm exec vite build --config vite.report.config.ts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web
+          path: python/patchlens/server/_web
+          if-no-files-found: error
+
+  wheels:
+    name: Wheel (${{ matrix.platform }})
+    needs: [versions, web]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            manylinux: "2_28"
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            manylinux: "2_28"
+          - platform: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+          - platform: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: web
+          path: python/patchlens/server/_web
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Read the pinned Rust toolchain
+        id: rust
+        shell: bash
+        run: |
+          channel=$(python -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      # One abi3 wheel per platform covers Python 3.11 to 3.13. Linux wheels
+      # are built in the manylinux_2_28 container for the runner's architecture.
+      - name: Build the abi3 wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          command: build
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          rust-toolchain: ${{ steps.rust.outputs.channel }}
+          maturin-version: "1.16.0"
+          args: --release --locked --out dist
+      - name: Install the wheel in a clean environment and run it
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/patchlens-smoke"
+          if [ -d "$RUNNER_TEMP/patchlens-smoke/Scripts" ]; then bin="$RUNNER_TEMP/patchlens-smoke/Scripts"; else bin="$RUNNER_TEMP/patchlens-smoke/bin"; fi
+          "$bin/python" -m pip install --disable-pip-version-check dist/*.whl
+          "$bin/patchlens" --version
+          "$bin/python" -I -c "import importlib.resources as r, patchlens._core; assert (r.files('patchlens.server') / '_web' / 'index.html').is_file(); assert (r.files('patchlens.server') / '_web' / 'report').is_dir()"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.platform }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  sdist:
+    name: Source distribution
+    needs: versions
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build the source distribution
+        uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          maturin-version: "1.16.0"
+          args: --out dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    if: github.ref_type == 'tag'
+    needs: [versions, wheels, sdist]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/patchlens/${{ needs.versions.outputs.version }}/
+    permissions:
+      id-token: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    name: GitHub release
+    if: github.ref_type == 'tag'
+    needs: [versions, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Create the release with the distributions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.versions.outputs.version }}
+          PRERELEASE: ${{ needs.versions.outputs.prerelease }}
+        run: |
+          options=(--verify-tag --generate-notes --title "PatchLens $VERSION")
+          if [ "$PRERELEASE" = true ]; then options+=(--prerelease); fi
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" "${options[@]}"
