@@ -1,0 +1,16 @@
+id: generic.null-check
+title:
+  en: Added null check
+  zh-CN: 新增空指针检查
+cwe: [CWE-476]
+weight: 0.6
+when:
+  check_added:
+    branches_to: error_return
+    comparison: zero
+unless:
+  noise: [stack_cookie, cfg_check]
+evidence: [check_added, compare_operands, branches_to]
+tests:
+  positive: tests/rules/null-check/pos/
+  negative: tests/rules/null-check/neg/

@@ -47,6 +47,17 @@ print(session.summary())
 session = patchlens.open("comparison.pldb")
 ```
 
+## 测试结构规则
+
+在项目检出目录中运行五条内置规则的正例与反例。每个用例都通过原生匹配器和差异计算对比一对小型合成 PLX 夹具。
+
+```sh
+patchlens rules test
+patchlens --json rules test generic.null-check
+```
+
+用 `--rules-dir` 加载本地 YAML 定义，用 `--project-root` 定位含用例和夹具的检出目录。规则写错时会显示文件和行号。规则定义无效或用例结果与预期不符时，命令以退出码 5 结束。[规则格式](schemas/rule-v0.schema.json) · [测试报告格式](schemas/rules-test-v1.schema.json)
+
 ## 函数特征
 
 Rust 调用者可用 `features::compute(&plx, &FeatureConfig::default())` 计算函数和基本块签名、CFG 指标、引用集合与 MinHash。运行 `RAYON_NUM_THREADS=8 cargo bench --locked -p features --bench compute_30k` 可对生成的 3 万个函数运行 Criterion 基准。

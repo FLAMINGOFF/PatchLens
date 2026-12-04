@@ -1,0 +1,12 @@
+id: generic.feature-flag
+title:
+  en: Added feature flag around an existing path
+  zh-CN: 以新增功能开关包裹原路径
+cwe: []
+weight: 0.5
+when:
+  feature_flag_added: true
+evidence: [feature_flag_added]
+tests:
+  positive: tests/rules/feature-flag/pos/
+  negative: tests/rules/feature-flag/neg/

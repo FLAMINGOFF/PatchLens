@@ -1,0 +1,17 @@
+id: generic.added-length-check
+title:
+  en: Added bounds or length check
+  zh-CN: 新增长度或边界检查
+cwe: [CWE-787, CWE-125]
+weight: 0.6
+when:
+  check_added:
+    compares_with: [const, field]
+    branches_to: error_return
+    comparison: bounds
+unless:
+  noise: [stack_cookie, cfg_check]
+evidence: [check_added, compare_operands, branches_to]
+tests:
+  positive: tests/rules/added-length-check/pos/
+  negative: tests/rules/added-length-check/neg/

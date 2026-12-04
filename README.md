@@ -49,6 +49,17 @@ print(session.summary())
 session = patchlens.open("comparison.pldb")
 ```
 
+## Test structural rules
+
+From a project checkout, run the five built-in rules against their positive and negative examples. Each example compares a pair of small synthetic PLX fixtures through the native matcher and differ.
+
+```sh
+patchlens rules test
+patchlens --json rules test generic.null-check
+```
+
+Use `--rules-dir` to load local YAML definitions and `--project-root` to locate the checkout's examples and fixtures. A malformed rule reports its file and line. The test command exits with code 5 when a definition is invalid or a case disagrees with its expected result. [Rule schema](schemas/rule-v0.schema.json) · [Test report schema](schemas/rules-test-v1.schema.json)
+
 ## Function features
 
 Rust callers can run `features::compute(&plx, &FeatureConfig::default())` to compute per-function and per-block signatures, CFG metrics, reference sets, and MinHash sketches. Run `RAYON_NUM_THREADS=8 cargo bench --locked -p features --bench compute_30k` for the Criterion benchmark on 30,000 generated functions.

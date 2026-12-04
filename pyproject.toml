@@ -12,7 +12,9 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
     "pyelftools>=0.33",
+    "PyYAML>=6.0.3,<7",
     "typer>=0.29.3",
+    "zstandard>=0.25",
 ]
 
 [project.scripts]
@@ -25,7 +27,7 @@ dev = [
     "pytest",
     "ruff",
     "types-jsonschema>=4.26.0.20261006",
-    "zstandard>=0.25",
+    "types-PyYAML>=6.0.12",
 ]
 
 [tool.maturin]

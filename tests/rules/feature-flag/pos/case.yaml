@@ -1,0 +1,4 @@
+old: testdata/fixtures/rules/feature-flag-old.sql
+new: testdata/fixtures/rules/feature-flag-new.sql
+function: patchlens_case
+expect: true

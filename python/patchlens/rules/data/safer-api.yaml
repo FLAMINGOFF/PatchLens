@@ -1,0 +1,14 @@
+id: generic.safer-api
+title:
+  en: Legacy call replaced by bounded API
+  zh-CN: 危险 API 替换为有界 API
+cwe: [CWE-676]
+weight: 0.7
+when:
+  call_replaced:
+    from: memcpy
+    to: memcpy_s
+evidence: [call_replaced]
+tests:
+  positive: tests/rules/safer-api/pos/
+  negative: tests/rules/safer-api/neg/

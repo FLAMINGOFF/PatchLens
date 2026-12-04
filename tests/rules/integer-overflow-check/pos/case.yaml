@@ -1,0 +1,4 @@
+old: testdata/fixtures/rules/integer-overflow-check-old.sql
+new: testdata/fixtures/rules/integer-overflow-check-new.sql
+function: patchlens_case
+expect: true

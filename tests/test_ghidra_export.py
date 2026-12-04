@@ -11,6 +11,9 @@ import pytest
 from patchlens import _core
 from patchlens.backends.ghidra.backend import GhidraBackend
 from patchlens.backends.ghidra.export import export_plx, main
+from patchlens.rules import load_rules
+from patchlens.rules.evaluator import evaluate
+from patchlens.session._views import decode_function_view
 
 pytestmark = pytest.mark.ghidra
 
@@ -50,6 +53,7 @@ def test_all_generated_binaries_export_and_validate(
 
     saved_root = os.environ.get("PATCHLENS_PLX_CORPUS")
     debug_helpers: dict[tuple[str, str], set[int]] = {}
+    debug_plxs: dict[tuple[str, str], Path] = {}
     stripped_entries: dict[tuple[str, str], set[int]] = {}
     for index, entry in enumerate(entries):
         binary = corpus / entry["path"]
@@ -79,6 +83,7 @@ def test_all_generated_binaries_export_and_validate(
                 "SELECT entry_rva, name, name_source FROM function"
             ).fetchall()
             if entry["symbols"] == "debug":
+                debug_plxs[key] = output
                 debug_helpers[key] = {
                     rva for rva, name, _ in functions if name in SHARED_NAMES
                 }
@@ -101,6 +106,41 @@ def test_all_generated_binaries_export_and_validate(
     for key, expected in debug_helpers.items():
         missing = expected - stripped_entries[key]
         assert not missing, (target, key, sorted(missing))
+
+    rules = load_rules()
+    active = {rule.id for rule in rules}
+    for case in truth["cases"]:
+        case_id = case["id"]
+        session = tmp_path / f"{case_id}.pldb"
+        _core.match_and_diff(
+            str(debug_plxs[case_id, "old"]),
+            str(debug_plxs[case_id, "new"]),
+            str(session),
+            "{}",
+        )
+        with closing(sqlite3.connect(session)) as connection:
+            matches = connection.execute(
+                """SELECT match.changed, view.view_zst
+                   FROM function_match AS match
+                   LEFT JOIN function_view AS view ON view.match_id = match.id
+                   WHERE match.kind = 'matched'
+                       AND match.old_name = 'patchlens_case'
+                       AND match.new_name = 'patchlens_case'"""
+            ).fetchall()
+        assert len(matches) == 1, (target, case_id, matches)
+        changed, data = matches[0]
+        hits = set()
+        if changed:
+            view = decode_function_view(data)
+            for rule in rules:
+                hit = evaluate(rule, view)
+                if hit is not None:
+                    assert hit.evidence, (target, case_id, rule.id)
+                    hits.add(hit.rule_id)
+        expected_hits = (
+            {f"generic.{case_id}"} & active if case["kind"] == "patch" else set()
+        )
+        assert hits == expected_hits, (target, case_id, hits, expected_hits)
 
 
 def _dump_without_timestamp(path: Path) -> list[str]:

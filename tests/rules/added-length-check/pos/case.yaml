@@ -1,0 +1,4 @@
+old: testdata/fixtures/rules/added-length-check-old.sql
+new: testdata/fixtures/rules/added-length-check-new.sql
+function: patchlens_case
+expect: true

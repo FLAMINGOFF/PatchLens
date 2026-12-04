@@ -5,6 +5,7 @@ import os
 import sys
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack, suppress
+from dataclasses import asdict
 from io import TextIOWrapper
 from pathlib import Path
 from typing import Annotated, Any, TypeVar
@@ -104,6 +105,8 @@ class _PatchLensGroup(TyperGroup):
 
 app = typer.Typer(add_completion=False, cls=_PatchLensGroup)
 app.add_typer(bench, name="bench")
+rules_cli = typer.Typer(help="Inspect and test rules. 查看并测试规则。")
+app.add_typer(rules_cli, name="rules")
 
 
 @app.callback(invoke_without_command=True)
@@ -248,3 +251,71 @@ def diff(
         settings, lambda: api.diff_files(old, new, settings, out=out)
     )
     _emit(settings, "diff", "session", session.path, summary)
+
+
+@rules_cli.command("test")
+def test_rules(
+    ctx: typer.Context,
+    rule_id: Annotated[str | None, typer.Argument(help="Rule ID. 规则 ID。")] = None,
+    rules_dir: Annotated[
+        Path | None,
+        typer.Option("--rules-dir", help="YAML definitions directory. YAML 规则目录。"),
+    ] = None,
+    project_root: Annotated[
+        Path | None,
+        typer.Option(
+            "--project-root", help="Checkout with rule cases. 含规则用例的检出目录。"
+        ),
+    ] = None,
+    json_output: Annotated[
+        bool | None, typer.Option("--json/--no-json", help="Output JSON. 输出 JSON。")
+    ] = None,
+) -> None:
+    """Run positive and negative rule cases. 运行规则的正例和反例。"""
+    from patchlens.rules import load_rules
+    from patchlens.rules.cases import CaseResult, find_case_root, run_cases
+
+    settings = _settings(ctx, json_output=json_output)
+
+    def run() -> list[CaseResult]:
+        rules = load_rules(rules_dir)
+        if rule_id is not None:
+            exact = tuple(rule for rule in rules if rule.id == rule_id)
+            rules = exact or tuple(
+                rule for rule in rules if rule.id.split(".", 1)[-1] == rule_id
+            )
+            if len(rules) != 1:
+                raise PatchLensError(
+                    f"Unknown or ambiguous rule ID {rule_id!r}", exit_code=1
+                )
+        return run_cases(rules, find_case_root(project_root))
+
+    results = _invoke(settings, run)
+    passed = sum(result.actual == result.expected for result in results)
+    failed = len(results) - passed
+    rule_count = len({result.rule_id for result in results})
+    if settings.json_output:
+        payload = {
+            "schema": "patchlens.rules-test/v1",
+            "rules": rule_count,
+            "passed": passed,
+            "failed": failed,
+            "cases": [asdict(result) for result in results],
+        }
+        typer.echo(json.dumps(payload, sort_keys=True))
+    else:
+        chinese = settings.lang == "zh-CN"
+        for result in results:
+            ok = result.actual == result.expected
+            if settings.verbosity < 0 and ok:
+                continue
+            label = (
+                ("通过" if ok else "失败") if chinese else ("PASS" if ok else "FAIL")
+            )
+            typer.echo(f"{label} {result.rule_id} {result.case}")
+        if chinese:
+            typer.echo(f"{rule_count} 条规则，{passed} 项通过，{failed} 项失败")
+        else:
+            typer.echo(f"{rule_count} rules, {passed} passed, {failed} failed")
+    if failed:
+        raise typer.Exit(5)

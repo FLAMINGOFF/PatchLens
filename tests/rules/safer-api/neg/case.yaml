@@ -1,0 +1,4 @@
+old: testdata/fixtures/rules/safer-api-new.sql
+new: testdata/fixtures/rules/safer-api-old.sql
+function: patchlens_case
+expect: false

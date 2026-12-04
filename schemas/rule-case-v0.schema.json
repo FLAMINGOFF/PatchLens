@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens rule case v0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["old", "new", "function", "expect"],
+  "properties": {
+    "old": { "type": "string", "pattern": "\\S" },
+    "new": { "type": "string", "pattern": "\\S" },
+    "function": { "type": "string", "pattern": "\\S" },
+    "expect": { "type": "boolean" }
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens rule v0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "title", "cwe", "weight", "when", "evidence", "tests"],
+  "properties": {
+    "id": { "$ref": "#/$defs/text" },
+    "title": {
+      "anyOf": [
+        { "$ref": "#/$defs/text" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "en": { "$ref": "#/$defs/text" },
+            "zh-CN": { "$ref": "#/$defs/text" }
+          }
+        }
+      ]
+    },
+    "cwe": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^CWE-[1-9][0-9]*$" }
+    },
+    "weight": { "type": "number", "minimum": 0, "maximum": 1 },
+    "when": {
+      "allOf": [{ "$ref": "#/$defs/predicates" }, { "not": { "required": ["noise"] } }],
+      "minProperties": 1
+    },
+    "unless": { "$ref": "#/$defs/predicates" },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "added_block", "check_added", "compare_operands", "branches_to",
+          "calls_added", "calls_removed", "call_replaced", "checked_call_added",
+          "overflow_check_added", "feature_flag_added", "noise"
+        ]
+      }
+    },
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["positive", "negative"],
+      "properties": {
+        "positive": { "$ref": "#/$defs/text" },
+        "negative": { "$ref": "#/$defs/text" }
+      }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "patterns": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/text" } },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "compares_with": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["const", "field", "arg", "ret"] }
+        },
+        "branches_to": { "enum": ["error_return", "fastfail", "abort"] },
+        "comparison": { "enum": ["bounds", "zero"] }
+      }
+    },
+    "predicates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "added_block": { "$ref": "#/$defs/comparison" },
+        "check_added": { "$ref": "#/$defs/comparison" },
+        "calls_added": { "$ref": "#/$defs/patterns" },
+        "calls_removed": { "$ref": "#/$defs/patterns" },
+        "call_replaced": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "to"],
+          "properties": {
+            "from": { "$ref": "#/$defs/text" },
+            "to": { "$ref": "#/$defs/text" }
+          }
+        },
+        "checked_call_added": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["targets"],
+          "properties": { "targets": { "$ref": "#/$defs/patterns" } }
+        },
+        "overflow_check_added": { "const": true },
+        "feature_flag_added": { "const": true },
+        "noise": { "$ref": "#/$defs/patterns" }
+      }
+    }
+  }
+}

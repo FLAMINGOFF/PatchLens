@@ -1078,6 +1078,10 @@ feature_flag_added	新增功能开关检查，新旧两条路径并存	feature_f
 noise（只用在 unless 下）	变化落在这些噪声标签上	unless: {noise: [stack_cookie, cfg_check]}
 每条规则的正例和反例放在 tests/rules/<规则 id>/pos/ 与 neg/ 下，每个例子是一个 case.yaml：指向 testdata/fixtures 里的一对 PLX 和一个函数名，并写明是否应当命中。patchlens rules test 会跑全部例子。
 
+M1-12 的 v0 规则随 Python 包放在 `python/patchlens/rules/data/`，用例目录使用规则 ID 的短名。用例的 `old`、`new`、`function`、`expect` 分别指定相对项目根目录的两份夹具、待检查的配对函数名和布尔期望值。已有 PLX 可直接读取，SQL 行夹具在临时目录生成 PLX。命令在项目检出目录中定位用例，也接受 `--project-root` 和用于本地 YAML 的 `--rules-dir`。
+
+优化器可以把新增比较放入已有基本块。v0 增加 `check_added`，沿用 `added_block` 的选项并纳入发生变化的配对块。`comparison` 可进一步指定 `bounds` 或 `zero`。整数溢出规则用 `checked_call_added` 识别新增受检算术调用及其返回结果检查。条件码、扩展指令和清零谓词随 M2-07 引入。规则定义、用例和 JSON 测试报告分别遵循 `schemas/rule-v0.schema.json`、`schemas/rule-case-v0.schema.json` 和 `schemas/rules-test-v1.schema.json`。
+
 测试数据与样本获取
 测试数据分三层，越往下越真实，也越慢。仓库里只放自己生成的样本；厂商的二进制一律只记录哈希和下载方式，下载到本地缓存使用，不入库，也不分发。
 

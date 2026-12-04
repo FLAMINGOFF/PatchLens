@@ -1,0 +1,13 @@
+id: generic.integer-overflow-check
+title:
+  en: Added checked arithmetic
+  zh-CN: 新增整数溢出检查
+cwe: [CWE-190]
+weight: 0.7
+when:
+  checked_call_added:
+    targets: ['Rtl*Add', 'Rtl*Sub', 'Rtl*Mult', '__*overflow*', '*SafeInt*']
+evidence: [checked_call_added]
+tests:
+  positive: tests/rules/integer-overflow-check/pos/
+  negative: tests/rules/integer-overflow-check/neg/
