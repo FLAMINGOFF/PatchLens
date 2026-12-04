@@ -1016,9 +1016,15 @@ M1-17 基准约定
 M2-01 本地服务约定
 
 - `patchlens serve [会话库] --port <端口>` 只绑定 IPv4 `127.0.0.1`。默认端口为 `8765`，端口 `0` 由系统分配。命令行输出实际 URL，每次启动生成的访问令牌单独写到标准错误。`--json` 使用 `schemas/serve-v1.schema.json` 输出 URL。
-- 请求使用 `Authorization: Bearer <令牌>`。缺少令牌或令牌无效时返回 401。`GET /openapi.json` 返回 FastAPI 自动生成的接口文档，也需要令牌。省略会话库时仍可读取接口文档，访问需要会话库的接口返回 409。
+- API 请求使用 `Authorization: Bearer <令牌>`。缺少令牌或令牌无效时返回 401。`GET /openapi.json` 返回 FastAPI 自动生成的接口文档，也需要令牌。省略会话库时仍可读取接口文档，访问需要会话库的读取接口返回 409。
 - `GET /api/session` 读取会话概要，`GET /api/candidates` 按保存的排名分批读取候选。`offset` 默认为 `0`，`limit` 默认为 `50`，最大为 `100`。尚无排名时返回 `ranked: false` 和空列表。`GET /api/functions/{match_id}/diff`、`/cfg`、`/pseudocode` 分别读取结构差异、两侧控制流图、已保存的伪代码差异。GET 不会触发研判或反编译写入。块标识符在 HTTP JSON 中以十进制字符串表达，保留有符号 64 位精度。
 - `GET /api/functions/{match_id}/annotations` 读取标注，`POST` 用 `note` 或 `verdict` 追加记录并返回保存结果。`verdict` 的取值为 `confirmed`、`rejected`、`undecided`，沿用会话库定义。记录保存在本地会话库。
+
+M2-02 会话总览约定
+
+- `just build-web` 生成由 `patchlens serve` 提供的同源 Web 页面。浏览器可以直接加载首页和构建后的静态资源，页面在内存中使用操作员从终端输入的令牌访问 API。语言和主题偏好保存在当前浏览器。
+- `POST /api/session` 接收本机 `.pldb` 路径，验证成功后切换当前会话并返回概要。失败时继续使用已打开的会话。候选表使用保存的评分，模块筛选使用对比文件对的显示名称。
+- 总览显示匹配、单侧关系和已变化的统计。候选表显示排名、分数及评分分解、规则和变化块数，并支持排序和按函数名、模块、规则筛选。
 
 命令	作用	里程碑
 patchlens fetch windows --cve <编号> --file <文件名> --arch x64 [--os <版本>] -o <目录>	拉取补丁前后两版文件和 PDB，写出 fetch.json；--os 默认取受影响的最新 Windows 11 版本	M1

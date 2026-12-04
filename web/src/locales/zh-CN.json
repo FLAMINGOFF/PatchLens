@@ -1,3 +1,86 @@
 {
-  "description": "二进制补丁分析"
+  "skip": "跳到工作区",
+  "preferences": {
+    "language": "语言",
+    "theme": "主题",
+    "system": "跟随系统",
+    "light": "浅色",
+    "dark": "深色"
+  },
+  "connection": {
+    "title": "连接 PatchLens",
+    "instructions": "粘贴 patchlens serve 在终端中显示的访问令牌。",
+    "token": "访问令牌",
+    "connect": "连接",
+    "disconnect": "断开连接"
+  },
+  "session": {
+    "title": "会话",
+    "path": "会话路径",
+    "open": "打开会话"
+  },
+  "errors": {
+    "authentication": "访问令牌无效。请在终端中查看当前令牌。",
+    "connect": "无法连接 PatchLens。请确认本地服务正在运行。",
+    "open": "无法打开会话。请检查本地 .pldb 文件路径是否有效。",
+    "load": "无法加载会话数据。",
+    "retry": "重试"
+  },
+  "status": {
+    "connect": "正在连接 PatchLens…",
+    "open": "正在打开会话…",
+    "refresh": "正在加载会话数据…"
+  },
+  "overview": {
+    "title": "会话概览",
+    "pairs": "文件对",
+    "function_matches": "函数关系",
+    "changed": "变更函数",
+    "function_views": "已保存的函数视图",
+    "matched": "已匹配",
+    "added": "新增",
+    "removed": "删除",
+    "inlined": "已内联",
+    "extracted": "已提取",
+    "merged": "已合并"
+  },
+  "candidates": {
+    "title": "候选函数",
+    "search": "搜索候选函数",
+    "ruleFilter": "按规则筛选",
+    "moduleFilter": "按模块筛选",
+    "allRules": "所有规则",
+    "allModules": "所有模块",
+    "shown": "显示 {{shown}} 个候选函数，共 {{total}} 个",
+    "empty": "会话中没有候选函数。",
+    "unranked": "此会话尚未保存排名。请对会话运行 patchlens triage 后重新打开。",
+    "noMatches": "没有符合筛选条件的候选函数。",
+    "clearFilters": "清除筛选",
+    "previous": "上一页",
+    "next": "下一页",
+    "page": "第 {{page}} 页，共 {{pages}} 页"
+  },
+  "table": {
+    "rank": "名次",
+    "old": "旧版函数",
+    "new": "新版函数",
+    "module": "模块",
+    "score": "分数",
+    "blocks": "变更块数",
+    "rules": "规则",
+    "breakdown": "评分分解",
+    "absent": "此侧无函数",
+    "unnamed": "未命名函数",
+    "unavailable": "不可用",
+    "addedCount_other": "新增 {{count}} 个块",
+    "removedCount_other": "删除 {{count}} 个块",
+    "modifiedCount_other": "修改 {{count}} 个块"
+  },
+  "terms": {
+    "rules": "规则",
+    "magnitude": "变化幅度",
+    "reach": "可达性",
+    "advisory": "公告",
+    "noise": "噪声调整"
+  }
 }

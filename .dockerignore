@@ -12,6 +12,7 @@
 !crates/**
 !python/
 !python/**
+python/patchlens/server/_web/
 !schemas/
 !schemas/**
 !scripts/

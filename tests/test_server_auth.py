@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from patchlens.server import create_app
 
 _ENDPOINTS = {
-    "/api/session": ("get",),
+    "/api/session": ("get", "post"),
     "/api/candidates": ("get",),
     "/api/functions/{match_id}/diff": ("get",),
     "/api/functions/{match_id}/cfg": ("get",),

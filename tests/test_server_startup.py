@@ -51,11 +51,17 @@ def test_serve_passes_validated_session_and_global_settings(
     cache_dir = tmp_path / "cache"
 
     def serve(
-        session: Session | None, *, port: int, announce: Callable[[str, str], None]
+        session: Session | None,
+        *,
+        port: int,
+        announce: Callable[[str, str], None],
+        cache_dir: Path | None,
+        install_dir: Path | None,
     ) -> None:
         assert session is not None
         assert session.path == path
-        assert session.cache_dir == cache_dir
+        assert session.cache_dir == cache_dir == tmp_path / "cache"
+        assert session.install_dir == install_dir
         assert port == 8765
         announce("http://127.0.0.1:8765", "test-placeholder")
 

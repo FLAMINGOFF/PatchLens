@@ -1,14 +1,15 @@
-"""Read-only HTTP views of a local PatchLens session."""
+"""Select a local PatchLens session and read its saved data over HTTP."""
 
+from pathlib import Path
 from typing import Annotated, Literal, cast
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, ValidationError
 
 from patchlens.errors import PatchLensError
 from patchlens.rules.model import RuleHit
 from patchlens.server._dependencies import MatchIdParam, SessionParam
-from patchlens.session import CandidateEndpoint
+from patchlens.session import CandidateEndpoint, Session, open_session
 from patchlens.session._function_views import read_stored_view, stored_pseudocode
 from patchlens.session.function_diff import (
     BlockStatus,
@@ -45,6 +46,11 @@ class SessionResponse(BaseModel):
     summary: SessionCounts
 
 
+class OpenSessionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str
+
+
 class CandidateResponse(BaseModel):
     rank: int
     score: float
@@ -55,6 +61,7 @@ class CandidateResponse(BaseModel):
     cwe: tuple[str, ...]
     breakdown: dict[str, float]
     blocks: CandidateBlocks | None
+    module: str | None
 
 
 class CandidatesResponse(BaseModel):
@@ -175,23 +182,57 @@ def _graph(value: object) -> ControlFlowGraph | None:
     return graph
 
 
+def _session_response(session: Session) -> SessionResponse:
+    return SessionResponse(
+        name=session.path.name, summary=SessionCounts(**session.summary())
+    )
+
+
 def read_router() -> APIRouter:
-    """Build routes that read only existing data from the selected session."""
+    """Build routes that select a session and read existing data."""
     router = APIRouter(prefix="/api", tags=["Session"])
 
     @router.get("/session")
     def get_session(session: SessionParam) -> SessionResponse:
         """Return the session filename and relation counts."""
-        return SessionResponse(
-            name=session.path.name, summary=SessionCounts(**session.summary())
-        )
+        return _session_response(session)
+
+    @router.post("/session")
+    def select_session(body: OpenSessionRequest, request: Request) -> SessionResponse:
+        """Open a local .pldb file and select it after validation."""
+        path = Path(body.path)
+        if (
+            path.suffix.lower() != ".pldb"
+            or "\0" in body.path
+            or "://" in body.path
+            or body.path.replace("\\", "/").startswith("//")
+        ):
+            raise HTTPException(
+                422, "Choose a local .pldb file / 请选择本地 .pldb 文件"
+            )
+        state = request.app.state
+        try:
+            session = open_session(
+                path,
+                cache_dir=getattr(state, "cache_dir", None),
+                install_dir=getattr(state, "install_dir", None),
+            )
+            response = _session_response(session)
+        except PatchLensError as error:
+            if error.exit_code == 5:
+                raise HTTPException(
+                    422, "Invalid session file / 会话文件无效"
+                ) from error
+            raise
+        state.session = session
+        return response
 
     @router.get("/candidates")
     def get_candidates(
         session: SessionParam, offset: _Offset = 0, limit: _Limit = 50
     ) -> CandidatesResponse:
         """Return a page of saved candidates in rank order."""
-        ranked, total, candidates, blocks = read_saved_candidates(
+        ranked, total, candidates, details = read_saved_candidates(
             session.path, offset=offset, limit=limit
         )
         return CandidatesResponse(
@@ -209,7 +250,8 @@ def read_router() -> APIRouter:
                     rules=candidate.rules,
                     cwe=candidate.cwe,
                     breakdown=candidate.breakdown,
-                    blocks=blocks.get(candidate.match_id),
+                    blocks=details[candidate.match_id].blocks,
+                    module=details[candidate.match_id].module,
                 )
                 for candidate in candidates
             ],

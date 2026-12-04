@@ -6,6 +6,7 @@ __pycache__/
 /.ruff_cache/
 /python/patchlens/_core*.pyd
 /python/patchlens/_core*.so
+/python/patchlens/server/_web/
 /web/dist/
 /web/node_modules/
 /testdata/synth/out/

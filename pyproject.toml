@@ -41,6 +41,7 @@ manifest-path = "crates/pyo3-core/Cargo.toml"
 python-source = "python"
 module-name = "patchlens._core"
 locked = true
+include = [{ path = "python/patchlens/server/_web/**/*", format = "wheel" }]
 # Preserve the workspace manifests that correspond to Cargo.lock in the sdist.
 sdist-generator = "git"
 

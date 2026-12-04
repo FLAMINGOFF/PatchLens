@@ -1,3 +1,89 @@
 {
-  "description": "Binary patch analysis"
+  "skip": "Skip to workspace",
+  "preferences": {
+    "language": "Language",
+    "theme": "Theme",
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "connection": {
+    "title": "Connect to PatchLens",
+    "instructions": "Paste the access token printed by patchlens serve.",
+    "token": "Access token",
+    "connect": "Connect",
+    "disconnect": "Disconnect"
+  },
+  "session": {
+    "title": "Session",
+    "path": "Session path",
+    "open": "Open session"
+  },
+  "errors": {
+    "authentication": "This access token was rejected. Check the terminal for the current token.",
+    "connect": "Could not connect to PatchLens. Check that the local service is running.",
+    "open": "Could not open the session. Check the path to a valid local .pldb file.",
+    "load": "Could not load the session data.",
+    "retry": "Retry"
+  },
+  "status": {
+    "connect": "Connecting to PatchLens…",
+    "open": "Opening session…",
+    "refresh": "Loading session data…"
+  },
+  "overview": {
+    "title": "Overview",
+    "pairs": "File pairs",
+    "function_matches": "Function relations",
+    "changed": "Changed functions",
+    "function_views": "Stored function views",
+    "matched": "Matched",
+    "added": "Added",
+    "removed": "Removed",
+    "inlined": "Inlined",
+    "extracted": "Extracted",
+    "merged": "Merged"
+  },
+  "candidates": {
+    "title": "Candidates",
+    "search": "Search candidates",
+    "ruleFilter": "Filter by rule",
+    "moduleFilter": "Filter by module",
+    "allRules": "All rules",
+    "allModules": "All modules",
+    "shown": "{{shown}} of {{total}} candidates",
+    "empty": "The session contains no ranked candidates.",
+    "unranked": "The session has no saved ranking. Run patchlens triage on the session and open it again.",
+    "noMatches": "No candidates match these filters.",
+    "clearFilters": "Clear filters",
+    "previous": "Previous page",
+    "next": "Next page",
+    "page": "Page {{page}} of {{pages}}"
+  },
+  "table": {
+    "rank": "Rank",
+    "old": "Old function",
+    "new": "New function",
+    "module": "Module",
+    "score": "Score",
+    "blocks": "Changed blocks",
+    "rules": "Rules",
+    "breakdown": "Score breakdown",
+    "absent": "Function absent",
+    "unnamed": "Unnamed function",
+    "unavailable": "Unavailable",
+    "addedCount_one": "{{count}} added block",
+    "addedCount_other": "{{count}} added blocks",
+    "removedCount_one": "{{count}} removed block",
+    "removedCount_other": "{{count}} removed blocks",
+    "modifiedCount_one": "{{count}} modified block",
+    "modifiedCount_other": "{{count}} modified blocks"
+  },
+  "terms": {
+    "rules": "Rules",
+    "magnitude": "Change magnitude",
+    "reach": "Reachability",
+    "advisory": "Advisory",
+    "noise": "Noise adjustment"
+  }
 }

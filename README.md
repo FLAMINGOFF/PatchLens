@@ -160,20 +160,23 @@ The default compares stripped GCC x86_64 samples. Use `--target`, `--symbols`, a
 
 Use `--tool patchlens` to measure PatchLens on the same inputs, then pass the three JSON reports to `patchlens bench compare` to write Markdown. / 用 `--tool patchlens` 测量同组输入，再将三份 JSON 报告交给 `patchlens bench compare` 生成 Markdown。[Benchmark commands and results / 基准命令与结果](docs/bench/README.md)
 
-## Local session API / 本地会话服务
+## Local session workbench / 本地会话工作台
 
-Run triage to save ranked candidates, then open the comparison in the local API. `serve` binds only to `127.0.0.1`. It prints the URL to standard output and the access token to standard error. The token is required on all routes, including `/openapi.json`.
+Build the Web interface and run triage to save the session's ranked candidates. `serve` binds to `127.0.0.1` and prints the address and a separate access token. Open the address in your browser and enter that token. You can open another local `.pldb` from the page.
 
-先运行研判保存候选排名，再启动本地会话服务。`serve` 只监听 `127.0.0.1`，URL 写到标准输出，访问令牌单独写到标准错误。所有接口都需要令牌，包括 `/openapi.json`。
+先构建 Web 界面，再运行研判保存候选排名。`serve` 只监听 `127.0.0.1`，并分别输出地址和访问令牌。在浏览器打开地址并输入令牌，即可查看会话，也可从页面打开另一份本地 `.pldb`。
 
 ```sh
+just build-web
 uv run --locked --no-sync patchlens triage comparison.pldb
 uv run --locked --no-sync patchlens serve comparison.pldb
 ```
 
-Send `Authorization: Bearer <token>` when requesting session data. The API serves saved rankings and pseudocode, and writes notes and verdicts to the opened session. Use `--port 0` to select an available local port.
+The overview shows the comparison counts and ranked candidates. Sort and filter by function, module, or rule, then expand an individual score for its breakdown. Use `Authorization: Bearer <token>` for direct API calls, including `/openapi.json`. `--port 0` selects an available local port.
 
-读取会话时传入 `Authorization: Bearer <令牌>`。服务提供已保存的候选和伪代码，备注与结论写回当前会话。使用 `--port 0` 可选取空闲的本地端口。
+总览显示比较统计和候选排名。候选可排序，并按函数名、模块或规则筛选；展开分数可查看评分分解。直接访问 API 时，包括 `/openapi.json`，需传入 `Authorization: Bearer <令牌>`。使用 `--port 0` 可选取空闲的本地端口。
+
+To package the built Web interface in a local wheel, run `just build-web` followed by `uv build --wheel`. / 要将构建后的 Web 界面打包进本地 wheel，请先运行 `just build-web`，再运行 `uv build --wheel`。
 
 ## Project resources
 

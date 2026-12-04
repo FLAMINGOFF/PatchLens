@@ -24,7 +24,10 @@ test:
 test-ghidra:
     uv run --locked --no-sync pytest -m "ghidra and not network"
 
-test-browser:
+build-web:
+    cd web && corepack pnpm build
+
+test-browser: build-web
     uv run --locked --no-sync pytest -m "browser and not network"
 
 synth out="testdata/synth/out" *options:

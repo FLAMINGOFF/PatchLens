@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import chain, groupby
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from patchlens import _core
@@ -41,6 +41,12 @@ class CandidateBlocks:
     added: int
     removed: int
     modified: int
+
+
+@dataclass(frozen=True, slots=True)
+class CandidateDetails:
+    blocks: CandidateBlocks | None
+    module: str | None
 
 
 def triage_session(
@@ -113,33 +119,62 @@ def read_candidates(path: Path, top: int) -> list[Candidate]:
 
 def read_saved_candidates(
     path: Path, *, offset: int, limit: int
-) -> tuple[bool, int, list[Candidate], dict[int, CandidateBlocks]]:
-    """Read a page and its counts from the persisted ranking in one snapshot."""
+) -> tuple[bool, int, list[Candidate], dict[int, CandidateDetails]]:
+    """Read a page and its display metadata in the same database snapshot."""
     with _read_database(path) as db:
         if not _has_scores(db, path):
             return False, 0, [], {}
         (total,) = db.execute("SELECT count(*) FROM finding").fetchone()
         candidates = _candidate_rows(db, path, limit, offset=offset)
-        blocks = {}
+        details = {}
         if candidates:
             placeholders = ",".join("?" for _ in candidates)
             rows = db.execute(
-                f"""SELECT match_id, blocks_added, blocks_removed, blocks_modified
-                    FROM diff_summary WHERE match_id IN ({placeholders})""",
+                f"""SELECT fm.id, ds.match_id, ds.blocks_added, ds.blocks_removed,
+                           ds.blocks_modified, p.path, n.file_name, o.file_name
+                    FROM function_match AS fm
+                    LEFT JOIN diff_summary AS ds ON ds.match_id = fm.id
+                    LEFT JOIN pair AS p ON p.id = fm.pair_id
+                    LEFT JOIN side AS n ON n.pair_id = p.id AND n.side = 'new'
+                    LEFT JOIN side AS o ON o.pair_id = p.id AND o.side = 'old'
+                    WHERE fm.id IN ({placeholders})""",
                 tuple(candidate.match_id for candidate in candidates),
             )
             try:
-                blocks = {
-                    match_id: CandidateBlocks(
-                        _nonnegative(added, "added block count"),
-                        _nonnegative(removed, "removed block count"),
-                        _nonnegative(modified, "modified block count"),
+                for (
+                    match_id,
+                    summary,
+                    added,
+                    removed,
+                    modified,
+                    pair_path,
+                    new,
+                    old,
+                ) in rows:
+                    blocks = (
+                        CandidateBlocks(
+                            _nonnegative(added, "added block count"),
+                            _nonnegative(removed, "removed block count"),
+                            _nonnegative(modified, "modified block count"),
+                        )
+                        if summary is not None
+                        else None
                     )
-                    for match_id, added, removed, modified in rows
-                }
+                    details[match_id] = CandidateDetails(
+                        blocks,
+                        _basename(pair_path) or _basename(new) or _basename(old),
+                    )
             except ValueError as error:
                 raise _invalid(path, str(error)) from error
-        return True, total, candidates, blocks
+        return True, total, candidates, details
+
+
+def _basename(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    # A session can come from another OS. Parse both slash styles without accessing disk.
+    name = PureWindowsPath(value).name
+    return name if name not in ("", ".", "..") and name.isprintable() else None
 
 
 def _choose_rules(rules: _Rules) -> tuple[Rule, ...]:

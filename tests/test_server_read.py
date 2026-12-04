@@ -2,6 +2,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
+from shutil import copyfile
 from unittest.mock import Mock
 
 import pytest
@@ -84,6 +85,85 @@ def _match_id(session: Session, name: str) -> int:
             "SELECT id FROM function_match WHERE new_name = ?", (name,)
         ).fetchone()
     return int(match_id)
+
+
+def test_open_session_switches_after_validation_without_scoring(
+    session: Session, tmp_path: Path
+) -> None:
+    cache, install = tmp_path / "cache", tmp_path / "ghidra"
+    app = create_app(cache_dir=cache, install_dir=install)
+    alternate = tmp_path / "第二会话 #.PLDB"
+    malformed = tmp_path / "malformed.pldb"
+    for path in (alternate, malformed):
+        copyfile(session.path, path)
+    with closing(sqlite3.connect(malformed)) as db, db:
+        db.execute("DROP TABLE annotation")
+    before = {path: path.read_bytes() for path in (session.path, alternate)}
+
+    with TestClient(
+        app,
+        base_url="http://127.0.0.1",
+        headers={"Authorization": f"Bearer {app.state.access_token}"},
+    ) as client:
+        assert client.get("/api/session").status_code == 409
+        for path in (session.path, alternate):
+            expected = {"name": path.name, "summary": session.summary()}
+            response = client.post("/api/session", json={"path": str(path)})
+            assert response.status_code == 200
+            assert response.json() == client.get("/api/session").json() == expected
+            assert app.state.session.path == path.resolve()
+            assert app.state.session.cache_dir == cache
+            assert app.state.session.install_dir == install
+            assert client.get("/api/candidates").json()["ranked"] is False
+
+        for rejected, code in (
+            (str(tmp_path / "missing.pldb"), 404),
+            (str(malformed), 422),
+            (str(tmp_path / "unsupported.plx"), 422),
+            ("https://example.invalid/session.pldb", 422),
+            ("//example.invalid/share/session.pldb", 422),
+        ):
+            failed = client.post("/api/session", json={"path": rejected})
+            assert failed.status_code == code
+            assert rejected not in failed.text
+            assert client.get("/api/session").json()["name"] == alternate.name
+    assert {path: path.read_bytes() for path in before} == before
+
+
+def test_saved_candidates_display_module_basenames_across_pairs(
+    session: Session, client: TestClient
+) -> None:
+    first, second, *_ = session.triage()
+    with closing(sqlite3.connect(session.path)) as db, db:
+        db.execute("UPDATE pair SET path = ? WHERE id = 1", (r"private\alpha.dll",))
+        db.execute("INSERT INTO pair VALUES (2, NULL, 'changed')")
+        db.execute(
+            """INSERT INTO side
+               SELECT 2, side, sha256,
+                      CASE side WHEN 'new' THEN '/private/new/beta.dll'
+                                ELSE '/private/old/legacy.dll' END,
+                      plx_path, program_json
+               FROM side WHERE pair_id = 1"""
+        )
+        db.execute(
+            "UPDATE function_match SET pair_id = 2 WHERE id = ?", (second.match_id,)
+        )
+    response = client.get("/api/candidates")
+    assert response.status_code == 200
+    assert "private" not in response.text
+    module = {item["match_id"]: item["module"] for item in response.json()["items"]}
+    assert module[first.match_id] == "alpha.dll"
+    assert module[second.match_id] == "beta.dll"
+
+    with closing(sqlite3.connect(session.path)) as db, db:
+        db.execute("UPDATE side SET file_name = '' WHERE pair_id = 2 AND side = 'new'")
+    next_page = client.get("/api/candidates", params={"offset": 1, "limit": 1})
+    assert next_page.json()["items"][0]["module"] == "legacy.dll"
+
+    with closing(sqlite3.connect(session.path)) as db, db:
+        db.execute("UPDATE side SET file_name = '' WHERE pair_id = 2")
+    next_page = client.get("/api/candidates", params={"offset": 1, "limit": 1})
+    assert next_page.json()["items"][0]["module"] is None
 
 
 def test_session_and_candidates_read_saved_rankings_only(

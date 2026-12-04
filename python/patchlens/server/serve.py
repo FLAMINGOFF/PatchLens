@@ -2,6 +2,7 @@
 
 import socket
 from collections.abc import Callable
+from pathlib import Path
 
 import uvicorn
 
@@ -12,12 +13,17 @@ _HOST = "127.0.0.1"
 
 
 def run_server(
-    session: Session | None, *, port: int, announce: Callable[[str, str], None]
+    session: Session | None,
+    *,
+    port: int,
+    announce: Callable[[str, str], None],
+    cache_dir: Path | None = None,
+    install_dir: Path | None = None,
 ) -> None:
     """Bind before announcing the URL so port zero can pick a free port."""
     from patchlens.server import create_app
 
-    app = create_app(session)
+    app = create_app(session, cache_dir=cache_dir, install_dir=install_dir)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         try:
             listener.bind((_HOST, port))

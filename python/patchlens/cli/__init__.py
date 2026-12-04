@@ -394,7 +394,16 @@ def serve(
         label = "访问令牌：" if settings.lang == "zh-CN" else "Access token: "
         typer.echo(f"{label}{token}", err=True)
 
-    _invoke(settings, lambda: run_server(session, port=port, announce=announce))
+    _invoke(
+        settings,
+        lambda: run_server(
+            session,
+            port=port,
+            announce=announce,
+            cache_dir=settings.cache_dir,
+            install_dir=settings.ghidra_install_dir,
+        ),
+    )
 
 
 @rules_cli.command("test")
