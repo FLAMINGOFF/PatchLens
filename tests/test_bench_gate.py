@@ -1,4 +1,5 @@
 import json
+import shlex
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -377,7 +378,8 @@ def test_suite_script_runs_each_group_and_writes_a_suite(tmp_path: Path) -> None
         encoding="utf-8",
     )
     out = tmp_path / "results" / "pr.json"
-    patchlens = f"{sys.executable} {fake}"
+    # POSIX quoting keeps Windows backslashes inside single quotes.
+    patchlens = shlex.join([sys.executable, str(fake)])
 
     status = bench_suite.main(
         [

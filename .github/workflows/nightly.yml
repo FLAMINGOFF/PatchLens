@@ -59,6 +59,15 @@ jobs:
           if [ ! -d "$GHIDRA_INSTALL_DIR" ]; then
             source/scripts/install-ghidra.sh "$GHIDRA_INSTALL_DIR"
           fi
+      # The PE pairs read their reference RVAs from the PDBs with llvm-pdbutil.
+      - name: Find llvm-pdbutil
+        run: |
+          tool=$(command -v llvm-pdbutil || find /usr/lib -maxdepth 3 -path '/usr/lib/llvm-*/bin/llvm-pdbutil' | sort -V | tail -n 1)
+          if [ -z "$tool" ]; then
+            echo "Install LLVM so that llvm-pdbutil is available. / 请安装 LLVM，以提供 llvm-pdbutil。" >&2
+            exit 1
+          fi
+          echo "PATCHLENS_LLVM_PDBUTIL=$tool" >> "$GITHUB_ENV"
       - name: Install PatchLens
         working-directory: source
         run: |
