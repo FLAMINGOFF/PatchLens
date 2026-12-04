@@ -1060,6 +1060,15 @@ M1-17 基准约定
 - `bench compare <报告...> -o <路径>` 接收三种工具各一份 `patchlens.bench/v1` JSON。样本、构建目标、符号类型和有无修复标签须一致。命令写出 Markdown 汇总和逐样本指标，`--json` 使用 `schemas/bench-compare-v1.schema.json` 输出生成的文件路径。复测时需使用相同的样本文件和真值，耗时单独记录。
 - 先在合成清单上交付运行器和对比表。真实 PatchBench 表等 M0-06 的清单与真值齐备后，由维护者在本机复跑验收。
 
+M2-12 回归门禁约定
+
+- 每个 PR 在 CI 的 “Benchmark gate” 作业中运行 `bench/suites/pr.toml` 的 10 对合成样本（GCC x86-64 去符号 4 对、PE x64 去符号 3 对、AArch64 带符号 3 对，其中 3 对为噪声对照）。样本和真值取自 PR 本身；基线提交与 PR 各装一份 PatchLens，各用新的缓存目录。PLX 缓存键只含后端名称、Ghidra 版本、分析选项和输入哈希，不含导出器代码，所以两边不共享缓存。
+- `scripts/bench_suite.py` 只用标准库，读取基准组 TOML（`name` 加若干 `[[groups]]`，每组 `target`、`symbols` 和可选的 `cases`；不写 `cases` 表示该组全部样本），按组调用 `patchlens bench run --tool patchlens --json`，写出 `patchlens.bench-suite/v1`（`schemas/bench-suite-v1.schema.json`）。它由 PR 的副本驱动基线提交的 `patchlens` 命令，因此不能依赖新代码。
+- `patchlens bench gate <结果...> --baseline <结果...> [--threshold 0.02] [--markdown <路径>]` 接收 `bench run` 报告或基准组文件，按（构建目标、符号配置、样本）合并，只接受 PatchLens 的报告。两边的样本集合和有无修复标签必须一致，否则退出码 2。Match F1、Top-1、Top-5、Top-25、MRR 五项汇总指标中任一项降幅超过阈值（严格大于，留 1e-9 的浮点余量）时退出码 5。耗时只报告不判断。`--json` 输出 `patchlens.bench-gate/v1`（`schemas/bench-gate-v1.schema.json`），列出各指标的基线值、当前值、差值和是否下降，以及指标有变化的样本。Markdown 摘要中英对照，CI 写入作业摘要。
+- 夜间工作流 `.github/workflows/nightly.yml` 在带 `self-hosted, linux, x64, patchlens-bench` 标签的机器上运行 `bench/suites/nightly.toml`（四个目标、两种符号配置的全部合成样本），只由定时任务和手动触发启动，仓库变量 `PATCHLENS_NIGHTLY_BENCH` 为 `true` 时才执行。结果与 `bench-results` 分支上的 `baseline.json` 比较；通过时成为新基线，未通过时基线不变、发布后作业失败。手动触发可勾选 `baseline` 接受有意的下降或样本变化。
+- `scripts/bench_publish.py` 向 `bench-results` 分支写入 `nightly/<日期>-<提交前 12 位>.json`、`latest.json`、`baseline.json`、`history.json`（`patchlens.bench-history/v1`，按日期和提交倒序，同一日期和提交重跑时替换）、中英文 `index.html` 和 `.nojekyll`，由 GitHub Pages 从该分支发布。分支上的提交与仓库其余提交一样署名 FLAMINGOFF。文档站上线后从这个分支取页面和数据，不在主分支保存结果。
+- 目前夜间全量只含合成样本。M0-06 的 PatchBench 清单、`bench fetch` 和真实输入的 `bench run` 适配合入后，再把真实 CVE 加入夜间组；清单扩到 100 个 CVE（至少 10 个负对照）由人工完成。
+
 M2-01 本地服务约定
 
 - `patchlens serve [会话库] --port <端口>` 只绑定 IPv4 `127.0.0.1`。默认端口为 `8765`，端口 `0` 由系统分配。命令行输出实际 URL，每次启动生成的访问令牌单独写到标准错误。`--json` 使用 `schemas/serve-v1.schema.json` 输出 URL。
@@ -1094,6 +1103,7 @@ patchlens report <会话库> -f html -o <路径>	导出报告：html、json 在 
 patchlens rules test [<规则 id>]	跑规则的正例与反例	M1
 patchlens bench fetch <清单>、patchlens bench run <清单> --tool <工具>	下载 PatchBench 样本并核对哈希；运行基准并输出指标。M0-07 先使用合成构建清单，可用 --target、--symbols、--case 选择样本，用 --truth 指定合成真值文件，用 --json 输出结构化指标	M0（基线工具），M1（PatchLens）
 patchlens bench compare <报告...> -o <路径>	将同一组输入的三份 JSON 结果写成 Markdown 指标表	M1
+patchlens bench gate <结果...> --baseline <结果...> [--threshold 0.02]	对比 PatchLens 基准结果与基线，任一汇总指标降幅超过阈值时退出码 5	M2
 patchlens serve [<会话库>] [--port <端口>]	启动本地服务 API 和 Web 界面	M2
 patchlens fetch linux、patchlens fetch firmware	Linux 包与固件获取	M3
 patchlens diff-tree <目录A> <目录B> -o <会话库>	目录树对比	M3

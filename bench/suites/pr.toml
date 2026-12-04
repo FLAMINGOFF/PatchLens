@@ -1,0 +1,19 @@
+# Ten synthetic pairs that every pull request benchmarks against its base commit:
+# seven patch cases and three noise controls across three build targets.
+# 每个拉取请求与其基线提交对比的 10 对合成样本：7 对补丁样本和 3 个噪声对照，覆盖三种构建目标。
+name = "pr"
+
+[[groups]]
+target = "elf-x86_64-gcc"
+symbols = "stripped"
+cases = ["added-length-check", "null-check", "path-validation", "function-layout"]
+
+[[groups]]
+target = "pe-x64"
+symbols = "stripped"
+cases = ["integer-overflow-check", "user-pointer-check", "stack-cookie"]
+
+[[groups]]
+target = "elf-aarch64"
+symbols = "debug"
+cases = ["reference-count", "safer-api", "telemetry"]

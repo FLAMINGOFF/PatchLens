@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens benchmark suite results v1",
+  "description": "Written by scripts/bench_suite.py. Each report is a patchlens.bench/v1 document (bench-v1.schema.json) for one build target and symbol profile.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "suite", "reports"],
+  "properties": {
+    "schema": {"const": "patchlens.bench-suite/v1"},
+    "suite": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+    "reports": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["schema", "tool"],
+        "properties": {
+          "schema": {"const": "patchlens.bench/v1"},
+          "tool": {"const": "patchlens"}
+        }
+      }
+    }
+  }
+}

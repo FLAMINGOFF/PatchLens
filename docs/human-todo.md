@@ -50,6 +50,22 @@ On a machine with BinDiff 8 and the Ghidra BinExport extension, run `patchlens d
 
 On a machine with IDA Pro or Binary Ninja and its BinExport plugin, build the synthetic samples with `testdata/synth/build.py` and export a BinExport2 file for each one to `<work-dir>/<case>/<target>/<symbols>/<old|new>/<sample file name>.BinExport`. Then run `GHIDRA_INSTALL_DIR=<Ghidra directory> uv run python scripts/binexport_parity.py <manifest.json> --work-dir <work-dir> --existing --output parity.json`. Record the exporter version, each pair's F1 and its difference from the Ghidra backend, and attach the imported PLX for any pair that differs by more than 0.02. The development environment only has the Ghidra BinExport exporter, so the image base, names and operand text of the other exporters are untested. [BinExport import conventions](design/patchlens-design.md)
 
+## M2-12 · PatchBench 扩到 100 个 CVE，启用夜间机器与门禁 / Expand PatchBench to 100 CVEs and enable the nightly machine and gate
+
+1. 在 M0-06 的清单格式上把 PatchBench 扩到 100 个 CVE，其中至少 10 个负对照，并让清单通过校验器。[M0-06 草稿](https://github.com/FLAMINGOFF/PatchLens/pull/6)
+2. 准备一台专用的 Linux x64 机器（建议 8 核 32 GB），装好 Docker（运行账户可直接使用）、rustup、C 编译器、LLVM（提供 `llvm-pdbutil`）、git、curl 和 unzip，在仓库 Settings > Actions > Runners 注册为自托管运行器，附加标签 `patchlens-bench`。GitHub 不建议公开仓库使用自托管运行器，因为拉取请求可以改工作流；请在 Settings > Actions > General 把外部贡献者的工作流设为每次都需要批准，机器上不放其他凭据，最好使用一次性运行器。
+3. 在 Settings > Secrets and variables > Actions > Variables 新建仓库变量 `PATCHLENS_NIGHTLY_BENCH`，值为 `true`。然后在 Actions 页手动运行一次 “Nightly benchmark”，生成 `bench-results` 分支和第一份基线。
+4. 在 Settings > Pages 选择 Deploy from a branch，分支 `bench-results`，目录 `/ (root)`。结果页地址为 `https://flamingoff.github.io/PatchLens/`。
+5. 在 `main` 的分支保护或规则集中把 “Benchmark gate” 设为必需的状态检查。
+6. 评审 `.github/workflows/ci.yml` 的 “Benchmark gate” 作业和 `.github/workflows/nightly.yml`，确认运行器标签、写权限范围和失败后的处理方式。[门禁与夜间运行说明](bench/README.md#回归门禁--regression-gate)
+
+1. Expand PatchBench to 100 CVEs, including at least 10 negative controls, in the M0-06 manifest format, and make the manifest pass the validator. [M0-06 draft](https://github.com/FLAMINGOFF/PatchLens/pull/6)
+2. Prepare a dedicated Linux x64 machine (8 cores and 32 GB suggested) with Docker usable by the runner account, rustup, a C compiler, LLVM (for `llvm-pdbutil`), git, curl and unzip. Register it under Settings > Actions > Runners as a self-hosted runner with the extra label `patchlens-bench`. GitHub advises against self-hosted runners on public repositories because pull requests can change workflows. Under Settings > Actions > General, require approval for workflows from all outside contributors, keep other credentials off the machine, and prefer an ephemeral runner.
+3. Under Settings > Secrets and variables > Actions > Variables, add the repository variable `PATCHLENS_NIGHTLY_BENCH` with the value `true`. Then run “Nightly benchmark” once by hand from the Actions page to create the `bench-results` branch and the first baseline.
+4. Under Settings > Pages, choose Deploy from a branch with the branch `bench-results` and the folder `/ (root)`. The results page is at `https://flamingoff.github.io/PatchLens/`.
+5. Make “Benchmark gate” a required status check in the branch protection or ruleset for `main`.
+6. Review the “Benchmark gate” job in `.github/workflows/ci.yml` and `.github/workflows/nightly.yml`: the runner labels, the scope of the write permission, and what happens after a failure. [Gate and nightly run](bench/README.md#回归门禁--regression-gate)
+
 ## M1-17 · PatchBench 对比表复核 / PatchBench comparison review
 
 准备可在本机复核的 PatchBench v0 清单与真值标签。当前 `bench run` 读取合成清单，真实输入的适配和复跑等清单齐备后验收。复跑时对三种工具使用同一组输入与标签，记录版本、输入哈希、匹配 F1、Top-1/5/25、MRR 和耗时。[合成样本指标口径](bench/README.md)

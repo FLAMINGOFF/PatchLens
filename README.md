@@ -189,7 +189,9 @@ uv run --no-sync patchlens bench run testdata/synth/out/manifest.json --tool bin
 
 The default compares stripped GCC x86_64 samples. Use `--target`, `--symbols`, and repeatable `--case` to select inputs. Each report includes per-case F1, Top-1/5/25, reciprocal rank, and elapsed comparison time. The summary averages matching F1 across all selected cases and averages ranking metrics across patch cases. For reproducibility, compare those quality metrics across runs and record wall-clock time separately. [Benchmark report schema](schemas/bench-v1.schema.json)
 
-Use `--tool patchlens` to measure PatchLens on the same inputs, then pass the three JSON reports to `patchlens bench compare` to write Markdown. Add `--features <path>` to a PatchLens run to write labeled rows for `scripts/fit_weights.py`, which fits the confidence and score weights shipped in `python/patchlens/data/weights.json`. / 用 `--tool patchlens` 测量同组输入，再将三份 JSON 报告交给 `patchlens bench compare` 生成 Markdown。PatchLens 运行加 `--features <路径>` 可写出带标签的特征，供 `scripts/fit_weights.py` 拟合随包发布的置信度与评分权重。[Benchmark commands and results / 基准命令与结果](docs/bench/README.md)
+Use `--tool patchlens` to measure PatchLens on the same inputs, then pass the three JSON reports to `patchlens bench compare` to write Markdown. Add `--features <path>` to a PatchLens run to write labeled rows for `scripts/fit_weights.py`, which fits the confidence and score weights shipped in `python/patchlens/data/weights.json`. / 用 `--tool patchlens` 测量同组输入，再将三份 JSON 报告交给 `patchlens bench compare` 生成 Markdown。PatchLens 运行加 `--features <路径>` 可写出带标签的特征，供 `scripts/fit_weights.py` 拟合随包发布的置信度与评分权重。
+
+Each pull request runs 10 synthetic pairs with its base commit and with its own changes, and `patchlens bench gate` fails the check when Match F1, Top-1, Top-5, Top-25 or MRR drops by more than 0.02. A self-hosted machine runs every synthetic pair nightly and publishes the results. / 每个拉取请求分别用基线提交和自身改动运行 10 对合成样本，Match F1、Top-1、Top-5、Top-25 或 MRR 任一项下降超过 0.02 时，`patchlens bench gate` 使检查失败。自托管机器每晚运行全部合成样本并发布结果。[Benchmark commands and results / 基准命令与结果](docs/bench/README.md)
 
 ## Local session workbench / 本地会话工作台
 

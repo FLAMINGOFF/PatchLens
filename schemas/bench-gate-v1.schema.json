@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens benchmark gate result v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "patchlens_version",
+    "threshold",
+    "passed",
+    "baseline",
+    "current",
+    "metrics",
+    "changed_cases",
+    "markdown"
+  ],
+  "properties": {
+    "schema": {"const": "patchlens.bench-gate/v1"},
+    "patchlens_version": {"type": "string", "minLength": 1},
+    "threshold": {"type": "number", "minimum": 0, "exclusiveMaximum": 1},
+    "passed": {"type": "boolean"},
+    "baseline": {"$ref": "#/$defs/summary"},
+    "current": {"$ref": "#/$defs/summary"},
+    "metrics": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "baseline", "current", "delta", "regressed"],
+        "properties": {
+          "name": {"enum": ["match_f1", "top_1", "top_5", "top_25", "mrr"]},
+          "baseline": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+          "current": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+          "delta": {"type": ["number", "null"], "minimum": -1, "maximum": 1},
+          "regressed": {"type": "boolean"}
+        }
+      }
+    },
+    "changed_cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target", "symbols", "case_id", "baseline", "current"],
+        "properties": {
+          "target": {"enum": ["elf-x86_64-gcc", "elf-x86_64-clang", "elf-aarch64", "pe-x64"]},
+          "symbols": {"enum": ["debug", "stripped"]},
+          "case_id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+          "baseline": {"$ref": "#/$defs/metrics"},
+          "current": {"$ref": "#/$defs/metrics"}
+        }
+      }
+    },
+    "markdown": {"type": ["string", "null"], "minLength": 1}
+  },
+  "$defs": {
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cases", "patch_cases", "match_f1", "top_1", "top_5", "top_25", "mrr", "elapsed_seconds"],
+      "properties": {
+        "cases": {"type": "integer", "minimum": 1},
+        "patch_cases": {"type": "integer", "minimum": 0},
+        "match_f1": {"type": "number", "minimum": 0, "maximum": 1},
+        "top_1": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "top_5": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "top_25": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "mrr": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "elapsed_seconds": {"type": "number", "minimum": 0}
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["match_f1", "top_1", "top_5", "top_25", "mrr"],
+      "properties": {
+        "match_f1": {"type": "number", "minimum": 0, "maximum": 1},
+        "top_1": {"type": ["boolean", "null"]},
+        "top_5": {"type": ["boolean", "null"]},
+        "top_25": {"type": ["boolean", "null"]},
+        "mrr": {"type": ["number", "null"], "minimum": 0, "maximum": 1}
+      }
+    }
+  }
+}

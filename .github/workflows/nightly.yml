@@ -1,0 +1,145 @@
+name: Nightly benchmark
+
+# Runs every synthetic pair on the self-hosted benchmark machine, compares the
+# result with the baseline run on the bench-results branch, and publishes both
+# to that branch, which GitHub Pages serves. The job runs only when the
+# repository variable PATCHLENS_NIGHTLY_BENCH is "true", so the schedule does
+# not queue work before a runner with the patchlens-bench label exists. Pull
+# requests never run on that machine.
+
+on:
+  schedule:
+    - cron: "17 16 * * *"
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Make this run the new baseline even if the gate fails
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-benchmark
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    name: Nightly benchmark
+    if: vars.PATCHLENS_NIGHTLY_BENCH == 'true'
+    runs-on: [self-hosted, linux, x64, patchlens-bench]
+    timeout-minutes: 360
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out the benchmarked commit
+        uses: actions/checkout@v6
+        with:
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: extractions/setup-just@v4
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Set the work directories
+        run: |
+          source source/scripts/ghidra-version.env
+          echo "GHIDRA_INSTALL_DIR=$RUNNER_TOOL_CACHE/patchlens-ghidra-$GHIDRA_VERSION" >> "$GITHUB_ENV"
+          echo "BENCH_DIR=$RUNNER_TEMP/patchlens-nightly" >> "$GITHUB_ENV"
+          echo "SITE_DIR=$RUNNER_TEMP/patchlens-bench-results" >> "$GITHUB_ENV"
+      - name: Install Ghidra once per version
+        run: |
+          if [ ! -d "$GHIDRA_INSTALL_DIR" ]; then
+            source/scripts/install-ghidra.sh "$GHIDRA_INSTALL_DIR"
+          fi
+      # The PE pairs read their reference RVAs from the PDBs with llvm-pdbutil.
+      - name: Find llvm-pdbutil
+        run: |
+          tool=$(command -v llvm-pdbutil || find /usr/lib -maxdepth 3 -path '/usr/lib/llvm-*/bin/llvm-pdbutil' | sort -V | tail -n 1)
+          if [ -z "$tool" ]; then
+            echo "Install LLVM so that llvm-pdbutil is available. / 请安装 LLVM，以提供 llvm-pdbutil。" >&2
+            exit 1
+          fi
+          echo "PATCHLENS_LLVM_PDBUTIL=$tool" >> "$GITHUB_ENV"
+      - name: Install PatchLens
+        working-directory: source
+        run: |
+          rustup toolchain install --no-self-update
+          uv sync --locked --python 3.12
+          uv pip install --no-index --find-links "$GHIDRA_INSTALL_DIR/Ghidra/Features/PyGhidra/pypkg/dist" pyghidra
+      - name: Build synthetic samples
+        working-directory: source
+        run: just synth "$BENCH_DIR/synth"
+      - name: Benchmark every synthetic pair with a fresh cache
+        working-directory: source
+        run: |
+          .venv/bin/python scripts/bench_suite.py bench/suites/nightly.toml "$BENCH_DIR/synth/manifest.json" \
+            --patchlens "$PWD/.venv/bin/patchlens" --cache-dir "$BENCH_DIR/cache" --out "$BENCH_DIR/results.json"
+      - name: Check out the published results
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          git init --quiet "$SITE_DIR"
+          cd "$SITE_DIR"
+          git remote add origin "https://github.com/$REPOSITORY.git"
+          if git ls-remote --exit-code --heads origin bench-results > /dev/null; then
+            git fetch --quiet --depth 1 origin bench-results
+            git checkout --quiet -b bench-results FETCH_HEAD
+          else
+            git checkout --quiet --orphan bench-results
+          fi
+      - name: Compare with the baseline run
+        id: gate
+        working-directory: source
+        run: |
+          status=0
+          if [ -f "$SITE_DIR/baseline.json" ]; then
+            .venv/bin/patchlens --json bench gate "$BENCH_DIR/results.json" --baseline "$SITE_DIR/baseline.json" \
+              --markdown "$BENCH_DIR/gate.md" > "$BENCH_DIR/gate.json" || status=$?
+            if [ -f "$BENCH_DIR/gate.md" ]; then cat "$BENCH_DIR/gate.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          else
+            echo "No baseline yet. / 尚无基线。" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - name: Publish the results
+        working-directory: source
+        env:
+          ACCEPT: ${{ inputs.baseline == true }}
+          GATE_STATUS: ${{ steps.gate.outputs.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          options=()
+          if [ "$GATE_STATUS" = 0 ] || [ "$GATE_STATUS" = 5 ]; then
+            if [ -s "$BENCH_DIR/gate.json" ]; then options+=(--gate "$BENCH_DIR/gate.json"); fi
+          fi
+          if [ ! -f "$SITE_DIR/baseline.json" ] || [ "$GATE_STATUS" = 0 ] || [ "$ACCEPT" = true ]; then
+            options+=(--baseline)
+          fi
+          .venv/bin/python scripts/bench_publish.py "$BENCH_DIR/results.json" --site "$SITE_DIR" \
+            --commit "$GITHUB_SHA" --date "$(date -u +%F)" --run-url "$RUN_URL" "${options[@]}"
+      - name: Push the results branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cd "$SITE_DIR"
+          git add --all
+          if git diff --cached --quiet; then exit 0; fi
+          GIT_AUTHOR_NAME=FLAMINGOFF GIT_AUTHOR_EMAIL=117170753+FLAMINGOFF@users.noreply.github.com \
+          GIT_COMMITTER_NAME=FLAMINGOFF GIT_COMMITTER_EMAIL=117170753+FLAMINGOFF@users.noreply.github.com \
+            git -c commit.gpgsign=false commit --quiet -m "Nightly benchmark for ${GITHUB_SHA:0:12}"
+          header=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $header" push --quiet origin HEAD:bench-results
+      - name: Fail when the gate failed
+        if: steps.gate.outputs.status != '0' && inputs.baseline != true
+        env:
+          GATE_STATUS: ${{ steps.gate.outputs.status }}
+        run: |
+          echo "The benchmark gate exited with code $GATE_STATUS. / 基准门禁退出码 $GATE_STATUS。" >&2
+          exit 1

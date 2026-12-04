@@ -12,6 +12,13 @@ import typer
 
 from patchlens import _core
 from patchlens.bench.comparison import compare_reports
+from patchlens.bench.gate import (
+    DEFAULT_THRESHOLD,
+    gate,
+    gate_json,
+    load_rows,
+    render_markdown,
+)
 from patchlens.bench.patchlens import run_patchlens
 from patchlens.bench.runner import (
     BaselineTool,
@@ -264,3 +271,130 @@ def compare(
         )
     else:
         typer.echo(target)
+
+
+def _read_documents(paths: list[Path], name: str) -> list[dict[str, Any]]:
+    documents = []
+    for path in paths:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(document, dict):
+            raise ValueError(f"{name} {path} is not a JSON object")
+        documents.append(document)
+    return documents
+
+
+@bench.command("gate")
+def gate_command(
+    ctx: typer.Context,
+    current: Annotated[
+        list[Path],
+        typer.Argument(
+            help="Current PatchLens results: bench run JSON or suite files. "
+            "当前的 PatchLens 结果：bench run JSON 或基准组文件。"
+        ),
+    ],
+    baseline: Annotated[
+        list[Path],
+        typer.Option(
+            "--baseline",
+            help="Baseline results covering the same cases. 覆盖相同样本的基线结果。",
+        ),
+    ],
+    threshold: Annotated[
+        float,
+        typer.Option(
+            help="Largest allowed drop of a summary metric, as a fraction. "
+            "汇总指标允许的最大降幅（小数）。"
+        ),
+    ] = DEFAULT_THRESHOLD,
+    markdown: Annotated[
+        Path | None,
+        typer.Option(
+            "--markdown",
+            help="Write a bilingual Markdown summary here. 写入中英文 Markdown 摘要。",
+        ),
+    ] = None,
+    json_output: Annotated[
+        bool | None,
+        typer.Option("--json/--no-json", help="Emit JSON. 输出 JSON。"),
+    ] = None,
+) -> None:
+    """Fail when a metric drops below its baseline. 指标较基线下降超过阈值时失败。"""
+    try:
+        settings = (
+            ctx.find_root()
+            .ensure_object(GlobalOptions)
+            .resolve(json_output=json_output)
+        )
+    except ConfigError as error:
+        _error("Invalid configuration", "配置无效", error)
+        raise typer.Exit(1) from error
+    if not math.isfinite(threshold) or not 0 <= threshold < 1:
+        raise typer.BadParameter(
+            "Use a threshold from 0 to below 1. 阈值须在 0 到 1 之间（不含 1）。",
+            param_hint="--threshold",
+        )
+    try:
+        inputs = [
+            path.expanduser().resolve(strict=True) for path in (*current, *baseline)
+        ]
+        target = markdown.expanduser().resolve() if markdown is not None else None
+        if target is not None and (
+            target in inputs
+            or target.exists()
+            and any(target.samefile(path) for path in inputs)
+        ):
+            raise ValueError("The Markdown path also names an input file")
+        result = gate(
+            load_rows(_read_documents(baseline, "Baseline")),
+            load_rows(_read_documents(current, "Result")),
+            threshold=threshold,
+        )
+    except (OSError, RuntimeError, ValueError) as error:
+        _error("Invalid benchmark results", "基准结果无效", error)
+        raise typer.Exit(2) from error
+    if target is not None:
+        try:
+            write_report_text(target, render_markdown(result))
+        except PatchLensError as error:
+            _error("Cannot write gate summary", "无法写入门禁摘要", error)
+            raise typer.Exit(error.exit_code) from error
+
+    if settings.json_output:
+        typer.echo(
+            json.dumps(
+                {
+                    "schema": "patchlens.bench-gate/v1",
+                    "patchlens_version": _core.version(),
+                    **gate_json(result),
+                    "markdown": str(target) if target is not None else None,
+                },
+                sort_keys=True,
+                allow_nan=False,
+            )
+        )
+    else:
+        _echo(
+            "Metric/指标\tBaseline/基线\tCurrent/当前\tChange/变化\tStatus/状态",
+            "Metric\tBaseline\tCurrent\tChange\tStatus",
+        )
+        for metric in result.metrics:
+            values = (
+                metric.name,
+                _number(metric.baseline),
+                _number(metric.current),
+                "-" if metric.delta is None else f"{metric.delta:+.4f}",
+            )
+            _echo(
+                "\t".join((*values, "regressed/下降" if metric.regressed else "ok")),
+                "\t".join((*values, "regressed" if metric.regressed else "ok")),
+            )
+    if not result.passed:
+        names = ", ".join(metric.name for metric in result.metrics if metric.regressed)
+        _echo(
+            f"Benchmark gate failed / 基准门禁未通过: {names} "
+            f"dropped by more than {threshold:.4f} / 降幅超过 {threshold:.4f}",
+            f"Benchmark gate failed: {names} dropped by more than {threshold:.4f}",
+            err=True,
+        )
+        raise typer.Exit(5)

@@ -102,6 +102,12 @@ def compare_reports(
     return _render(verified, _TEXT[lang])
 
 
+def parse_report(value: Mapping[str, object]) -> tuple[str, list[BenchmarkResult]]:
+    """Validate one v1 report and return its tool and rows sorted by case ID."""
+    tool, report = _parse_report(value)
+    return tool, list(report.rows.values())
+
+
 def _parse_report(value: Mapping[str, object]) -> tuple[str, _Report]:
     report = _object(
         value, {"schema", "patchlens_version", "tool", "rows", "summary"}, "report"
