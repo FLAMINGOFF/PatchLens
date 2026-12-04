@@ -260,6 +260,33 @@ def test_network_failure_and_bad_downloads_exit_with_code_four(tmp_path: Path) -
     assert failure.value.exit_code == 4
     assert not (tmp_path / "a").exists()
 
+    # Neither Winbindex source has the file, or neither can be reached.
+    missing = {url: body for url, body in responses.items() if url != MIRROR}
+    with pytest.raises(NotFound, match="Winbindex has no entry for clfs.sys") as gone:
+        fetch_windows(
+            CVE,
+            "clfs.sys",
+            "x64",
+            tmp_path / "a",
+            cache_dir=tmp_path / "c1",
+            transport=Replay(missing),
+        )
+    assert gone.value.exit_code == 4
+    offline: dict[str, bytes | Exception] = dict(missing)
+    offline[INDEX] = FetchError("Could not reach winbindex.m417z.com")
+    offline[MIRROR] = FetchError("HTTP 503 from raw.githubusercontent.com")
+    with pytest.raises(FetchError, match="winbindex.m417z.com.*HTTP 503") as down:
+        fetch_windows(
+            CVE,
+            "clfs.sys",
+            "x64",
+            tmp_path / "a",
+            cache_dir=tmp_path / "c1",
+            transport=Replay(offline),
+        )
+    assert down.value.exit_code == 4
+    assert not (tmp_path / "a").exists()
+
     tampered = dict(responses)
     url = next(key for key in responses if key.endswith("/clfs.sys") and "2222" in key)
     tampered[url] = responses[url] + b"\0"
