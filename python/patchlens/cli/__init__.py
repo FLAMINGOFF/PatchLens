@@ -19,6 +19,8 @@ from patchlens.cli._options import GlobalOptions
 from patchlens.cli.bench import bench
 from patchlens.config import ConfigError, Settings
 from patchlens.errors import PatchLensError
+from patchlens.reports import report as export_report
+from patchlens.reports import triage_payload
 from patchlens.session import open_session
 
 _ERROR_LABELS: dict[int, tuple[str, str]] = {
@@ -280,12 +282,7 @@ def triage(
     candidates = _invoke(settings, lambda: session.triage(advisory=advisory, llm=llm))
     visible = candidates[:top]
     if settings.json_output:
-        payload = {
-            "schema": "patchlens.triage/v1",
-            "patchlens_version": _core.version(),
-            "session": str(session.path),
-            "candidates": [asdict(candidate) for candidate in visible],
-        }
+        payload = triage_payload(session, visible)
         typer.echo(json.dumps(payload, allow_nan=False, sort_keys=True))
         return
 
@@ -302,6 +299,49 @@ def triage(
         )
         rules = ", ".join(hit.rule_id for hit in candidate.rules)
         typer.echo(f"{candidate.rank}\t{candidate.score:.4f}\t{label}\t{rules}")
+
+
+@app.command()
+def report(
+    ctx: typer.Context,
+    session_path: Annotated[
+        Path, typer.Argument(help="Local PLDB session. 本地 PLDB 会话库。")
+    ],
+    out: Annotated[Path, typer.Option("-o", "--out", help="Report path. 报告路径。")],
+    fmt: Annotated[
+        str,
+        typer.Option("-f", "--format", help="Report format html or json. 报告格式。"),
+    ] = "html",
+    json_output: Annotated[
+        bool | None, typer.Option("--json/--no-json", help="Output JSON. 输出 JSON。")
+    ] = None,
+) -> None:
+    """Write an offline report. 写出离线报告。"""
+    settings = _settings(ctx, json_output=json_output)
+    session = _invoke(
+        settings,
+        lambda: open_session(
+            session_path,
+            cache_dir=settings.cache_dir,
+            install_dir=settings.ghidra_install_dir,
+        ),
+    )
+    path = _invoke(
+        settings, lambda: export_report(session, fmt, out, lang=settings.lang)
+    )
+    if settings.verbosity > 0:
+        label = "已写入报告" if settings.lang == "zh-CN" else "Report written"
+        typer.echo(f"{label} {path}", err=True)
+    if settings.json_output:
+        payload = {
+            "schema": "patchlens.report/v1",
+            "patchlens_version": _core.version(),
+            "report": str(path),
+            "format": fmt.strip().lower(),
+        }
+        typer.echo(json.dumps(payload, sort_keys=True))
+    else:
+        typer.echo(str(path))
 
 
 @rules_cli.command("test")

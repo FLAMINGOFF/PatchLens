@@ -2,8 +2,9 @@
 
 import json
 import sqlite3
+from collections.abc import Mapping, Sequence
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -14,12 +15,18 @@ from patchlens.session import (
     _SCHEMA_VERSION,
     Candidate,
     CandidateEndpoint,
+    Session,
     _invalid,
     _read_database,
 )
-from patchlens.session._pseudocode_projects import PROJECTS_KEY, load_pseudocode
+from patchlens.session._pseudocode_projects import (
+    PROJECTS_KEY,
+    collect_project_requests,
+    decompile_project_requests,
+    load_pseudocode,
+)
 from patchlens.session._views import decode_function_view
-from patchlens.session.function_diff import FunctionDiff, PseudocodeSide
+from patchlens.session.function_diff import FunctionDiff, PseudocodeDiff, PseudocodeSide
 
 _SIDES = ("old", "new")
 _STATUS = frozenset({"ok", "timeout", "error"})
@@ -55,28 +62,14 @@ def read_function_diff(
     install_dir: Path | None,
 ) -> FunctionDiff:
     """Return the current structural view and an optional lazy pseudocode loader."""
-    match_id = match.match_id if isinstance(match, Candidate) else match
-    if type(match_id) is not int or not 0 < match_id < (1 << 63):
-        raise PatchLensError(
-            "A function match ID must be a positive SQLite integer", exit_code=1
-        )
+    match_id = _match_id(match)
     with _read_database(path) as db:
         original = _snapshot(db, path, match_id)
     if isinstance(match, Candidate):
-        for name, candidate in (("old", match.old), ("new", match.new)):
-            end = original.ends.get(name)
-            stored = (
-                CandidateEndpoint(end.name, end.rva)
-                if end
-                else CandidateEndpoint(None, None)
-            )
-            if candidate != stored:
-                raise PatchLensError(
-                    "Candidate does not describe this function match", exit_code=2
-                )
+        _check_candidate(match, original)
 
     if original.payload is None or not _missing(original):
-        return FunctionDiff.from_view(match_id, original.view)
+        return FunctionDiff.from_view(match_id, original.view, source_path=path)
 
     def pseudocode() -> _CodePair:
         try:
@@ -106,7 +99,102 @@ def read_function_diff(
                 ) from error
             raise
 
-    return FunctionDiff.from_view(match_id, original.view, load_pseudocode=pseudocode)
+    return FunctionDiff.from_view(
+        match_id, original.view, load_pseudocode=pseudocode, source_path=path
+    )
+
+
+def read_report_diffs(
+    session: Session, candidates: Sequence[Candidate], *, pseudocode: bool
+) -> list[FunctionDiff]:
+    """Read report views in candidate order and optionally resolve local pseudocode."""
+    if not candidates:
+        return []
+    path = session.path
+    originals: dict[int, _Snapshot] = {}
+    match_ids: list[int] = []
+    with _read_database(path) as db:
+        for candidate in candidates:
+            match_id = _match_id(candidate)
+            if match_id not in originals:
+                originals[match_id] = _snapshot(db, path, match_id)
+            _check_candidate(candidate, originals[match_id])
+            match_ids.append(match_id)
+        missing = {
+            match_id: _missing(snapshot)
+            for match_id, snapshot in originals.items()
+            if pseudocode and snapshot.payload is not None
+        }
+        requests = (
+            collect_project_requests(
+                path,
+                db,
+                (
+                    (originals[match_id].pair_id, side, rva)
+                    for match_id, sides in missing.items()
+                    for side, rva in sides.items()
+                ),
+            )
+            if pseudocode
+            else {}
+        )
+
+    views = {
+        match_id: FunctionDiff.from_view(match_id, snapshot.view, source_path=path)
+        for match_id, snapshot in originals.items()
+    }
+    if requests:
+        try:
+            decoded = decompile_project_requests(
+                requests, cache_dir=session.cache_dir, install_dir=session.install_dir
+            )
+            resolved: dict[int, dict[str, _Code]] = {}
+            for match_id, sides in missing.items():
+                for side, rva in sides.items():
+                    code = decoded.get((originals[match_id].pair_id, side, rva))
+                    if code is not None:
+                        _validate_code(path, code)
+                        resolved.setdefault(match_id, {})[side] = code
+            latest = _save_views(path, originals, resolved)
+        except PatchLensError as error:
+            if error.exit_code == 2:
+                raise _invalid(
+                    path, "function view became unavailable during pseudocode retrieval"
+                ) from error
+            raise
+        for match_id, snapshot in latest.items():
+            views[match_id] = replace(
+                views[match_id],
+                pseudocode=PseudocodeDiff(
+                    *_code_pair(snapshot.view),
+                    old_present="old" in snapshot.ends,
+                    new_present="new" in snapshot.ends,
+                ),
+            )
+    return [views[match_id] for match_id in match_ids]
+
+
+def _match_id(match: Candidate | int) -> int:
+    match_id = match.match_id if isinstance(match, Candidate) else match
+    if type(match_id) is not int or not 0 < match_id < (1 << 63):
+        raise PatchLensError(
+            "A function match ID must be a positive SQLite integer", exit_code=1
+        )
+    return match_id
+
+
+def _check_candidate(match: Candidate, snapshot: _Snapshot) -> None:
+    for name, candidate in (("old", match.old), ("new", match.new)):
+        end = snapshot.ends.get(name)
+        stored = (
+            CandidateEndpoint(end.name, end.rva)
+            if end
+            else CandidateEndpoint(None, None)
+        )
+        if candidate != stored:
+            raise PatchLensError(
+                "Candidate does not describe this function match", exit_code=2
+            )
 
 
 def _endpoint(path: Path, fid: object, rva: object, name: object) -> _Endpoint | None:
@@ -306,6 +394,17 @@ def _authorize_view_update(
 def _save(
     path: Path, match_id: int, original: _Snapshot, resolved: dict[str, _Code]
 ) -> _CodePair:
+    latest = _save_views(
+        path, {match_id: original}, {match_id: resolved} if resolved else {}
+    )
+    return _code_pair(latest[match_id].view)
+
+
+def _save_views(
+    path: Path,
+    originals: Mapping[int, _Snapshot],
+    resolved: Mapping[int, dict[str, _Code]],
+) -> dict[int, _Snapshot]:
     try:
         if resolved:
             with (
@@ -318,27 +417,34 @@ def _save(
                     raise _invalid(
                         path, "session version changed during pseudocode retrieval"
                     )
-                latest = _refresh(db, path, match_id, original)
-                if _merge(latest, resolved):
-                    payload = zstandard.ZstdCompressor(level=3).compress(
+                latest = {
+                    match_id: _refresh(db, path, match_id, original)
+                    for match_id, original in originals.items()
+                }
+                compressor = zstandard.ZstdCompressor(level=3)
+                db.set_authorizer(_authorize_view_update)
+                for match_id, codes in resolved.items():
+                    snapshot = latest[match_id]
+                    if not _merge(snapshot, codes):
+                        continue
+                    payload = compressor.compress(
                         json.dumps(
-                            latest.view,
+                            snapshot.view,
                             ensure_ascii=False,
                             allow_nan=False,
                             separators=(",", ":"),
                             sort_keys=True,
                         ).encode("utf-8")
                     )
-                    db.set_authorizer(_authorize_view_update)
                     result = db.execute(
                         "UPDATE function_view SET view_zst = ? WHERE match_id = ? AND view_zst = ?",
-                        (payload, match_id, latest.payload),
+                        (payload, match_id, snapshot.payload),
                     )
                     if result.rowcount != 1:
                         raise _invalid(
                             path, "function view changed during pseudocode persistence"
                         )
-                return _code_pair(latest.view)
+                return latest
     except sqlite3.DatabaseError as error:
         if (getattr(error, "sqlite_errorcode", 0) & 0xFF) not in _LOCAL_ONLY:
             raise _invalid(path, f"could not save pseudocode: {error}") from error
@@ -346,6 +452,10 @@ def _save(
         raise _invalid(path, f"could not encode pseudocode: {error}") from error
 
     with _read_database(path) as db:
-        latest = _refresh(db, path, match_id, original)
-    _merge(latest, resolved)
-    return _code_pair(latest.view)
+        latest = {
+            match_id: _refresh(db, path, match_id, original)
+            for match_id, original in originals.items()
+        }
+    for match_id, codes in resolved.items():
+        _merge(latest[match_id], codes)
+    return latest

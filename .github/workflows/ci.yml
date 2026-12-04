@@ -43,6 +43,12 @@ jobs:
       - run: just setup
       - run: just lint
       - run: just test
+      - name: Install Chromium for offline report tests
+        if: runner.os == 'Linux'
+        run: uv run --locked --no-sync playwright install --with-deps chromium
+      - name: Test the offline report in Chromium
+        if: runner.os == 'Linux'
+        run: just test-browser
       - name: Verify the native Python extension
         run: uv run --locked --no-sync python -c "import patchlens._core; print(patchlens._core.version())"
       - name: Verify the installed CLI

@@ -996,6 +996,12 @@ M1-13 研判约定
 - M1 的噪声估计用实际编辑的指令位置计算，统计落在编译器缓解措施或遥测标签块中的比例，并与已有 `diff_summary.noise_ratio` 取较大值。评分分解的噪声项保存为负贡献，五项相加为总分。JSON 报告使用 `schemas/triage-v1.schema.json`。
 - 默认变化幅度、导出距离和噪声权重分别为 0.35、0.12 和 0.30，规则项累加各规则的权重乘命中强度。变化幅度对新增 1 至 5 个块的局部编辑给足新增块系数，按编辑宽度和相对变化比例折减大范围变动，单侧关系的幅度系数为 0.25。
 
+M1-15 报告约定
+
+- `patchlens report` 用 `-f html|json` 选择文件格式，`-o` 指定路径。默认在标准输出打印生成的文件路径，`--json` 用 `schemas/report-v1.schema.json` 输出路径和格式。Python `patchlens.report(session)` 默认在会话旁生成同名 `.html`。`FunctionDiff.to_html(path)` 输出单个函数的离线视图。
+- HTML 包含会话概要、排序候选、逐函数的块与指令编辑、伪代码统一差异及已保存的备注。样式和数据全部内嵌。报告复用会话里保存的排序，按本地工程批量补齐可用的伪代码。
+- `triage --json` 保持原有字段。JSON 报告沿用 `patchlens.triage/v1` 的排序、规则证据和分数分解，另带会话概要与候选块数。会话中有备注或唯一公告时一并写入。文件只写会话名，命令行研判输出使用会话路径。
+
 命令	作用	里程碑
 patchlens fetch windows --cve <编号> --file <文件名> --arch x64 [--os <版本>] -o <目录>	拉取补丁前后两版文件和 PDB，写出 fetch.json；--os 默认取受影响的最新 Windows 11 版本	M1
 patchlens analyze <二进制> [--backend ghidra]	只做分析导出，生成或复用 PLX，打印缓存路径	M1
@@ -1023,18 +1029,17 @@ patchlens mcp	以 stdio 方式启动 MCP 服务	M3
 {
   "schema": "patchlens.triage/v1",
   "patchlens_version": "0.1.0",
-  "session": "clfs.pldb",
-  "advisory": "CVE-2026-XXXXX",
+  "session": "/work/comparison.pldb",
   "candidates": [
     {
+      "match_id": 1,
       "rank": 1,
-      "score": 0.87,
+      "score": 0.79,
       "old": {"name": "FunctionA", "rva": 74560},
       "new": {"name": "FunctionA", "rva": 74832},
-      "rules": ["generic.added-length-check"],
+      "rules": [{"rule_id": "generic.added-length-check", "strength": 1, "evidence": []}],
       "cwe": ["CWE-787"],
-      "breakdown": {"rules": 0.6, "magnitude": 0.15, "reach": 0.1, "advisory": 0.08, "noise": -0.06},
-      "blocks": {"added": 2, "removed": 0, "modified": 1}
+      "breakdown": {"rules": 0.6, "magnitude": 0.15, "reach": 0.1, "advisory": 0, "noise": -0.06}
     }
   ]
 }

@@ -8,9 +8,60 @@
     "schema": { "const": "patchlens.triage/v1" },
     "patchlens_version": { "type": "string", "minLength": 1 },
     "session": { "type": "string", "minLength": 1 },
-    "candidates": { "type": "array", "items": { "$ref": "#/$defs/candidate" } }
+    "candidates": { "type": "array", "items": { "$ref": "#/$defs/candidate" } },
+    "summary": { "$ref": "#/$defs/summary" },
+    "advisory": { "type": "string" },
+    "annotations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target", "kind", "value"],
+        "properties": {
+          "target": { "type": "string" },
+          "kind": { "type": "string" },
+          "value": { "type": "string" }
+        }
+      }
+    }
   },
   "$defs": {
+    "count": { "type": "integer", "minimum": 0 },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "pairs", "function_matches", "changed", "by_kind", "function_views"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "pairs": { "$ref": "#/$defs/count" },
+        "function_matches": { "$ref": "#/$defs/count" },
+        "changed": { "$ref": "#/$defs/count" },
+        "function_views": { "$ref": "#/$defs/count" },
+        "by_kind": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["matched", "added", "removed", "inlined", "extracted", "merged"],
+          "properties": {
+            "matched": { "$ref": "#/$defs/count" },
+            "added": { "$ref": "#/$defs/count" },
+            "removed": { "$ref": "#/$defs/count" },
+            "inlined": { "$ref": "#/$defs/count" },
+            "extracted": { "$ref": "#/$defs/count" },
+            "merged": { "$ref": "#/$defs/count" }
+          }
+        }
+      }
+    },
+    "blocks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["added", "removed", "modified"],
+      "properties": {
+        "added": { "$ref": "#/$defs/count" },
+        "removed": { "$ref": "#/$defs/count" },
+        "modified": { "$ref": "#/$defs/count" }
+      }
+    },
     "endpoint": {
       "type": "object",
       "additionalProperties": false,
@@ -54,7 +105,8 @@
         "new": { "$ref": "#/$defs/endpoint" },
         "rules": { "type": "array", "items": { "$ref": "#/$defs/hit" } },
         "cwe": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
-        "breakdown": { "$ref": "#/$defs/breakdown" }
+        "breakdown": { "$ref": "#/$defs/breakdown" },
+        "blocks": { "$ref": "#/$defs/blocks" }
       }
     }
   }

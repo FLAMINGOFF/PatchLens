@@ -1,0 +1,268 @@
+<!doctype html>
+{% macro endpoint(end, href=none) -%}
+  {% if end.name is not none or end.rva is not none %}
+    {% if href %}
+      <a href="{{ href }}"><code>{{ (end.name or text.unnamed)|forceescape }}</code></a>
+    {% else %}
+      <code>{{ (end.name or text.unnamed)|forceescape }}</code>
+    {% endif %}
+    {% if end.rva is not none %}<span class="rva">RVA <code>{{ '0x%x'|format(end.rva) }}</code></span>{% endif %}
+  {% else %}
+    <span class="muted" aria-label="{{ text.absent }}">—</span>
+  {% endif %}
+{%- endmacro %}
+{% macro edge(value) -%}
+  {% if value is not none %}
+    <code>{{ value.src_block }} → {{ value.dst_block }}</code>
+    <span class="rva">{{ text.get(value.kind, value.kind)|forceescape }}{% if value.case_idx >= 0 %} · {{ text.case }} {{ value.case_idx }}{% endif %}</span>
+  {% else %}
+    <span class="muted" aria-label="{{ text.absent }}">—</span>
+  {% endif %}
+{%- endmacro %}
+{% macro instruction(value, operands, side) -%}
+  {% if value is not none %}
+    <span class="rva">RVA <code>{{ '0x%x'|format(value.rva) }}</code></span>
+    <code class="instruction">{{ value.text|forceescape }}</code>
+    {% if side == 'old' %}
+      {% for operand in operands if operand.old is not none %}
+        <del class="operand removed"><code>{{ operand.old|forceescape }}</code></del>
+      {% endfor %}
+    {% else %}
+      {% for operand in operands if operand.new is not none %}
+        <ins class="operand added"><code>{{ operand.new|forceescape }}</code></ins>
+      {% endfor %}
+    {% endif %}
+  {% else %}
+    <span class="muted" aria-label="{{ text.absent }}">—</span>
+  {% endif %}
+{%- endmacro %}
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>{{ text.report if summary is not none else text.single }}</title>
+  <style>
+{% include 'report.css' %}
+  </style>
+</head>
+<body>
+  <a class="skip" href="#report">{{ text.skip }}</a>
+  <main id="report" tabindex="-1">
+    <header class="report-header">
+      <h1 id="report-title">{{ text.report if summary is not none else text.single }}</h1>
+      {% if session_name is not none %}
+        <p class="session-name"><span>{{ text.session }}</span> <code>{{ session_name|forceescape }}</code></p>
+      {% endif %}
+      {% if summary is not none %}
+        <nav aria-label="{{ text.sections }}">
+          <a href="#summary">{{ text.summary }}</a>
+          <a href="#candidates">{{ text.candidates }}</a>
+          {% if entries %}<a href="#functions">{{ text.functions }}</a>{% endif %}
+          {% if notes %}<a href="#annotations">{{ text.notes }}</a>{% endif %}
+        </nav>
+      {% endif %}
+    </header>
+
+    {% if summary is not none %}
+    <section id="summary" aria-labelledby="summary-title">
+      <h2 id="summary-title">{{ text.summary }}</h2>
+      <dl class="metrics">
+        <div><dt>{{ text.pairs }}</dt><dd>{{ summary.pairs }}</dd></div>
+        <div><dt>{{ text.relations }}</dt><dd>{{ summary.function_matches }}</dd></div>
+        <div><dt>{{ text.changed }}</dt><dd>{{ summary.changed }}</dd></div>
+        <div><dt>{{ text.views }}</dt><dd>{{ summary.function_views }}</dd></div>
+      </dl>
+      <dl class="relation-counts">
+        {% for kind in ('matched', 'added', 'removed', 'inlined', 'extracted', 'merged') %}
+          <div><dt>{{ text[kind] }}</dt><dd>{{ summary.by_kind[kind] }}</dd></div>
+        {% endfor %}
+      </dl>
+    </section>
+
+    <section id="candidates" aria-labelledby="candidates-title">
+      <h2 id="candidates-title">{{ text.candidates }}</h2>
+      {% if entries %}
+      <div class="table-scroll" tabindex="0" role="region" aria-labelledby="candidates-title">
+        <table class="ranking" aria-labelledby="candidates-title">
+          <thead><tr>
+            <th scope="col" class="number">{{ text.rank }}</th>
+            <th scope="col">{{ text.old_function }}</th>
+            <th scope="col">{{ text.new_function }}</th>
+            <th scope="col" class="number">{{ text.score }}</th>
+            <th scope="col">{{ text.rules }}</th>
+            <th scope="col" class="number">{{ text.changed_blocks }}</th>
+          </tr></thead>
+          <tbody>
+          {% for entry in entries if entry.candidate is not none %}
+            {% set candidate = entry.candidate %}
+            {% set anchor = '#function-' ~ entry.diff.match_id %}
+            {% set has_new = candidate.new.rva is not none or candidate.new.name is not none %}
+            <tr>
+              <th scope="row" class="number">{{ candidate.rank }}</th>
+              <td>{{ endpoint(candidate.old, none if has_new else anchor) }}</td>
+              <td>{{ endpoint(candidate.new, anchor if has_new else none) }}</td>
+              <td class="number score">{{ '%.4g'|format(candidate.score) }}</td>
+              <td>
+                {% if candidate.rules %}
+                  <ul class="rule-list">
+                    {% for rule in candidate.rules %}<li><code>{{ rule.rule_id|forceescape }}</code></li>{% endfor %}
+                  </ul>
+                {% else %}<span class="muted">—</span>{% endif %}
+              </td>
+              <td class="number">{{ entry.changed_blocks }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}<p class="muted">{{ text.empty_candidates }}</p>{% endif %}
+    </section>
+    {% endif %}
+
+    {% if entries %}
+    <section id="functions" aria-labelledby="{{ 'functions-title' if summary is not none else 'report-title' }}">
+      {% if summary is not none %}<h2 id="functions-title">{{ text.functions }}</h2>{% endif %}
+      {% for entry in entries %}
+        {% set candidate = entry.candidate %}
+        {% set diff = entry.diff %}
+        {% set body_id = 'function-' ~ diff.match_id %}
+        {% set function_name = diff.new_label or diff.old_label %}
+        {% if candidate is not none %}
+          {% set function_name = candidate.new.name or candidate.old.name or function_name %}
+        {% endif %}
+        {% set blocks = diff.blocks.added + diff.blocks.removed + diff.blocks.modified %}
+        <details class="function-detail"{% if loop.first %} open{% endif %}>
+          <summary>
+            {% if function_name is not none %}<code>{{ function_name|forceescape }}</code>
+            {% else %}<span>{{ text.function }} <span class="number">#{{ diff.match_id }}</span></span>{% endif %}
+            <span class="function-count">{{ text.changed_blocks }} <strong>{{ entry.changed_blocks }}</strong></span>
+          </summary>
+          <div id="{{ body_id }}" class="function-content">
+            {% if candidate is none and (diff.old_label is not none or diff.new_label is not none) %}
+            <dl class="function-endpoints">
+              {% for label, name in ((text.old_function, diff.old_label), (text.new_function, diff.new_label)) %}
+                <div><dt>{{ label }}</dt><dd>
+                  {% if name is not none %}<code>{{ name|forceescape }}</code>
+                  {% else %}<span class="muted" aria-label="{{ text.absent }}">—</span>{% endif %}
+                </dd></div>
+              {% endfor %}
+            </dl>
+            {% endif %}
+            {% if candidate is not none %}
+            <section class="detail-section" aria-labelledby="{{ body_id }}-score">
+              <h3 id="{{ body_id }}-score">{{ text.breakdown }}</h3>
+              <dl class="score-terms">
+                {% for term in ('rules', 'magnitude', 'reach', 'advisory', 'noise') %}
+                  <div><dt>{{ text[term] }}</dt><dd>{{ '%.6g'|format(candidate.breakdown[term]) }}</dd></div>
+                {% endfor %}
+              </dl>
+              {% if candidate.cwe %}<p class="cwe"><strong>{{ text.cwe }}</strong> <code>{{ candidate.cwe|join(', ')|forceescape }}</code></p>{% endif %}
+            </section>
+            {% endif %}
+
+            <section class="detail-section" aria-labelledby="{{ body_id }}-blocks">
+              <h3 id="{{ body_id }}-blocks">{{ text.block_changes }}</h3>
+              {% if blocks %}
+              <div class="table-scroll" tabindex="0" role="region" aria-labelledby="{{ body_id }}-blocks">
+                <table aria-labelledby="{{ body_id }}-blocks">
+                  <thead><tr><th scope="col">{{ text.change }}</th><th scope="col">{{ text.old_block }}</th><th scope="col">{{ text.new_block }}</th><th scope="col" class="number">{{ text.cost }}</th></tr></thead>
+                  <tbody>
+                  {% for block in blocks %}
+                    <tr>
+                      <th scope="row" class="{{ block.status }}">{{ text[block.status] }}</th>
+                      <td><code>{{ block.old if block.old is not none else '—' }}</code></td>
+                      <td><code>{{ block.new if block.new is not none else '—' }}</code></td>
+                      <td class="number">{{ '%.4g'|format(block.cost) if block.cost is not none else '—' }}</td>
+                    </tr>
+                  {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+              {% else %}<p class="muted">{{ text.empty_blocks }}</p>{% endif %}
+            </section>
+
+            {% if diff.edges %}
+            <section class="detail-section" aria-labelledby="{{ body_id }}-edges">
+              <h3 id="{{ body_id }}-edges">{{ text.edge_changes }}</h3>
+              <div class="table-scroll" tabindex="0" role="region" aria-labelledby="{{ body_id }}-edges">
+                <table aria-labelledby="{{ body_id }}-edges">
+                  <thead><tr><th scope="col">{{ text.change }}</th><th scope="col">{{ text.old_edge }}</th><th scope="col">{{ text.new_edge }}</th></tr></thead>
+                  <tbody>
+                  {% for change in diff.edges %}
+                    <tr><th scope="row" class="{{ change.kind }}">{{ text[change.kind] }}</th><td>{{ edge(change.old) }}</td><td>{{ edge(change.new) }}</td></tr>
+                  {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            {% endif %}
+
+            <section class="detail-section" aria-labelledby="{{ body_id }}-instructions">
+              <h3 id="{{ body_id }}-instructions">{{ text.instruction_changes }}</h3>
+              {% if diff.insns %}
+              <div class="table-scroll" tabindex="0" role="region" aria-labelledby="{{ body_id }}-instructions">
+                <table class="instruction-table" aria-labelledby="{{ body_id }}-instructions">
+                  <thead><tr><th scope="col">{{ text.change }}</th><th scope="col">{{ text.old_instruction }}</th><th scope="col">{{ text.new_instruction }}</th></tr></thead>
+                  <tbody>
+                  {% for change in diff.insns %}
+                    <tr>
+                      <th scope="row" class="{{ change.kind }}">{{ text[change.kind] }}</th>
+                      <td>{{ instruction(change.old, change.operands, 'old') }}</td>
+                      <td>{{ instruction(change.new, change.operands, 'new') }}</td>
+                    </tr>
+                  {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+              {% else %}<p class="muted">{{ text.empty_insns }}</p>{% endif %}
+            </section>
+
+            <section class="detail-section" aria-labelledby="{{ body_id }}-pseudocode">
+              <h3 id="{{ body_id }}-pseudocode">{{ text.pseudocode }}</h3>
+              {% set old_status = 'absent' if candidate is not none and candidate.old.rva is none and candidate.old.name is none else entry.old_status %}
+              {% set new_status = 'absent' if candidate is not none and candidate.new.rva is none and candidate.new.name is none else entry.new_status %}
+              <dl class="code-status">
+                <div><dt>{{ text.old_pseudocode }}</dt><dd>{{ text[old_status] }}</dd></div>
+                <div><dt>{{ text.new_pseudocode }}</dt><dd>{{ text[new_status] }}</dd></div>
+              </dl>
+              {% if entry.code %}
+              <pre tabindex="0" aria-labelledby="{{ body_id }}-pseudocode"><code>
+              {%- for line in entry.code.splitlines(keepends=true) -%}
+                {%- if line.startswith(('@@', '--- ', '+++ ')) -%}
+                  <span class="diff-header">{{ line|forceescape }}</span>
+                {%- elif line.startswith('+') -%}
+                  <span class="diff-added">{{ line|forceescape }}</span>
+                {%- elif line.startswith('-') -%}
+                  <span class="diff-removed">{{ line|forceescape }}</span>
+                {%- else -%}{{ line|forceescape }}{%- endif -%}
+              {%- endfor -%}
+              </code></pre>
+              {% elif old_status in ('ok', 'absent') and new_status in ('ok', 'absent') %}
+                <p class="muted">{{ text.empty_pseudocode }}</p>
+              {% else %}<p class="muted">{{ text.missing_pseudocode }}</p>{% endif %}
+            </section>
+          </div>
+        </details>
+      {% endfor %}
+    </section>
+    {% endif %}
+
+    {% if notes %}
+    <section id="annotations" aria-labelledby="annotations-title">
+      <h2 id="annotations-title">{{ text.notes }}</h2>
+      <div class="table-scroll" tabindex="0" role="region" aria-labelledby="annotations-title">
+        <table aria-labelledby="annotations-title">
+          <thead><tr><th scope="col">{{ text.target }}</th><th scope="col">{{ text.kind }}</th><th scope="col">{{ text.note }}</th></tr></thead>
+          <tbody>
+          {% for target, kind, value in notes %}
+            <tr><th scope="row"><code>{{ target|forceescape }}</code></th><td>{{ kind|forceescape }}</td><td class="note">{{ value|forceescape }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {% endif %}
+  </main>
+</body>
+</html>

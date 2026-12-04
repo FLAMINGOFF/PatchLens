@@ -2,8 +2,9 @@
 
 import math
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import unified_diff
+from pathlib import Path
 from threading import Lock
 from typing import Literal, TypeAlias, TypeVar, cast, get_args
 
@@ -181,6 +182,17 @@ class FunctionDiff:
     edges: tuple[EdgeChange, ...]
     insns: tuple[InstructionEdit, ...]
     pseudocode: PseudocodeDiff
+    source_path: Path | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
+    old_label: str | None = field(default=None, kw_only=True)
+    new_label: str | None = field(default=None, kw_only=True)
+
+    def to_html(self, path: str | Path, *, lang: str = "en") -> Path:
+        """Write this function's changes to a single offline HTML file."""
+        from patchlens.reports import write_function_html
+
+        return write_function_html(self, path, lang=lang)
 
     @classmethod
     def from_view(
@@ -189,6 +201,7 @@ class FunctionDiff:
         view: Mapping[str, object],
         *,
         load_pseudocode: PseudocodeLoader | None = None,
+        source_path: Path | None = None,
     ) -> "FunctionDiff":
         """Read the public diff from a decoded v1 function view."""
         if not {"old", "new", "diff"} <= view.keys():
@@ -225,7 +238,28 @@ class FunctionDiff:
             blocks, edges, insns = _one_sided(old, "removed")
         else:
             blocks, edges, insns = BlockChanges(), (), ()
-        return cls(match_id, blocks, edges, insns, pseudocode)
+        return cls(
+            match_id,
+            blocks,
+            edges,
+            insns,
+            pseudocode,
+            source_path=source_path,
+            old_label=_side_label(old),
+            new_label=_side_label(new),
+        )
+
+
+def _side_label(side: Mapping[str, object] | None) -> str | None:
+    function = side.get("function") if side is not None else None
+    if isinstance(function, Mapping):
+        name = function.get("name")
+        if isinstance(name, str) and name:
+            return name
+        rva = function.get("entry_rva")
+        if type(rva) is int and rva >= 0:
+            return f"0x{rva:x}"
+    return None
 
 
 def _block_changes(edits: Iterator[BlockChange]) -> BlockChanges:

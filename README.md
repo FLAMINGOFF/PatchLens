@@ -73,6 +73,15 @@ print(function.pseudocode.unified())
 
 The first pseudocode request uses the matching local Ghidra analysis project and applies a 30-second timeout per function. Writable sessions save their results for later use. You can pass `cache_dir` to `patchlens.open()` when opening a session created with a custom cache directory. The two pseudocode sides report `ok`, `timeout`, `error`, or `unavailable`.
 
+## Export a comparison report
+
+```sh
+patchlens report comparison.pldb -f html -o comparison.html
+patchlens report comparison.pldb -f json -o comparison.json
+```
+
+Open the HTML file locally to review candidates and their block, instruction, and pseudocode changes. Use `patchlens.report(session)` to write HTML beside the session from Python, or `function.to_html("function.html")` for one function. `just test-browser` checks the offline report in Playwright Chromium. [JSON report format](schemas/triage-v1.schema.json)
+
 ## Test structural rules
 
 From a project checkout, run the five built-in rules against their positive and negative examples. Each example compares a pair of small synthetic PLX fixtures through the native matcher and differ.

@@ -11,6 +11,7 @@ requires-python = ">=3.11,<3.14"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
+    "jinja2>=3.1.6,<4",
     "pyelftools>=0.33",
     "PyYAML>=6.0.3,<7",
     "typer>=0.29.3",
@@ -24,6 +25,7 @@ patchlens = "patchlens.cli:app"
 dev = [
     "jsonschema>=4.26.0",
     "mypy",
+    "playwright>=1.57,<2",
     "pytest",
     "ruff",
     "types-jsonschema>=4.26.0.20261006",
@@ -74,10 +76,11 @@ mypy_path = "python"
 files = ["python", "scripts", "tests", "testdata/synth"]
 
 [tool.pytest.ini_options]
-addopts = "-m 'not (ghidra or network or ida or binja)'"
+addopts = "-m 'not (ghidra or network or ida or binja or browser)'"
 pythonpath = ["."]
 testpaths = ["tests"]
 markers = [
+    "browser: requires a local Playwright Chromium runtime",
     "ghidra: requires Ghidra and Java",
     "network: requires access to an external service",
     "ida: requires a licensed IDA installation",

@@ -16,6 +16,20 @@ FIXTURES = ROOT / "testdata" / "fixtures" / "rules"
 SCHEMA = ROOT / "schemas" / "triage-v1.schema.json"
 
 
+def test_design_triage_example_uses_the_published_schema() -> None:
+    design = (ROOT / "docs/design/patchlens-design.md").read_text(encoding="utf-8")
+    _, marker, sample = design.partition("下面是 triage --json 的例子：\n")
+    assert marker
+    example, _ = json.JSONDecoder().raw_decode(sample.lstrip())
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    Draft202012Validator(schema).validate(example)
+    for candidate in example["candidates"]:
+        assert candidate["score"] == pytest.approx(
+            math.fsum(candidate["breakdown"].values())
+        )
+        assert candidate["breakdown"]["advisory"] == 0
+
+
 @pytest.fixture
 def sample_session(tmp_path: Path) -> Path:
     old = tmp_path / "old.plx"
@@ -49,10 +63,12 @@ def test_triage_json_top_only_limits_stdout(sample_session: Path) -> None:
 
     assert result.exit_code == 0, result.output
     report = json.loads(result.stdout)
+    assert set(report) == {"schema", "patchlens_version", "session", "candidates"}
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
     Draft202012Validator(schema).validate(report)
     (top,) = report["candidates"]
+    assert "blocks" not in top
     assert Path(report["session"]) == sample_session.resolve()
     assert top["rank"] == 1 and top["new"]["name"] == "patchlens_case"
     assert top["rules"][0]["rule_id"] == "generic.feature-flag"

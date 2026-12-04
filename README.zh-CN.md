@@ -71,6 +71,15 @@ print(function.pseudocode.unified())
 
 首次请求伪代码时会使用对应的本地 Ghidra 分析工程，单函数超时为 30 秒。可写会话会保存结果，供之后读取。重新打开使用自定义缓存目录创建的会话时，可将 `cache_dir` 传给 `patchlens.open()`。两侧的伪代码状态分别为 `ok`、`timeout`、`error` 或 `unavailable`。
 
+## 导出对比报告
+
+```sh
+patchlens report comparison.pldb -f html -o comparison.html
+patchlens report comparison.pldb -f json -o comparison.json
+```
+
+在本地打开 HTML 文件，即可查看候选及其基本块、指令和伪代码变化。可用 `patchlens.report(session)` 在会话旁生成 HTML，也可用 `function.to_html("function.html")` 导出单个函数。`just test-browser` 用 Playwright Chromium 检查离线报告。[JSON 报告格式](schemas/triage-v1.schema.json)
+
 ## 测试结构规则
 
 在项目检出目录中运行五条内置规则的正例与反例。每个用例都通过原生匹配器和差异计算对比一对小型合成 PLX 夹具。

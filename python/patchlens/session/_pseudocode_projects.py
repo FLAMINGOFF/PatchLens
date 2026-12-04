@@ -4,9 +4,10 @@ import json
 import re
 import sqlite3
 from collections import defaultdict
+from collections.abc import Iterable
 from contextlib import closing
 from pathlib import Path
-from typing import TypedDict
+from typing import TypeAlias, TypedDict
 
 from patchlens.backends.base import BackendError, SymbolConfig
 from patchlens.backends.ghidra import GhidraBackend
@@ -16,6 +17,8 @@ from patchlens.session import _invalid, _read_database
 PROJECTS_KEY = "pseudocode_projects"
 DEFAULT_DECOMPILE_TIMEOUT_S = 30
 _HASH = re.compile(r"[0-9a-f]{64}")
+PseudocodeRequest: TypeAlias = tuple[int, str, int]
+ProjectRequests: TypeAlias = dict[tuple[str, str, str], set[PseudocodeRequest]]
 
 
 class ProjectReference(TypedDict):
@@ -64,59 +67,64 @@ def capture_project(
     return {"key": key, "analysis_options": analysis_options}
 
 
-def _references(
-    path: Path, pair_id: int, missing: dict[str, int]
-) -> dict[tuple[str, str, str], dict[str, int]]:
-    with _read_database(path) as connection:
-        row = connection.execute(
-            "SELECT value FROM meta WHERE key = ?", (PROJECTS_KEY,)
-        ).fetchone()
-        if row is None:
-            return {}
-        digests = dict(
-            connection.execute(
-                "SELECT side, sha256 FROM side WHERE pair_id = ?", (pair_id,)
-            )
-        )
+def collect_project_requests(
+    path: Path, connection: sqlite3.Connection, missing: Iterable[PseudocodeRequest]
+) -> ProjectRequests:
+    """Group requested session endpoints by exact project within a read snapshot."""
+    by_pair: dict[int, set[tuple[str, int]]] = defaultdict(set)
+    for pair_id, side, rva in missing:
+        by_pair[pair_id].add((side, rva))
+    if not by_pair:
+        return {}
+    row = connection.execute(
+        "SELECT value FROM meta WHERE key = ?", (PROJECTS_KEY,)
+    ).fetchone()
+    if row is None:
+        return {}
     try:
         projects = json.loads(row[0])
         if not isinstance(projects, dict):
             raise ValueError("expected a project map")
-        pair = projects.get(str(pair_id), {})
-        if not isinstance(pair, dict):
-            raise ValueError("expected a map of side projects")
-        work: dict[tuple[str, str, str], dict[str, int]] = defaultdict(dict)
-        for side, rva in missing.items():
-            source = pair.get(side)
-            if source is None:
-                continue
-            digest = digests.get(side)
-            if (
-                not isinstance(source, dict)
-                or not isinstance(source.get("key"), str)
-                or not _HASH.fullmatch(source["key"])
-                or not isinstance(source.get("analysis_options"), str)
-                or not source["analysis_options"]
-                or not isinstance(digest, str)
-                or not _HASH.fullmatch(digest)
-            ):
-                raise ValueError(f"invalid project reference for {side}")
-            work[digest, source["key"], source["analysis_options"]][side] = rva
+        work: ProjectRequests = defaultdict(set)
+        for pair_id, sides in sorted(by_pair.items()):
+            pair = projects.get(str(pair_id), {})
+            if not isinstance(pair, dict):
+                raise ValueError("expected a map of side projects")
+            digests = dict(
+                connection.execute(
+                    "SELECT side, sha256 FROM side WHERE pair_id = ?", (pair_id,)
+                )
+            )
+            for side, rva in sorted(sides):
+                source = pair.get(side)
+                if source is None:
+                    continue
+                digest = digests.get(side)
+                if (
+                    not isinstance(source, dict)
+                    or not isinstance(source.get("key"), str)
+                    or not _HASH.fullmatch(source["key"])
+                    or not isinstance(source.get("analysis_options"), str)
+                    or not source["analysis_options"]
+                    or not isinstance(digest, str)
+                    or not _HASH.fullmatch(digest)
+                ):
+                    raise ValueError(f"invalid project reference for {side}")
+                work[digest, source["key"], source["analysis_options"]].add(
+                    (pair_id, side, rva)
+                )
     except (ValueError, TypeError, RecursionError) as error:
         raise _invalid(path, str(error)) from error
     return work
 
 
-def load_pseudocode(
-    path: Path,
-    pair_id: int,
-    missing: dict[str, int],
+def decompile_project_requests(
+    requests: ProjectRequests,
     *,
     cache_dir: Path | None,
     install_dir: Path | None,
-) -> dict[str, dict[str, str | None]]:
-    """Decompile requested functions against their exact local cache projects."""
-    requests = _references(path, pair_id, missing)
+) -> dict[PseudocodeRequest, dict[str, str | None]]:
+    """Decompile each project once and distribute the rows to session endpoints."""
     if not requests:
         return {}
     if cache_dir is None or install_dir is None:
@@ -130,8 +138,8 @@ def load_pseudocode(
     if not backend.available():
         return {}
 
-    result: dict[str, dict[str, str | None]] = {}
-    for (digest, key, options), sides in requests.items():
+    result: dict[PseudocodeRequest, dict[str, str | None]] = {}
+    for (digest, key, options), endpoints in sorted(requests.items()):
         if not (backend.cache_dir / "ghidra" / digest / key / "analysis.gpr").is_file():
             continue
         try:
@@ -139,11 +147,34 @@ def load_pseudocode(
                 digest,
                 key,
                 options,
-                sorted(set(sides.values())),
+                sorted({rva for _, _, rva in endpoints}),
                 timeout_s=DEFAULT_DECOMPILE_TIMEOUT_S,
             )
         except BackendError:
             continue
-        for side, rva in sides.items():
-            result[side] = decoded.get(rva, {"status": "error", "text": None})
+        for endpoint in sorted(endpoints):
+            result[endpoint] = decoded.get(
+                endpoint[2], {"status": "error", "text": None}
+            )
     return result
+
+
+def load_pseudocode(
+    path: Path,
+    pair_id: int,
+    missing: dict[str, int],
+    *,
+    cache_dir: Path | None,
+    install_dir: Path | None,
+) -> dict[str, dict[str, str | None]]:
+    """Decompile the requested sides of one function match."""
+    with _read_database(path) as connection:
+        requests = collect_project_requests(
+            path, connection, ((pair_id, side, rva) for side, rva in missing.items())
+        )
+    return {
+        side: code
+        for (_, side, _), code in decompile_project_requests(
+            requests, cache_dir=cache_dir, install_dir=install_dir
+        ).items()
+    }

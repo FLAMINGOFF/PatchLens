@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens report command result v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "patchlens_version", "report", "format"],
+  "properties": {
+    "schema": { "const": "patchlens.report/v1" },
+    "patchlens_version": { "type": "string", "minLength": 1 },
+    "report": { "type": "string", "minLength": 1 },
+    "format": { "enum": ["html", "json"] }
+  }
+}
