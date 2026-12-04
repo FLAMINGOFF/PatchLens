@@ -11,6 +11,7 @@ from typing import TypeAlias, TypedDict
 
 from patchlens.backends.base import BackendError, SymbolConfig
 from patchlens.backends.ghidra import GhidraBackend
+from patchlens.backends.ghidra._decompile import SessionCode
 from patchlens.config import ConfigError, resolve_settings
 from patchlens.session import _invalid, _read_database
 
@@ -123,7 +124,7 @@ def decompile_project_requests(
     *,
     cache_dir: Path | None,
     install_dir: Path | None,
-) -> dict[PseudocodeRequest, dict[str, str | None]]:
+) -> dict[PseudocodeRequest, SessionCode]:
     """Decompile each project once and distribute the rows to session endpoints."""
     if not requests:
         return {}
@@ -138,7 +139,7 @@ def decompile_project_requests(
     if not backend.available():
         return {}
 
-    result: dict[PseudocodeRequest, dict[str, str | None]] = {}
+    result: dict[PseudocodeRequest, SessionCode] = {}
     for (digest, key, options), endpoints in sorted(requests.items()):
         if not (backend.cache_dir / "ghidra" / digest / key / "analysis.gpr").is_file():
             continue
@@ -166,7 +167,7 @@ def load_pseudocode(
     *,
     cache_dir: Path | None,
     install_dir: Path | None,
-) -> dict[str, dict[str, str | None]]:
+) -> dict[str, SessionCode]:
     """Decompile the requested sides of one function match."""
     with _read_database(path) as connection:
         requests = collect_project_requests(

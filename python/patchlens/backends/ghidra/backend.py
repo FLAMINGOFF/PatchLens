@@ -20,9 +20,11 @@ from patchlens.backends.base import (
 from patchlens.backends.ghidra._decompile import (
     DecompileRequest,
     FunctionCode,
+    SessionCode,
     read_plx,
     read_results,
     requested_rvas,
+    session_code,
     write_plx,
 )
 from patchlens.plx.cache import cache_metadata, export_cached, file_sha256
@@ -302,8 +304,8 @@ class GhidraBackend:
         rvas: list[int],
         *,
         timeout_s: int,
-    ) -> dict[int, dict[str, str | None]]:
-        """Return pseudocode from a saved project without changing its cache files."""
+    ) -> dict[int, SessionCode]:
+        """Return pseudocode and line spans without changing the saved project."""
         rvas = requested_rvas(rvas, timeout_s)
         if not rvas:
             return {}
@@ -313,11 +315,9 @@ class GhidraBackend:
             analysis_options,
             rvas,
             timeout_s=timeout_s,
-            include_ast=False,
+            include_ast=True,
         )
-        return {
-            row["rva"]: {"status": row["status"], "text": row["text"]} for row in result
-        }
+        return {row["rva"]: session_code(row) for row in result}
 
     def _decompile_batch(
         self,

@@ -1,11 +1,9 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { candidateName } from "../candidateTable";
-import { getCfg } from "../sessionApi";
 import type { Candidate } from "../sessionApi";
-import type { CfgResponse } from "./graph";
 
-const CfgView = lazy(() => import("./CfgView"));
+const Workspace = lazy(() => import("../review/Workspace"));
 
 export function CfgDialog({
   candidate,
@@ -18,31 +16,19 @@ export function CfgDialog({
 }) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [cfg, setCfg] = useState<CfgResponse | null>();
-  const matchId = candidate.match_id;
 
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    const controller = new AbortController();
     element.showModal();
-    void getCfg(matchId, token, controller.signal).then(
-      (result) => {
-        if (!controller.signal.aborted) setCfg(result);
-      },
-      () => {
-        if (!controller.signal.aborted) setCfg(null);
-      },
-    );
     return () => {
-      controller.abort();
       if (element.open) element.close();
     };
-  }, [matchId, token]);
+  }, []);
 
   const loading = (
     <p className="cfg-dialog-state" role="status">
-      {t("cfg.loading")}
+      {t("review.loading")}
     </p>
   );
   return (
@@ -50,7 +36,7 @@ export function CfgDialog({
       className="cfg-dialog"
       ref={dialog}
       onClose={onClose}
-      aria-label={t("cfg.title")}
+      aria-label={t("review.title")}
     >
       <div className="cfg-dialog-header">
         <h2>
@@ -64,17 +50,9 @@ export function CfgDialog({
           {t("cfg.close")}
         </button>
       </div>
-      {cfg === null ? (
-        <p role="alert" className="cfg-dialog-state">
-          {t("cfg.error")}
-        </p>
-      ) : cfg ? (
-        <Suspense fallback={loading}>
-          <CfgView cfg={cfg} />
-        </Suspense>
-      ) : (
-        loading
-      )}
+      <Suspense fallback={loading}>
+        <Workspace candidate={candidate} token={token} />
+      </Suspense>
     </dialog>
   );
 }

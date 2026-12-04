@@ -75,11 +75,21 @@ class InstructionEdit:
 
 
 @dataclass(frozen=True, slots=True)
+class PseudocodeLine:
+    """A one-based pseudocode line with an inclusive range of token RVAs."""
+
+    line: int
+    min_rva: int
+    max_rva: int
+
+
+@dataclass(frozen=True, slots=True)
 class PseudocodeSide:
     """The stored or lazily resolved outcome for one function endpoint."""
 
     status: PseudocodeStatus
     text: str | None = None
+    lines: tuple[PseudocodeLine, ...] = ()
 
     @classmethod
     def from_view(cls, value: object) -> "PseudocodeSide":
@@ -89,13 +99,39 @@ class PseudocodeSide:
         record = _record(value, "pseudocode")
         status = _pseudocode_status(record.get("status"))
         text = record.get("text")
+        text = _text(text, "pseudocode text") if text is not None else None
+        lines = _pseudocode_lines(record.get("lines", []), text)
         if status == "ok":
             if text is None:
                 return cls("unavailable")
-            return cls(status, _text(text, "pseudocode text"))
+            return cls(status, text, lines)
         if text is not None:
             raise _invalid("only successful pseudocode can include text")
         return cls(status)
+
+
+def _pseudocode_lines(value: object, text: str | None) -> tuple[PseudocodeLine, ...]:
+    if not isinstance(value, list):
+        raise _invalid("expected an array for pseudocode lines")
+    if not value:
+        return ()
+    if text is None:
+        raise _invalid("pseudocode lines require successful text")
+    last_line = len(text.splitlines())
+    lines: list[PseudocodeLine] = []
+    previous = (0, 0, 0)
+    for row in _rows(value, "pseudocode line"):
+        if row.keys() != {"line", "min_rva", "max_rva"}:
+            raise _invalid("invalid pseudocode line record")
+        line = _integer(row["line"], "pseudocode line number", minimum=1)
+        lower = _integer(row["min_rva"], "pseudocode minimum RVA")
+        upper = _integer(row["max_rva"], "pseudocode maximum RVA")
+        span = (line, lower, upper)
+        if not previous < span or line > last_line or lower > upper:
+            raise _invalid("invalid pseudocode line order or range")
+        lines.append(PseudocodeLine(line, lower, upper))
+        previous = span
+    return tuple(lines)
 
 
 PseudocodeLoader: TypeAlias = Callable[[], tuple[PseudocodeSide, PseudocodeSide]]
@@ -138,6 +174,11 @@ class PseudocodeDiff:
                 )
                 self._load = None
             return self._sides
+
+    @property
+    def present(self) -> tuple[bool, bool]:
+        """Return whether the relation has an old and a new endpoint."""
+        return self._present
 
     @property
     def old(self) -> PseudocodeSide:

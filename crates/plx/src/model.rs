@@ -103,6 +103,16 @@ pub struct Pseudocode {
     pub text_zst: Option<Vec<u8>>,
 }
 
+/// An addressed leaf token on a one-based pseudocode line.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PseudocodeLine {
+    pub line: i64,
+    /// Inclusive lower address bound.
+    pub min_rva: i64,
+    /// Inclusive upper address bound.
+    pub max_rva: i64,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Tag {
     pub function_id: FuncId,

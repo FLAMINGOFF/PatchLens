@@ -2,7 +2,7 @@ use std::path::Path;
 
 use plx::{
     Block, Call, CallGraph, Edge, FuncId, FunctionChunk, FunctionDetail, FunctionInfo, Instruction,
-    IrSummary, Issue, Plx, Program, Reference, Tag,
+    IrSummary, Issue, Plx, Program, PseudocodeLine, Reference, Tag,
 };
 use proptest::prelude::*;
 use rusqlite::{Connection, params};
@@ -422,6 +422,59 @@ fn reads_the_handwritten_three_function_fixture() {
     let bulk = plx.all_details().unwrap();
     assert_eq!(bulk.len(), 3);
     assert_eq!(bulk[2], detail);
+}
+
+#[test]
+fn reads_only_unique_valid_addressed_ast_leaves_with_pseudocode() {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("minimal.plx");
+    let writer = write_minimal_fixture(&path);
+    writer
+        .execute_batch(
+            "INSERT INTO pseudocode VALUES (1, 'ok', X'01'), (2, 'timeout', NULL), (3, 'ok', NULL);
+             INSERT INTO ast_node VALUES
+              (1, 1, NULL, 'group', NULL, 1, 0, 2),
+              (1, 5, 1, 'token', NULL, 1, 2, 2),
+              (1, 3, 1, 'token', NULL, 1, 0, 0),
+              (1, 4, 1, 'token', NULL, 1, 2, 2),
+              (1, 6, 1, 'token', NULL, 2, 0, 1),
+              (1, 7, 1, 'token', NULL, NULL, 0, 0),
+              (1, 8, 1, 'token', NULL, 1, 1, NULL),
+              (1, 9, 1, 'token', NULL, 0, 0, 0),
+              (1, 10, 1, 'token', NULL, 1, 2, 1),
+              (1, 11, 1, 'token', NULL, 1, -1, 1),
+              (1, 12, 1, 'token', NULL, 'invalid', 0, 0),
+              (2, 5, NULL, 'group', NULL, 1, 4, 9),
+              (2, 6, 5, 'token', NULL, 1, 4, 9),
+              (3, 1, NULL, 'token', NULL, 1, 16, 21);",
+        )
+        .unwrap();
+    let plx = Plx::open(&path).unwrap();
+    let lines = plx.pseudocode_lines().unwrap();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        lines[&FuncId(1)],
+        [
+            PseudocodeLine {
+                line: 1,
+                min_rva: 0,
+                max_rva: 0,
+            },
+            PseudocodeLine {
+                line: 1,
+                min_rva: 2,
+                max_rva: 2,
+            },
+            PseudocodeLine {
+                line: 2,
+                min_rva: 0,
+                max_rva: 1,
+            },
+        ],
+    );
+
+    writer.execute_batch("DROP TABLE ast_node").unwrap();
+    assert!(plx.pseudocode_lines().unwrap().is_empty());
 }
 
 #[test]

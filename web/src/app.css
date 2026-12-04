@@ -486,7 +486,7 @@ tbody tr:hover {
   font-size: 0.79rem;
 }
 .cfg-dialog {
-  width: min(76rem, calc(100% - 1.5rem));
+  width: min(113rem, calc(100% - 1.5rem));
   max-height: calc(100% - 1.5rem);
   padding: clamp(0.75rem, 2.5vw, 1.6rem);
   border: 1px solid var(--border);

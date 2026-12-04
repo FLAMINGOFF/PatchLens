@@ -13,6 +13,7 @@ from patchlens.errors import PatchLensError
 from patchlens.plx import create_plx
 from patchlens.session import CandidateEndpoint, Session, _function_views, open_session
 from patchlens.session._views import decode_function_view
+from patchlens.session.function_diff import PseudocodeLine
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "testdata/fixtures/rules"
 _OLD = {"status": "ok", "text": "unsigned value(void) {\n    return 1;\n}\n"}
@@ -117,6 +118,69 @@ def test_legacy_missing_text_is_retried_while_stored_timeout_is_preserved(
     assert loader.call_args.args[2] == {"old": view["old"]["function"]["entry_rva"]}
     saved = _view(session, match_id)
     assert (saved["old"]["pseudocode"], saved["new"]["pseudocode"]) == (_OLD, _TIMEOUT)
+
+
+def test_explicit_resolution_enriches_identical_legacy_text_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _session(tmp_path)
+    match_id = _match_id(session)
+    view = _view(session, match_id)
+    view["old"]["pseudocode"] = _OLD
+    view["new"]["pseudocode"] = _TIMEOUT
+    _store(session, match_id, view)
+    start = view["old"]["function"]["entry_rva"]
+    mapped = {**_OLD, "lines": [{"line": 2, "min_rva": start, "max_rva": start}]}
+    loader = Mock(return_value={"old": mapped})
+    monkeypatch.setattr(_function_views, "load_pseudocode", loader)
+
+    saved_view = _function_views.read_stored_view(session.path, match_id)
+    assert not _function_views.stored_pseudocode(saved_view).old.lines
+    assert session.function_diff(match_id).pseudocode.old.text == _OLD["text"]
+    loader.assert_not_called()
+
+    updated = _function_views.resolve_pseudocode(
+        session.path,
+        match_id,
+        cache_dir=session.cache_dir,
+        install_dir=session.install_dir,
+    )
+    assert updated.present == (True, True)
+    assert updated.old.text == _OLD["text"]
+    assert updated.old.lines == (PseudocodeLine(2, start, start),)
+    assert updated.new.status == "timeout"
+    loader.assert_called_once_with(
+        session.path,
+        1,
+        {"old": start},
+        cache_dir=session.cache_dir,
+        install_dir=session.install_dir,
+    )
+    assert _view(session, match_id)["old"]["pseudocode"] == mapped
+    assert _function_views.resolve_pseudocode(session.path, match_id).old == updated.old
+    assert loader.call_count == 1
+
+
+def test_explicit_mapping_does_not_replace_different_existing_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _session(tmp_path)
+    match_id = _match_id(session)
+    view = _view(session, match_id)
+    view["old"]["pseudocode"] = _OLD
+    view["new"]["pseudocode"] = _TIMEOUT
+    _store(session, match_id, view)
+    original = session.path.read_bytes()
+    loader = Mock(
+        return_value={
+            "old": {**_NEW, "lines": [{"line": 2, "min_rva": 48, "max_rva": 48}]}
+        }
+    )
+    monkeypatch.setattr(_function_views, "load_pseudocode", loader)
+    code = _function_views.resolve_pseudocode(session.path, match_id)
+    loader.assert_called_once()
+    assert code.old.text == _OLD["text"] and not code.old.lines
+    assert session.path.read_bytes() == original
 
 
 def test_persistence_merges_independent_concurrent_pseudocode(

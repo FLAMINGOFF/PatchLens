@@ -25,8 +25,67 @@ export interface Candidate {
   module?: string | null;
   score: number;
   breakdown: Record<string, number>;
-  rules: { rule_id: string }[];
+  rules: {
+    rule_id: string;
+    strength?: number;
+    evidence?: Record<string, unknown>[];
+  }[];
+  cwe?: string[];
   blocks: { added: number; removed: number; modified: number } | null;
+}
+
+export interface InstructionRow {
+  block: string;
+  rva: number;
+  text: string;
+}
+
+export interface PseudocodeLine {
+  line: number;
+  min_rva: number;
+  max_rva: number;
+}
+
+export interface PseudocodeSide {
+  status: "ok" | "unavailable" | "timeout" | "error";
+  text: string | null;
+  lines: PseudocodeLine[];
+}
+
+export interface SidePair<T> {
+  old: T | null;
+  new: T | null;
+}
+
+export interface PseudocodeResponse extends SidePair<PseudocodeSide> {
+  unified: string;
+}
+
+export interface CallNode {
+  id: string;
+  name: string | null;
+  rva: number | null;
+  depth: number;
+}
+
+export interface CallGraph {
+  nodes: CallNode[];
+  edges: { source: string; target: string }[];
+  complete: boolean;
+}
+
+export const verdicts = ["undecided", "confirmed", "rejected"] as const;
+export type Verdict = (typeof verdicts)[number];
+export type AnnotationInput =
+  { kind: "note"; value: string } | { kind: "verdict"; value: Verdict };
+
+export interface Annotation {
+  id: number;
+  target: string;
+  kind: string;
+  value: string;
+  author: string | null;
+  created_at: string;
 }
 
 export interface CandidateCollection {
@@ -49,7 +108,7 @@ async function request<T>(
   url: string,
   token: string,
   signal: AbortSignal,
-  path?: string,
+  post?: { body?: object },
 ): Promise<T> {
   const headers = new Headers({ Authorization: `Bearer ${token}` });
   const init: RequestInit = {
@@ -58,10 +117,12 @@ async function request<T>(
     cache: "no-store",
     redirect: "error",
   };
-  if (path !== undefined) {
-    headers.set("Content-Type", "application/json");
+  if (post) {
     init.method = "POST";
-    init.body = JSON.stringify({ path });
+    if (post.body) {
+      headers.set("Content-Type", "application/json");
+      init.body = JSON.stringify(post.body);
+    }
   }
   const response = await fetch(url, init);
   if (!response.ok) {
@@ -85,11 +146,89 @@ export async function getSession(
 }
 
 export function openSession(path: string, token: string, signal: AbortSignal) {
-  return request<SessionOverview>("/api/session", token, signal, path);
+  return request<SessionOverview>("/api/session", token, signal, {
+    body: { path },
+  });
 }
 
 export function getCfg(matchId: number, token: string, signal: AbortSignal) {
   return request<CfgResponse>(`/api/functions/${matchId}/cfg`, token, signal);
+}
+
+export function getInstructions(
+  matchId: number,
+  token: string,
+  signal: AbortSignal,
+) {
+  return request<SidePair<InstructionRow[]>>(
+    `/api/functions/${matchId}/instructions`,
+    token,
+    signal,
+  );
+}
+
+export function getPseudocode(
+  matchId: number,
+  token: string,
+  signal: AbortSignal,
+) {
+  return request<PseudocodeResponse>(
+    `/api/functions/${matchId}/pseudocode`,
+    token,
+    signal,
+  );
+}
+
+export function resolvePseudocode(
+  matchId: number,
+  token: string,
+  signal: AbortSignal,
+) {
+  return request<PseudocodeResponse>(
+    `/api/functions/${matchId}/pseudocode`,
+    token,
+    signal,
+    {},
+  );
+}
+
+export function getCallGraph(
+  matchId: number,
+  hops: number,
+  token: string,
+  signal: AbortSignal,
+) {
+  return request<SidePair<CallGraph>>(
+    `/api/functions/${matchId}/callgraph?hops=${hops}`,
+    token,
+    signal,
+  );
+}
+
+export function getAnnotations(
+  matchId: number,
+  token: string,
+  signal: AbortSignal,
+) {
+  return request<Annotation[]>(
+    `/api/functions/${matchId}/annotations`,
+    token,
+    signal,
+  );
+}
+
+export function saveAnnotation(
+  matchId: number,
+  annotation: AnnotationInput,
+  token: string,
+  signal: AbortSignal,
+) {
+  return request<Annotation>(
+    `/api/functions/${matchId}/annotations`,
+    token,
+    signal,
+    { body: annotation },
+  );
 }
 
 export async function getCandidates(

@@ -11,7 +11,7 @@ use std::path::Path;
 
 use differ::FunctionDiff;
 use matcher::MatchResult;
-use plx::{FuncId, FunctionDetail, PlxError, Program, Pseudocode};
+use plx::{FuncId, FunctionDetail, PlxError, Program, Pseudocode, PseudocodeLine};
 use rusqlite::Connection;
 use thiserror::Error;
 
@@ -33,6 +33,13 @@ pub struct PairInput<'a> {
     pub path: Option<&'a str>,
     pub old: SideInput<'a>,
     pub new: SideInput<'a>,
+}
+
+type PseudocodeLines = BTreeMap<FuncId, Vec<PseudocodeLine>>;
+
+struct PairPseudocodeLines<'a> {
+    old: &'a PseudocodeLines,
+    new: &'a PseudocodeLines,
 }
 
 #[derive(Debug, Error)]
@@ -61,7 +68,18 @@ pub fn write_session(
     config_json: &str,
 ) -> Result<(), PldbError> {
     let config = Config::parse(config_json)?;
-    write_configured(path, pair, result, diffs, &config.json)
+    let empty = BTreeMap::new();
+    write_configured(
+        path,
+        pair,
+        result,
+        diffs,
+        &config.json,
+        PairPseudocodeLines {
+            old: &empty,
+            new: &empty,
+        },
+    )
 }
 
 fn write_configured(
@@ -70,6 +88,7 @@ fn write_configured(
     result: &MatchResult,
     diffs: &[FunctionDiff],
     config_json: &str,
+    lines: PairPseudocodeLines<'_>,
 ) -> Result<(), PldbError> {
     let parent = path
         .parent()
@@ -87,7 +106,15 @@ fn write_configured(
             transaction.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
                 row.get(0)
             })?;
-        writer::populate(&transaction, pair, result, diffs, config_json, &created_at)?;
+        writer::populate(
+            &transaction,
+            pair,
+            result,
+            diffs,
+            config_json,
+            &created_at,
+            lines,
+        )?;
         transaction.commit()?;
         connection.close().map_err(|(_, error)| error)?;
     }

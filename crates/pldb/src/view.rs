@@ -8,8 +8,8 @@ use differ::{
 };
 use matcher::Evidence;
 use plx::{
-    Block, Call, Edge, FunctionChunk, FunctionDetail, Instruction, Program, Pseudocode, Reference,
-    Tag,
+    Block, Call, Edge, FunctionChunk, FunctionDetail, Instruction, Program, Pseudocode,
+    PseudocodeLine, Reference, Tag,
 };
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
@@ -135,6 +135,8 @@ struct Side<'a> {
 struct PseudocodeView<'a> {
     status: &'a str,
     text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lines: Option<Rows<'a, PseudocodeLine>>,
 }
 
 #[derive(Serialize)]
@@ -155,11 +157,17 @@ pub(crate) fn encode(
     diff: Option<&FunctionDiff>,
     old_code: Option<&Pseudocode>,
     new_code: Option<&Pseudocode>,
+    old_lines: &[PseudocodeLine],
+    new_lines: &[PseudocodeLine],
 ) -> Result<Vec<u8>, PldbError> {
     let view = View {
         schema: VIEW_SCHEMA,
-        old: old.map(|detail| side(detail, old_code)).transpose()?,
-        new: new.map(|detail| side(detail, new_code)).transpose()?,
+        old: old
+            .map(|detail| side(detail, old_code, old_lines))
+            .transpose()?,
+        new: new
+            .map(|detail| side(detail, new_code, new_lines))
+            .transpose()?,
         diff: diff.map(|diff| Diff {
             old: diff.old.0,
             new: diff.new.0,
@@ -178,6 +186,7 @@ pub(crate) fn encode(
 fn side<'a>(
     detail: &'a FunctionDetail,
     code: Option<&'a Pseudocode>,
+    lines: &'a [PseudocodeLine],
 ) -> Result<Side<'a>, PldbError> {
     let function = &detail.function;
     Ok(Side {
@@ -255,11 +264,14 @@ fn side<'a>(
                 "op_hist": summary.op_hist,
             })
         }),
-        pseudocode: code.map(pseudocode).transpose()?,
+        pseudocode: code.map(|code| pseudocode(code, lines)).transpose()?,
     })
 }
 
-fn pseudocode(code: &Pseudocode) -> io::Result<PseudocodeView<'_>> {
+fn pseudocode<'a>(
+    code: &'a Pseudocode,
+    lines: &'a [PseudocodeLine],
+) -> io::Result<PseudocodeView<'a>> {
     let text = match (code.status.as_str(), code.text_zst.as_deref()) {
         ("ok", Some(bytes)) => {
             let mut text = String::new();
@@ -274,10 +286,25 @@ fn pseudocode(code: &Pseudocode) -> io::Result<PseudocodeView<'_>> {
             ));
         }
     };
+    let lines = text
+        .as_deref()
+        .filter(|_| !lines.is_empty())
+        .and_then(|text| {
+            let line_count = text.lines().count();
+            let end = lines.partition_point(|span| {
+                usize::try_from(span.line).is_ok_and(|line| line <= line_count)
+            });
+            (end > 0).then_some(Rows(&lines[..end], pseudocode_line))
+        });
     Ok(PseudocodeView {
         status: &code.status,
         text,
+        lines,
     })
+}
+
+fn pseudocode_line(span: &PseudocodeLine) -> Value {
+    json!({ "line": span.line, "min_rva": span.min_rva, "max_rva": span.max_rva })
 }
 
 fn hex_bytes(bytes: &[u8]) -> String {
@@ -502,6 +529,8 @@ mod tests {
                 Some(&diff),
                 Some(&old_code),
                 Some(&new_code),
+                &[],
+                &[],
             )
             .unwrap()
         };
@@ -539,7 +568,7 @@ mod tests {
     #[test]
     fn missing_sides_and_code_are_null_and_invalid_code_fails() {
         let detail = fixture(1);
-        let view = decode(&encode(None, Some(&detail), None, None, None).unwrap());
+        let view = decode(&encode(None, Some(&detail), None, None, None, &[], &[]).unwrap());
         assert!(view["old"].is_null());
         assert!(view["diff"].is_null());
         assert!(view["new"]["pseudocode"].is_null());
@@ -552,13 +581,13 @@ mod tests {
                 status: "ok".into(),
                 text_zst: Some(data),
             };
-            assert!(encode(None, Some(&detail), None, None, Some(&bad)).is_err());
+            assert!(encode(None, Some(&detail), None, None, Some(&bad), &[], &[]).is_err());
         }
         let bad = Pseudocode {
             status: "unknown".into(),
             text_zst: None,
         };
-        assert!(encode(None, Some(&detail), None, None, Some(&bad)).is_err());
+        assert!(encode(None, Some(&detail), None, None, Some(&bad), &[], &[]).is_err());
     }
 
     #[test]

@@ -11,7 +11,13 @@ from fastapi.testclient import TestClient
 from patchlens import _core
 from patchlens.plx import create_plx
 from patchlens.server import create_app
+from patchlens.server import read as server_read
 from patchlens.session import Session, _function_views, open_session
+from patchlens.session.function_diff import (
+    PseudocodeDiff,
+    PseudocodeLine,
+    PseudocodeSide,
+)
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "testdata/fixtures/rules"
 _SIGNED_BLOCK = -((1 << 53) + 17)
@@ -265,8 +271,8 @@ def test_pseudocode_returns_saved_or_unavailable_without_writes(
     response = client.get(f"/api/functions/{patch}/pseudocode")
     assert response.status_code == 200
     body = response.json()
-    assert body["old"] == {"status": "ok", "text": _OLD}
-    assert body["new"] == {"status": "ok", "text": _NEW}
+    assert body["old"] == {"status": "ok", "text": _OLD, "lines": []}
+    assert body["new"] == {"status": "ok", "text": _NEW, "lines": []}
     assert "+    if (v < 33)" in body["unified"]
 
     helper = _match_id(session, "CountValue")
@@ -274,12 +280,42 @@ def test_pseudocode_returns_saved_or_unavailable_without_writes(
     assert response.status_code == 200
     assert response.json() == {
         "match_id": helper,
-        "old": {"status": "unavailable", "text": None},
-        "new": {"status": "timeout", "text": None},
+        "old": {"status": "unavailable", "text": None, "lines": []},
+        "new": {"status": "timeout", "text": None, "lines": []},
         "unified": "",
     }
     decompile.assert_not_called()
     assert session.path.read_bytes() == before
+
+
+def test_pseudocode_post_resolves_local_mappings_explicitly(
+    session: Session, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    match_id = _match_id(session, "patchlens_case")
+    endpoint = f"/api/functions/{match_id}/pseudocode"
+    resolve = Mock(
+        return_value=PseudocodeDiff(
+            PseudocodeSide("ok", _OLD, (PseudocodeLine(2, 4480, 4481),)),
+            PseudocodeSide("ok", _NEW, (PseudocodeLine(2, 4480, 4482),)),
+        )
+    )
+    monkeypatch.setattr(server_read, "resolve_pseudocode", resolve)
+
+    assert client.get(endpoint).json()["new"]["lines"] == []
+    resolve.assert_not_called()
+
+    response = client.post(endpoint)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["old"]["lines"] == [{"line": 2, "min_rva": 4480, "max_rva": 4481}]
+    assert body["new"]["lines"] == [{"line": 2, "min_rva": 4480, "max_rva": 4482}]
+    assert "+    if (v < 33)" in body["unified"]
+    resolve.assert_called_once_with(
+        session.path,
+        match_id,
+        cache_dir=session.cache_dir,
+        install_dir=session.install_dir,
+    )
 
 
 def test_cfg_preserves_signed_block_ids_and_missing_sides(

@@ -1,8 +1,10 @@
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 import pytest
+from jsonschema import Draft202012Validator
 
 PLDB_SCHEMA = Path(__file__).resolve().parents[1] / "schemas" / "pldb-v1.sql"
 
@@ -34,3 +36,19 @@ def test_pldb_v1_pair_sides() -> None:
             sqlite3.IntegrityError, match="FOREIGN KEY constraint failed"
         ):
             session.execute(insert_side, (2, "old", "c" * 64))
+
+
+def test_optional_pseudocode_lines_schema() -> None:
+    schema_path = PLDB_SCHEMA.with_suffix(".schema.json")
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    validator = Draft202012Validator(
+        {"$defs": schema["$defs"], "$ref": "#/$defs/Pseudocode"}
+    )
+    code = {"status": "ok", "text": "void fixture(void) {}\n"}
+    first = {"line": 1, "min_rva": 16, "max_rva": 18}
+    second = {"line": 1, "min_rva": 128, "max_rva": 128}
+    validator.validate(code)
+    validator.validate({**code, "lines": [first, second]})
+    assert not validator.is_valid({**code, "lines": [{**first, "line": 0}]})
+    assert not validator.is_valid({**code, "text": None, "lines": [first]})
+    assert not validator.is_valid({"status": "timeout", "text": None, "lines": [first]})

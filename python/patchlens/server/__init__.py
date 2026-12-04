@@ -41,6 +41,7 @@ def create_app(
 ) -> FastAPI:
     """Create an isolated app and generate an access token for this instance."""
     from patchlens.server.annotations import annotation_router
+    from patchlens.server.detail import detail_router
     from patchlens.server.read import read_router
 
     bearer = HTTPBearer(auto_error=False, scheme_name="PatchLensToken")
@@ -100,6 +101,7 @@ def create_app(
         return JSONResponse({"detail": detail}, status_code=status)
 
     app.include_router(read_router())
+    app.include_router(detail_router())
     app.include_router(annotation_router())
 
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)

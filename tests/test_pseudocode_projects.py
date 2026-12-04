@@ -7,6 +7,7 @@ import pytest
 from jsonschema import Draft202012Validator
 from patchlens import diff
 from patchlens import open as open_session
+from patchlens.backends.ghidra._decompile import AstRow, session_code
 from patchlens.errors import PatchLensError
 from patchlens.plx import create_plx
 from patchlens.session import _pseudocode_projects as projects
@@ -15,6 +16,40 @@ from patchlens.session._views import decode_function_view
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "testdata/fixtures/rules/added-length-check-new.sql"
 KEY = "4" * 64
+
+
+def test_session_code_preserves_disjoint_addressed_leaf_token_spans() -> None:
+    entries = [
+        (None, 1, 64, 500),
+        (0, 2, 64, 500),
+        (1, 2, 80, 81),
+        (1, 2, 450, 451),
+        (1, 2, 80, 81),
+        (0, 3, 250, None),
+        (0, 4, 320, 321),
+    ]
+    nodes: list[AstRow] = [
+        {
+            "id": index,
+            "parent": parent,
+            "kind": "token",
+            "label": None,
+            "line": line,
+            "min_rva": lower,
+            "max_rva": upper,
+        }
+        for index, (parent, line, lower, upper) in enumerate(entries)
+    ]
+    text = "void sample(void) {\n  local();\n}\n"
+    mapped = session_code({"status": "ok", "text": text, "nodes": nodes, "rva": 64})
+    assert mapped == {
+        "status": "ok",
+        "text": text,
+        "lines": [
+            {"line": 2, "min_rva": 80, "max_rva": 81},
+            {"line": 2, "min_rva": 450, "max_rva": 451},
+        ],
+    }
 
 
 def _cached_comparison(tmp_path: Path) -> tuple[Path, Path, str]:

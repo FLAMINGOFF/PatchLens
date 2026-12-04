@@ -1032,6 +1032,12 @@ M2-03 并排控制流图约定
 - 只折叠两侧都未变化的长直链，保留分支和有变化的块。并集节点数或任一侧原始块数达到 1,000 时使用 PixiJS WebGL 渲染。交互基准用合成图度量实际绘制帧数。
 - 构建后的前端资源同时包含独立的报告查看器。HTML 报告内联查看器、样式和会话图数据，可在断网环境下使用。
 
+M2-04 差异联动与人工研判约定
+
+- `GET /api/functions/{match_id}/instructions` 返回两侧已保存的完整指令行，供 CodeMirror 计算差异。控制流图的选择使用原始块 ID，匹配的指令行及对应侧的伪代码行同步高亮。
+- 函数视图的 `pseudocode.lines` 可保存已验证的 Ghidra 记号范围。每项记录 1 起算的 `line` 和包含两端的 `min_rva`、`max_rva`，同一行可以保留多段地址。`GET /api/functions/{match_id}/pseudocode` 读取现有数据。需要从本地分析工程补齐时，操作员可调用同路径的 `POST`。旧会话的文本仍可读取，无映射时返回空范围。
+- `GET /api/functions/{match_id}/callgraph?hops=1` 从选定函数读取两侧已保存的内部调用关系，支持 1 至 3 跳。每侧最多返回 128 个节点和 512 条边，达到上限或缺少所需记录时返回 `complete: false`。假设卡片展示当前候选的规则证据。备注和人工结论继续通过会话库的标注接口保存。
+
 命令	作用	里程碑
 patchlens fetch windows --cve <编号> --file <文件名> --arch x64 [--os <版本>] -o <目录>	拉取补丁前后两版文件和 PDB，写出 fetch.json；--os 默认取受影响的最新 Windows 11 版本	M1
 patchlens analyze <二进制> [--backend ghidra]	只做分析导出，生成或复用 PLX，打印缓存路径	M1

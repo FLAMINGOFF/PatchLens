@@ -2,7 +2,15 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { buildUnionGraph, layoutUnionGraph } from "./graph";
-import type { CfgResponse, LaidOutGraph, LaidOutNode, Point } from "./graph";
+import type {
+  BlockID,
+  BlockStatus,
+  CfgBlock,
+  CfgResponse,
+  LaidOutGraph,
+  LaidOutNode,
+  Point,
+} from "./graph";
 import { createCanvasRenderer, darkGraphTheme, palette } from "./renderer";
 import type { GraphRenderer } from "./renderer";
 import {
@@ -23,6 +31,24 @@ const marks = {
   modified: "~",
   unchanged: "=",
 } as const;
+
+export interface CfgSelection {
+  id: string;
+  status: BlockStatus;
+  old: readonly CfgBlock[];
+  new: readonly CfgBlock[];
+}
+
+export interface CfgFocus {
+  side: Side;
+  block: BlockID;
+}
+
+interface CfgViewProps {
+  cfg: CfgResponse;
+  focus?: CfgFocus;
+  onSelection?: (selection: CfgSelection) => void;
+}
 
 interface Drag extends Point {
   id: number;
@@ -147,9 +173,10 @@ function GraphStage({
   layout,
   cfg,
   large,
-}: {
+  focus,
+  onSelection,
+}: CfgViewProps & {
   layout: LaidOutGraph;
-  cfg: CfgResponse;
   large: boolean;
 }) {
   const { t } = useTranslation();
@@ -310,30 +337,59 @@ function GraphStage({
     return () => element.removeEventListener("wheel", wheel);
   }, [zoom]);
 
-  function select(id: string) {
-    selection.current = id;
-    setSelected(id);
-    draw();
-  }
+  const select = useCallback(
+    (id: string) => {
+      selection.current = id;
+      setSelected(id);
+      const node =
+        onSelection && layout.nodes.find((candidate) => candidate.id === id);
+      if (node && onSelection) {
+        onSelection({
+          id,
+          status: node.status,
+          old: node.oldBlocks,
+          new: node.newBlocks,
+        });
+      }
+      draw();
+    },
+    [draw, layout.nodes, onSelection],
+  );
 
-  function reveal(node: LaidOutNode) {
-    const current = view.current;
-    const bounds = size.current;
-    if (!current || !bounds) return;
-    if (
-      current.x + node.x * current.scale >= 0 &&
-      current.y + node.y * current.scale >= 0 &&
-      current.x + (node.x + node.width) * current.scale <= bounds.paneWidth &&
-      current.y + (node.y + node.height) * current.scale <= bounds.height
-    )
-      return;
-    view.current = {
-      ...current,
-      x: bounds.paneWidth / 2 - (node.x + node.width / 2) * current.scale,
-      y: bounds.height / 2 - (node.y + node.height / 2) * current.scale,
-    };
-    draw();
-  }
+  const reveal = useCallback(
+    (node: LaidOutNode) => {
+      const current = view.current;
+      const bounds = size.current;
+      if (!current || !bounds) return;
+      if (
+        current.x + node.x * current.scale >= 0 &&
+        current.y + node.y * current.scale >= 0 &&
+        current.x + (node.x + node.width) * current.scale <= bounds.paneWidth &&
+        current.y + (node.y + node.height) * current.scale <= bounds.height
+      )
+        return;
+      view.current = {
+        ...current,
+        x: bounds.paneWidth / 2 - (node.x + node.width / 2) * current.scale,
+        y: bounds.height / 2 - (node.y + node.height / 2) * current.scale,
+      };
+      draw();
+    },
+    [draw],
+  );
+
+  useEffect(() => {
+    if (!focus) return;
+    const node = layout.nodes.find((candidate) =>
+      sideBlocks(candidate, focus.side).some(
+        (block) => block.id === focus.block,
+      ),
+    );
+    if (node) {
+      select(node.id);
+      reveal(node);
+    }
+  }, [focus, layout.nodes, select, reveal]);
 
   function moveSelection(step: number) {
     if (!changedNodes.length) return;
@@ -586,7 +642,7 @@ function GraphStage({
   );
 }
 
-export function CfgView({ cfg }: { cfg: CfgResponse }) {
+export function CfgView({ cfg, focus, onSelection }: CfgViewProps) {
   const { t } = useTranslation();
   const [result, setResult] = useState<{
     source: CfgResponse;
@@ -646,6 +702,8 @@ export function CfgView({ cfg }: { cfg: CfgResponse }) {
       layout={result.graph}
       cfg={cfg}
       large={large}
+      focus={focus}
+      onSelection={onSelection}
     />
   );
 }

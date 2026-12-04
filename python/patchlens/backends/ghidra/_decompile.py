@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, TypedDict, cast
+from typing import Literal, NotRequired, TypedDict, cast
 
 import zstandard
 
@@ -31,6 +31,18 @@ class FunctionCode(TypedDict):
     status: Literal["ok", "timeout", "error"]
     text: str | None
     nodes: list[AstRow]
+
+
+class CodeLine(TypedDict):
+    line: int
+    min_rva: int
+    max_rva: int
+
+
+class SessionCode(TypedDict):
+    status: Literal["ok", "timeout", "error"]
+    text: str | None
+    lines: NotRequired[list[CodeLine]]
 
 
 class DecompileRequest(TypedDict):
@@ -165,6 +177,33 @@ def read_results(
         ):
             raise ValueError("invalid unsuccessful function result")
     return cast(list[FunctionCode], result)
+
+
+def session_code(result: FunctionCode) -> SessionCode:
+    """Project the decompiler's addressed leaf tokens onto their printed lines."""
+    status, text = result["status"], result["text"]
+    if status != "ok" or text is None:
+        return {"status": status, "text": text}
+    nodes = result["nodes"]
+    parents = {node["parent"] for node in nodes}
+    spans: set[tuple[int, int, int]] = set()
+    last_line = len(text.splitlines())
+    for node in nodes:
+        if node["id"] in parents:
+            # Group bounds summarize multiple lines and do not belong to one line.
+            continue
+        line, lower, upper = node["line"], node["min_rva"], node["max_rva"]
+        if line is None or line > last_line or lower is None or upper is None:
+            continue
+        spans.add((line, lower, upper))
+    return {
+        "status": status,
+        "text": text,
+        "lines": [
+            {"line": line, "min_rva": start, "max_rva": end}
+            for line, start, end in sorted(spans)
+        ],
+    }
 
 
 def _authorize_append(

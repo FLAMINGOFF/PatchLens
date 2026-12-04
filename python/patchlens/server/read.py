@@ -10,13 +10,18 @@ from patchlens.errors import PatchLensError
 from patchlens.rules.model import RuleHit
 from patchlens.server._dependencies import MatchIdParam, SessionParam
 from patchlens.session import CandidateEndpoint, Session, open_session
-from patchlens.session._function_views import read_stored_view, stored_pseudocode
+from patchlens.session._function_views import (
+    read_stored_view,
+    resolve_pseudocode,
+    stored_pseudocode,
+)
 from patchlens.session.function_diff import (
     BlockStatus,
     EdgeEditKind,
     FunctionDiff,
     InsnEditKind,
     OperandEdit,
+    PseudocodeDiff,
     PseudocodeSide,
 )
 from patchlens.session.triage import CandidateBlocks, read_saved_candidates
@@ -165,6 +170,16 @@ class PseudocodeResponse(BaseModel):
     unified: str
 
 
+def _pseudocode_response(match_id: int, code: PseudocodeDiff) -> PseudocodeResponse:
+    old_present, new_present = code.present
+    return PseudocodeResponse(
+        match_id=match_id,
+        old=code.old if old_present else None,
+        new=code.new if new_present else None,
+        unified=code.unified(),
+    )
+
+
 def _graph(value: object) -> ControlFlowGraph | None:
     if value is None:
         return None
@@ -309,12 +324,19 @@ def read_router() -> APIRouter:
     ) -> PseudocodeResponse:
         """Return saved pseudocode statuses and unified diff without decompiling."""
         snapshot = read_stored_view(session.path, match_id)
-        code = stored_pseudocode(snapshot)
-        return PseudocodeResponse(
-            match_id=match_id,
-            old=code.old if "old" in snapshot.ends else None,
-            new=code.new if "new" in snapshot.ends else None,
-            unified=code.unified(),
+        return _pseudocode_response(match_id, stored_pseudocode(snapshot))
+
+    @router.post("/functions/{match_id}/pseudocode")
+    def load_pseudocode(
+        match_id: MatchIdParam, session: SessionParam
+    ) -> PseudocodeResponse:
+        """Resolve and store local pseudocode line ranges on explicit request."""
+        code = resolve_pseudocode(
+            session.path,
+            match_id,
+            cache_dir=session.cache_dir,
+            install_dir=session.install_dir,
         )
+        return _pseudocode_response(match_id, code)
 
     return router

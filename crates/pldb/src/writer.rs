@@ -9,7 +9,7 @@ use plx::{Edge, FuncId, FunctionDetail};
 use rusqlite::{Statement, Transaction, params};
 use serde_json::Value;
 
-use crate::{PairInput, PldbError, SideInput, view};
+use crate::{PairInput, PairPseudocodeLines, PldbError, SideInput, view};
 
 type Functions<'a> = BTreeMap<FuncId, &'a FunctionDetail>;
 const EXPORTED_FUNCTION_FLAG: i64 = 64;
@@ -50,6 +50,7 @@ pub(crate) fn populate(
     diffs: &[FunctionDiff],
     config_json: &str,
     created_at: &str,
+    lines: PairPseudocodeLines<'_>,
 ) -> Result<(), PldbError> {
     let mut meta = tx.prepare("INSERT INTO meta (key, value) VALUES (?1, ?2)")?;
     for (key, value) in [
@@ -157,9 +158,19 @@ pub(crate) fn populate(
         if changed || diff.is_some_and(|diff| diff.layout_only) {
             let old_code = row.old.and_then(|fid| pair.old.pseudocode.get(&fid));
             let new_code = row.new.and_then(|fid| pair.new.pseudocode.get(&fid));
+            let old_lines = row.old.and_then(|fid| lines.old.get(&fid));
+            let new_lines = row.new.and_then(|fid| lines.new.get(&fid));
             details.view.execute(params![
                 id,
-                view::encode(old, new, diff, old_code, new_code)?
+                view::encode(
+                    old,
+                    new,
+                    diff,
+                    old_code,
+                    new_code,
+                    old_lines.map_or(&[], Vec::as_slice),
+                    new_lines.map_or(&[], Vec::as_slice),
+                )?
             ])?;
         }
     }

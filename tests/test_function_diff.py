@@ -273,3 +273,18 @@ def test_unknown_pseudocode_status_is_a_validation_error() -> None:
     with pytest.raises(PatchLensError, match="invalid pseudocode status") as failure:
         PseudocodeSide.from_view({"status": "unknown", "text": None})
     assert failure.value.exit_code == 5
+
+
+@pytest.mark.parametrize(
+    "spans",
+    [
+        [{"line": 0, "min_rva": 1, "max_rva": 1}],
+        [{"line": 2, "min_rva": 1, "max_rva": 1}],
+        [{"line": 1, "min_rva": 2, "max_rva": 1}],
+        [{"line": 1, "min_rva": 0, "max_rva": 2**63}],
+        [{"line": 1, "min_rva": 1, "max_rva": 2}] * 2,
+    ],
+)
+def test_invalid_pseudocode_line_spans_fail_validation(spans: object) -> None:
+    with pytest.raises(PatchLensError, match="pseudocode"):
+        PseudocodeSide.from_view({"status": "ok", "text": "return;\n", "lines": spans})

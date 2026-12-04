@@ -10,6 +10,7 @@ from typing import Any
 
 import zstandard
 
+from patchlens.backends.ghidra._decompile import SessionCode
 from patchlens.errors import PatchLensError
 from patchlens.session import (
     _SCHEMA_VERSION,
@@ -32,7 +33,6 @@ _SIDES = ("old", "new")
 _STATUS = frozenset({"ok", "timeout", "error"})
 _LOCAL_ONLY = {sqlite3.SQLITE_READONLY, sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_PERM}
 _View = dict[str, Any]
-_Code = dict[str, str | None]
 _CodePair = tuple[PseudocodeSide, PseudocodeSide]
 
 
@@ -71,32 +71,10 @@ def read_function_diff(
         return FunctionDiff.from_view(match_id, original.view, source_path=path)
 
     def pseudocode() -> _CodePair:
-        try:
-            with _read_database(path) as db:
-                current = _refresh(db, path, match_id, original)
-            missing = _missing(current)
-            if not missing:
-                return _code_pair(current.view)
-            resolved = load_pseudocode(
-                path,
-                current.pair_id,
-                missing,
-                cache_dir=cache_dir,
-                install_dir=install_dir,
-            )
-            if resolved.keys() - missing.keys():
-                raise _invalid(
-                    path, "pseudocode response includes an unrequested function"
-                )
-            for item in resolved.values():
-                _validate_code(path, item)
-            return _save(path, match_id, current, resolved)
-        except PatchLensError as error:
-            if error.exit_code == 2:
-                raise _invalid(
-                    path, "function view became unavailable during pseudocode retrieval"
-                ) from error
-            raise
+        current = _resolve_snapshot(
+            path, match_id, original, cache_dir=cache_dir, install_dir=install_dir
+        )
+        return _code_pair(current.view)
 
     return FunctionDiff.from_view(
         match_id, original.view, load_pseudocode=pseudocode, source_path=path
@@ -117,6 +95,65 @@ def stored_pseudocode(snapshot: _Snapshot) -> PseudocodeDiff:
         old_present="old" in snapshot.ends,
         new_present="new" in snapshot.ends,
     )
+
+
+def resolve_pseudocode(
+    path: Path,
+    match_id: int,
+    *,
+    cache_dir: Path | None = None,
+    install_dir: Path | None = None,
+) -> PseudocodeDiff:
+    """Use the matching local project to fill missing code or legacy line spans."""
+    original = read_stored_view(path, match_id)
+    if original.payload is None or not _missing(original, include_lines=True):
+        return stored_pseudocode(original)
+    current = _resolve_snapshot(
+        path,
+        match_id,
+        original,
+        cache_dir=cache_dir,
+        install_dir=install_dir,
+        include_lines=True,
+    )
+    return stored_pseudocode(current)
+
+
+def _resolve_snapshot(
+    path: Path,
+    match_id: int,
+    original: _Snapshot,
+    *,
+    cache_dir: Path | None,
+    install_dir: Path | None,
+    include_lines: bool = False,
+) -> _Snapshot:
+    try:
+        with _read_database(path) as db:
+            current = _refresh(db, path, match_id, original)
+        missing = _missing(current, include_lines=include_lines)
+        if not missing:
+            return current
+        resolved = load_pseudocode(
+            path,
+            current.pair_id,
+            missing,
+            cache_dir=cache_dir,
+            install_dir=install_dir,
+        )
+        if resolved.keys() - missing.keys():
+            raise _invalid(path, "pseudocode response includes an unrequested function")
+        for item in resolved.values():
+            _validate_code(path, item)
+        return _save_views(
+            path, {match_id: current}, {match_id: resolved} if resolved else {}
+        )[match_id]
+    except PatchLensError as error:
+        if error.exit_code == 2:
+            raise _invalid(
+                path, "function view became unavailable during pseudocode retrieval"
+            ) from error
+        raise
 
 
 def read_report_diffs(
@@ -163,7 +200,7 @@ def read_report_diffs(
             decoded = decompile_project_requests(
                 requests, cache_dir=session.cache_dir, install_dir=session.install_dir
             )
-            resolved: dict[int, dict[str, _Code]] = {}
+            resolved: dict[int, dict[str, SessionCode]] = {}
             for match_id, sides in missing.items():
                 for side, rva in sides.items():
                     code = decoded.get((originals[match_id].pair_id, side, rva))
@@ -316,15 +353,17 @@ def _side_matches(side: object, end: _Endpoint) -> bool:
 
 
 def _validate_code(path: Path, code: object) -> None:
-    if not isinstance(code, dict) or code.keys() != {"status", "text"}:
-        raise _invalid(path, "invalid pseudocode record")
-    status, text = code["status"], code["text"]
-    if (
-        not isinstance(status, str)
-        or status not in _STATUS
-        or (text is not None and (status != "ok" or not isinstance(text, str)))
+    if not isinstance(code, dict) or not (
+        {"status", "text"} <= code.keys() <= {"status", "text", "lines"}
     ):
-        raise _invalid(path, "invalid pseudocode status or text")
+        raise _invalid(path, "invalid pseudocode record")
+    status = code["status"]
+    if not isinstance(status, str) or status not in _STATUS:
+        raise _invalid(path, "invalid pseudocode status")
+    try:
+        PseudocodeSide.from_view(code)
+    except PatchLensError as error:
+        raise _invalid(path, str(error)) from error
 
 
 def _structure(view: _View) -> tuple[object, ...]:
@@ -358,12 +397,15 @@ def _refresh(
     return latest
 
 
-def _missing(snapshot: _Snapshot) -> dict[str, int]:
+def _missing(snapshot: _Snapshot, *, include_lines: bool = False) -> dict[str, int]:
     return {
         name: end.rva
         for name, end in snapshot.ends.items()
         if (code := snapshot.view[name]["pseudocode"]) is None
-        or (code["status"] == "ok" and code["text"] is None)
+        or (
+            code["status"] == "ok"
+            and (code["text"] is None or (include_lines and "lines" not in code))
+        )
     }
 
 
@@ -374,11 +416,23 @@ def _code_pair(view: _View) -> _CodePair:
     ), PseudocodeSide.from_view(None if new is None else new["pseudocode"])
 
 
-def _merge(snapshot: _Snapshot, resolved: dict[str, _Code]) -> bool:
+def _merge(snapshot: _Snapshot, resolved: dict[str, SessionCode]) -> bool:
     changed = False
-    for name in _missing(snapshot):
-        if name in resolved:
-            snapshot.view[name]["pseudocode"] = resolved[name]
+    missing = _missing(snapshot)
+    for name, code in resolved.items():
+        if name in missing:
+            snapshot.view[name]["pseudocode"] = code
+            changed = True
+            continue
+        current = snapshot.view[name]["pseudocode"]
+        # Address spans belong to the exact rendered text, including line breaks.
+        if (
+            current["status"] == code["status"] == "ok"
+            and current["text"] == code["text"]
+            and "lines" not in current
+            and "lines" in code
+        ):
+            current["lines"] = code["lines"]
             changed = True
     return changed
 
@@ -402,19 +456,10 @@ def _authorize_view_update(
     return sqlite3.SQLITE_DENY
 
 
-def _save(
-    path: Path, match_id: int, original: _Snapshot, resolved: dict[str, _Code]
-) -> _CodePair:
-    latest = _save_views(
-        path, {match_id: original}, {match_id: resolved} if resolved else {}
-    )
-    return _code_pair(latest[match_id].view)
-
-
 def _save_views(
     path: Path,
     originals: Mapping[int, _Snapshot],
-    resolved: Mapping[int, dict[str, _Code]],
+    resolved: Mapping[int, dict[str, SessionCode]],
 ) -> dict[int, _Snapshot]:
     try:
         if resolved:

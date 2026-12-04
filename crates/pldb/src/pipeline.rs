@@ -9,7 +9,9 @@ use plx::{FuncId, FunctionDetail, Plx, PlxError, Program, Pseudocode};
 use rayon::prelude::*;
 
 use crate::config::Config;
-use crate::{PairInput, PldbError, SideInput, write_configured};
+use crate::{
+    PairInput, PairPseudocodeLines, PldbError, PseudocodeLines, SideInput, write_configured,
+};
 
 #[derive(Debug)]
 pub struct RunSummary {
@@ -45,6 +47,10 @@ pub fn match_and_diff(
         &run.result,
         &run.diffs,
         &config.json,
+        PairPseudocodeLines {
+            old: &run.old.pseudocode_lines,
+            new: &run.new.pseudocode_lines,
+        },
     )?;
     Ok(RunSummary {
         stats: run.result.stats,
@@ -77,14 +83,25 @@ struct Artifact {
     program: Program,
     functions: Vec<FunctionDetail>,
     pseudocode: BTreeMap<FuncId, Pseudocode>,
+    pseudocode_lines: PseudocodeLines,
 }
 
 impl Artifact {
     fn load(plx: &Plx) -> Result<Self, PlxError> {
+        let pseudocode = plx.pseudocode()?;
+        let pseudocode_lines = if pseudocode
+            .values()
+            .any(|code| code.status == "ok" && code.text_zst.is_some())
+        {
+            plx.pseudocode_lines()?
+        } else {
+            BTreeMap::new()
+        };
         Ok(Self {
             program: plx.program()?,
             functions: plx.all_details()?,
-            pseudocode: plx.pseudocode()?,
+            pseudocode,
+            pseudocode_lines,
         })
     }
 
@@ -209,4 +226,93 @@ fn known_names(functions: &[FunctionDetail]) -> BTreeMap<FuncId, String> {
             .then(|| (function.id, name.clone()))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::{Connection, params};
+    use serde_json::{Value, json};
+
+    const PLX_SCHEMA: &str = include_str!("../../../schemas/plx-v1.sql");
+    const OLD: &str = include_str!("../../../testdata/fixtures/rules/added-length-check-old.sql");
+    const NEW: &str = include_str!("../../../testdata/fixtures/rules/added-length-check-new.sql");
+
+    fn write_fixture(path: &Path, rows: &str, text: &str, ast_rows: &str) {
+        let connection = Connection::open(path).unwrap();
+        connection.execute_batch(PLX_SCHEMA).unwrap();
+        connection.execute_batch(rows).unwrap();
+        connection
+            .execute(
+                "INSERT INTO pseudocode (function_id, status, text_zst)
+                 SELECT id, 'ok', ?1 FROM function WHERE name = 'patchlens_case'",
+                params![zstd::bulk::compress(text.as_bytes(), 1).unwrap()],
+            )
+            .unwrap();
+        connection.execute_batch(ast_rows).unwrap();
+    }
+
+    #[test]
+    fn persists_saved_pseudocode_and_exact_line_spans_from_both_plxs() {
+        let scratch = tempfile::tempdir().unwrap();
+        let old = scratch.path().join("old.plx");
+        let new = scratch.path().join("new.plx");
+        let old_text = "unsigned patchlens_case(unsigned input) {\n    return input;\n}\n";
+        let new_text =
+            "unsigned patchlens_case(unsigned input) {\n    return input < 33 ? input : 0;\n}\n";
+        write_fixture(
+            &old,
+            OLD,
+            old_text,
+            "INSERT INTO ast_node VALUES
+                (2, 13, NULL, 'token', NULL, 2, 4480, 4481),
+                (2, 14, NULL, 'token', NULL, 4, 4481, 4481);",
+        );
+        write_fixture(
+            &new,
+            NEW,
+            new_text,
+            "INSERT INTO ast_node VALUES
+                (2, 1, NULL, 'group', NULL, 2, 4480, 4501),
+                (2, 2, 1, 'token', NULL, 2, 4496, 4498),
+                (2, 3, 1, 'token', NULL, 2, 4480, 4483),
+                (2, 4, 1, 'token', NULL, 2, 4496, 4498);",
+        );
+
+        let create_view = |name| {
+            let output = scratch.path().join(name);
+            match_and_diff(&old, &new, &output, "{}").unwrap();
+            let connection = Connection::open(output).unwrap();
+            connection
+                .query_row(
+                    "SELECT view_zst FROM function_view JOIN function_match
+                         ON function_view.match_id = function_match.id
+                     WHERE old_name = 'patchlens_case' AND new_name = 'patchlens_case'",
+                    [],
+                    |row| row.get::<_, Vec<u8>>(0),
+                )
+                .unwrap()
+        };
+        let payload = create_view("first.pldb");
+        assert_eq!(payload, create_view("second.pldb"));
+        let view: Value =
+            serde_json::from_slice(&zstd::stream::decode_all(payload.as_slice()).unwrap()).unwrap();
+        assert_eq!(
+            view["old"]["pseudocode"],
+            json!({
+                "status": "ok", "text": old_text,
+                "lines": [{"line": 2, "min_rva": 4480, "max_rva": 4481}]
+            })
+        );
+        assert_eq!(
+            view["new"]["pseudocode"],
+            json!({
+                "status": "ok", "text": new_text,
+                "lines": [
+                    {"line": 2, "min_rva": 4480, "max_rva": 4483},
+                    {"line": 2, "min_rva": 4496, "max_rva": 4498}
+                ]
+            })
+        );
+    }
 }

@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Params, Row};
 
 use crate::{
     Block, Call, CallGraph, Edge, FuncId, FunctionChunk, FunctionDetail, FunctionInfo, Instruction,
-    IrSummary, Plx, PlxError, Program, Pseudocode, Reference, Tag,
+    IrSummary, Plx, PlxError, Program, Pseudocode, PseudocodeLine, Reference, Tag,
 };
 
 impl Plx {
@@ -26,6 +26,50 @@ impl Plx {
             },
         )?;
         Ok(rows.into_iter().collect())
+    }
+
+    /// Reads unique, ordered line spans from addressed AST leaves with saved pseudocode.
+    pub fn pseudocode_lines(&self) -> Result<BTreeMap<FuncId, Vec<PseudocodeLine>>, PlxError> {
+        self.with_snapshot(|reader| {
+            let connection = &reader.connection;
+            let ast_table: bool = connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'ast_node')",
+                [],
+                |row| row.get(0),
+            )?;
+            if !ast_table {
+                return Ok(BTreeMap::new());
+            }
+            let mut query = connection.prepare_cached(
+                "WITH parents AS (
+                    SELECT DISTINCT function_id, parent FROM ast_node WHERE parent IS NOT NULL
+                )
+                SELECT DISTINCT node.function_id, node.line, node.min_rva, node.max_rva
+                FROM ast_node AS node
+                JOIN pseudocode AS code ON code.function_id = node.function_id
+                LEFT JOIN parents ON parents.function_id = node.function_id
+                    AND parents.parent = node.id
+                WHERE code.status = 'ok' AND code.text_zst IS NOT NULL
+                    AND parents.parent IS NULL
+                    AND typeof(node.line) = 'integer' AND node.line > 0
+                    AND typeof(node.min_rva) = 'integer' AND node.min_rva >= 0
+                    AND typeof(node.max_rva) = 'integer' AND node.max_rva >= node.min_rva
+                ORDER BY node.function_id, node.line, node.min_rva, node.max_rva",
+            )?;
+            let mut rows = query.query([])?;
+            let mut lines: BTreeMap<FuncId, Vec<PseudocodeLine>> = BTreeMap::new();
+            while let Some(row) = rows.next()? {
+                lines
+                    .entry(FuncId(row.get(0)?))
+                    .or_default()
+                    .push(PseudocodeLine {
+                        line: row.get(1)?,
+                        min_rva: row.get(2)?,
+                        max_rva: row.get(3)?,
+                    });
+            }
+            Ok(lines)
+        })
     }
 
     /// Reads the program metadata, which must contain exactly one row.

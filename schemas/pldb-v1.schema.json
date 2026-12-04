@@ -243,10 +243,27 @@
       "required": ["status", "text"],
       "properties": {
         "status": {"enum": ["ok", "timeout", "error"]},
-        "text": {"$ref": "#/$defs/NullableString"}
+        "text": {"$ref": "#/$defs/NullableString"},
+        "lines": {"type": "array", "items": {"$ref": "#/$defs/PseudocodeLine"}, "uniqueItems": true}
       },
       "if": {"properties": {"status": {"enum": ["timeout", "error"]}}},
-      "then": {"properties": {"text": {"type": "null"}}}
+      "then": {"properties": {"text": {"type": "null"}}},
+      "allOf": [
+        {
+          "if": {"properties": {"text": {"type": "null"}}},
+          "then": {"properties": {"lines": {"maxItems": 0}}}
+        }
+      ]
+    },
+    "PseudocodeLine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line", "min_rva", "max_rva"],
+      "properties": {
+        "line": {"type": "integer", "minimum": 1},
+        "min_rva": {"type": "integer", "minimum": 0},
+        "max_rva": {"type": "integer", "minimum": 0}
+      }
     },
     "Function": {
       "type": "object",

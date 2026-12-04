@@ -180,6 +180,10 @@ Open a candidate's control-flow graph to compare the two sides. Pan and zoom tog
 
 从候选表打开控制流图后，可以同步平移和缩放两侧，也可选中块以高亮对应位置。运行 `just build-web` 后生成的 HTML 报告包含同一套交互图，可断网打开。
 
+The detailed workbench highlights the selected block's instruction and mapped pseudocode lines in the two merge views. It also shows saved call neighborhoods, rule evidence, and review notes and verdicts stored in the session.
+
+在详细工作台中选中块后，两组差异视图会高亮对应的指令和已映射的伪代码行。面板也显示已保存的调用邻域、规则证据，以及保存在会话中的备注和结论。
+
 To package the built Web interface in a local wheel, run `just build-web` followed by `uv build --wheel`. / 要将构建后的 Web 界面打包进本地 wheel，请先运行 `just build-web`，再运行 `uv build --wheel`。
 
 ## Project resources

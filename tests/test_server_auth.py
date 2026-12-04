@@ -10,7 +10,9 @@ _ENDPOINTS = {
     "/api/candidates": ("get",),
     "/api/functions/{match_id}/diff": ("get",),
     "/api/functions/{match_id}/cfg": ("get",),
-    "/api/functions/{match_id}/pseudocode": ("get",),
+    "/api/functions/{match_id}/instructions": ("get",),
+    "/api/functions/{match_id}/pseudocode": ("get", "post"),
+    "/api/functions/{match_id}/callgraph": ("get",),
     "/api/functions/{match_id}/annotations": ("get", "post"),
 }
 
