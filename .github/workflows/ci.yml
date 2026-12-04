@@ -218,6 +218,72 @@ jobs:
       - name: Measure writing a session for 30,000 synthetic functions
         run: cargo bench --locked -p pldb --bench write_30k
 
+  benchmark-gate:
+    name: Benchmark gate
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Set the work directories
+        run: |
+          echo "GHIDRA_INSTALL_DIR=$RUNNER_TEMP/patchlens-ghidra" >> "$GITHUB_ENV"
+          echo "GATE_DIR=$RUNNER_TEMP/patchlens-gate" >> "$GITHUB_ENV"
+      - name: Check out the pull request
+        uses: actions/checkout@v6
+        with:
+          path: head
+          persist-credentials: false
+      - name: Check out the base commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: extractions/setup-just@v4
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Build synthetic samples from the pull request
+        working-directory: head
+        run: just synth "$GATE_DIR/synth"
+      - name: Install Ghidra
+        run: head/scripts/install-ghidra.sh "$GHIDRA_INSTALL_DIR"
+      - name: Install PatchLens from the base commit and the pull request
+        run: |
+          for side in base head; do
+            (
+              cd "$side"
+              rustup toolchain install --no-self-update
+              uv sync --locked --python 3.12
+              uv pip install --no-index --find-links "$GHIDRA_INSTALL_DIR/Ghidra/Features/PyGhidra/pypkg/dist" pyghidra
+            )
+          done
+      # Each side gets its own cache: the PLX cache key does not cover the
+      # exporter code, so a shared cache would hide exporter changes.
+      - name: Benchmark the base commit
+        run: |
+          python head/scripts/bench_suite.py head/bench/suites/pr.toml "$GATE_DIR/synth/manifest.json" \
+            --truth head/testdata/synth/truth.json --patchlens "$GITHUB_WORKSPACE/base/.venv/bin/patchlens" \
+            --cache-dir "$GATE_DIR/cache-base" --out "$GATE_DIR/base.json"
+      - name: Benchmark the pull request
+        run: |
+          python head/scripts/bench_suite.py head/bench/suites/pr.toml "$GATE_DIR/synth/manifest.json" \
+            --truth head/testdata/synth/truth.json --patchlens "$GITHUB_WORKSPACE/head/.venv/bin/patchlens" \
+            --cache-dir "$GATE_DIR/cache-head" --out "$GATE_DIR/head.json"
+      - name: Fail when a metric drops by more than 0.02
+        run: |
+          status=0
+          head/.venv/bin/patchlens bench gate "$GATE_DIR/head.json" --baseline "$GATE_DIR/base.json" \
+            --markdown "$GATE_DIR/gate.md" || status=$?
+          if [ -f "$GATE_DIR/gate.md" ]; then cat "$GATE_DIR/gate.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$status"
+
   check-commits:
     name: Commit policy
     if: github.event_name == 'pull_request'

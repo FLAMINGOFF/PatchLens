@@ -1,0 +1,36 @@
+# Every synthetic pair for the nightly run on the self-hosted machine. A group
+# without cases runs all cases of its target and symbol profile.
+# 自托管机器夜间运行的全部合成样本。未列出样本的组运行该目标和符号配置下的全部样本。
+name = "nightly"
+
+[[groups]]
+target = "elf-x86_64-gcc"
+symbols = "stripped"
+
+[[groups]]
+target = "elf-x86_64-gcc"
+symbols = "debug"
+
+[[groups]]
+target = "elf-x86_64-clang"
+symbols = "stripped"
+
+[[groups]]
+target = "elf-x86_64-clang"
+symbols = "debug"
+
+[[groups]]
+target = "elf-aarch64"
+symbols = "stripped"
+
+[[groups]]
+target = "elf-aarch64"
+symbols = "debug"
+
+[[groups]]
+target = "pe-x64"
+symbols = "stripped"
+
+[[groups]]
+target = "pe-x64"
+symbols = "debug"

@@ -58,6 +58,48 @@ uv run --locked --no-sync python scripts/fit_weights.py \
 
 With a fixed `--seed` (default 20251204), the same inputs produce a byte-identical weights file. The manual weights already rank every synthetic fix first, so the synthetic fit reports `fit.accepted` as false and the shipped weights stay manual. Replace `python/patchlens/data/weights.json` only when the fitted weights improve Top-5 on the PatchBench test cases. [Manual tasks](../human-todo.md)
 
+## 回归门禁 / Regression gate
+
+每个拉取请求都在 CI 的 “Benchmark gate” 作业中跑 [`bench/suites/pr.toml`](../../bench/suites/pr.toml) 的 10 对合成样本：GCC x86-64 去符号、PE x64 去符号和 AArch64 带符号三组，共 7 对补丁样本和 3 个噪声对照。作业用拉取请求里的构建脚本和真值生成同一批样本，分别安装基线提交和拉取请求的 PatchLens，各用一个新的缓存目录运行，再交给 `patchlens bench gate` 比较。PLX 缓存键不含导出器代码，共享缓存会让导出器的改动看不出来，所以两边不共用缓存。
+
+Every pull request runs the 10 synthetic pairs in [`bench/suites/pr.toml`](../../bench/suites/pr.toml) in the CI job “Benchmark gate”: stripped GCC x86-64, stripped PE x64 and AArch64 with debug information, seven patch cases and three noise controls in all. The job builds one set of samples with the pull request's build script and labels, installs PatchLens from the base commit and from the pull request, runs each with its own fresh cache, and compares the two results with `patchlens bench gate`. The PLX cache key does not cover the exporter code, so a shared cache would hide exporter changes.
+
+`bench gate` 对比 Match F1、Top-1、Top-5、Top-25 和 MRR 五项汇总指标。任一项比基线低超过 `--threshold`（默认 0.02，即 2 个百分点）时退出码为 5，作业失败。两边的样本、构建目标、符号配置或有无修复标签不一致时退出码为 2。耗时只记录，不参与判断。`--markdown` 写出中英文摘要，CI 将它放进作业摘要；`--json` 按 [`bench-gate-v1`](../../schemas/bench-gate-v1.schema.json) 输出。
+
+`bench gate` compares five summary metrics: Match F1, Top-1, Top-5, Top-25 and MRR. When any of them falls more than `--threshold` (default 0.02, two percentage points) below the baseline, it exits with code 5 and the job fails. It exits with code 2 when the two sides differ in cases, build targets, symbol profiles or which cases have fix labels. Elapsed time is reported but not gated. `--markdown` writes a bilingual summary, which CI adds to the job summary, and `--json` follows [`bench-gate-v1`](../../schemas/bench-gate-v1.schema.json).
+
+```sh
+bench_dir=$(mktemp -d)
+just synth "$bench_dir/synth"
+run_suite() {
+  uv run --locked --no-sync python scripts/bench_suite.py bench/suites/pr.toml \
+    "$bench_dir/synth/manifest.json" --patchlens "$1/.venv/bin/patchlens" \
+    --cache-dir "$bench_dir/cache-$2" --out "$bench_dir/$2.json"
+}
+run_suite ../patchlens-base base  # 已运行 uv sync 的基线提交检出 / a synced checkout of the base commit
+run_suite "$PWD" head
+uv run --locked --no-sync patchlens bench gate "$bench_dir/head.json" \
+  --baseline "$bench_dir/base.json" --markdown "$bench_dir/gate.md"
+```
+
+`scripts/bench_suite.py` 只用标准库，可以驱动任意版本的 `patchlens` 命令；它按组调用 `bench run --tool patchlens --json`，把结果写成 [`bench-suite-v1`](../../schemas/bench-suite-v1.schema.json)。`bench gate` 也接受单份 `bench run` 报告，多份输入按构建目标、符号配置和样本合并。
+
+`scripts/bench_suite.py` uses only the standard library, so it can drive any version's `patchlens` command. It calls `bench run --tool patchlens --json` once per group and writes [`bench-suite-v1`](../../schemas/bench-suite-v1.schema.json). `bench gate` also accepts single `bench run` reports and merges several inputs by build target, symbol profile and case.
+
+在本地 10 对样本的首次分析共 189 秒（4 CPU），复用缓存后约 4 秒。同一提交冷缓存和热缓存两次运行的指标完全一致，10 对样本当前全部首位命中，Match F1 均为 1。
+
+On a 4-CPU development machine, the first analysis of the 10 pairs took 189 seconds and a cached run about 4 seconds. A cold and a warm run of the same commit gave identical metrics. All 10 pairs currently rank their fix first with a Match F1 of 1.
+
+## 夜间全量 / Nightly run
+
+`.github/workflows/nightly.yml` 每天 16:17 UTC 在带 `patchlens-bench` 标签的自托管机器上跑 [`bench/suites/nightly.toml`](../../bench/suites/nightly.toml)：四个构建目标、去符号和带符号的全部合成样本，共 152 对，每次用新的缓存。结果与 `bench-results` 分支上的 `baseline.json` 比较，然后连同门禁结果发布到该分支，由 GitHub Pages 提供页面。门禁通过时这次运行成为新基线；未通过时基线不变，作业在发布后失败。有意接受的指标下降或样本变化，用手动触发并勾选 `baseline` 把那次运行设为新基线。仓库变量 `PATCHLENS_NIGHTLY_BENCH` 为 `true` 时才运行，拉取请求不会在这台机器上执行。PatchBench 清单和 `bench fetch` 合入后，夜间运行再加入真实 CVE 样本。[人工待办](../human-todo.md)
+
+`.github/workflows/nightly.yml` runs [`bench/suites/nightly.toml`](../../bench/suites/nightly.toml) at 16:17 UTC every day on a self-hosted machine labeled `patchlens-bench`: all 152 synthetic pairs across the four build targets, stripped and with debug information, with a fresh cache each time. It compares the result with `baseline.json` on the `bench-results` branch and publishes both the run and the gate outcome to that branch, which GitHub Pages serves. A run that passes becomes the new baseline. A failing run leaves the baseline unchanged and fails the job after publishing. To accept an intended drop or a changed set of cases, start the workflow manually with `baseline` checked. The job runs only when the repository variable `PATCHLENS_NIGHTLY_BENCH` is `true`, and pull requests never run on that machine. Real CVE samples join the nightly run once the PatchBench manifest and `bench fetch` are merged. [Manual tasks](../human-todo.md)
+
+`scripts/bench_publish.py` 写出 `nightly/<日期>-<提交>.json`、`latest.json`、`baseline.json`、按时间倒序的 `history.json`（`patchlens.bench-history/v1`）和中英文 `index.html`。同样的输入生成同样的文件。
+
+`scripts/bench_publish.py` writes `nightly/<date>-<commit>.json`, `latest.json`, `baseline.json`, `history.json` (`patchlens.bench-history/v1`, newest first) and a bilingual `index.html`. The same inputs produce the same files.
+
 ## 已记录的环境 / Recorded environment
 
 - Linux x86-64, AMD EPYC 9V74, 4 CPU quota, 16 GiB memory limit
