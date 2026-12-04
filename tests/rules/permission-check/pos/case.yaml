@@ -1,0 +1,4 @@
+old: testdata/fixtures/rules/permission-check-old.sql
+new: testdata/fixtures/rules/permission-check-new.sql
+function: patchlens_case
+expect: true

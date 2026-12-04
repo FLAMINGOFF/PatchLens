@@ -1,0 +1,22 @@
+id: generic.memory-initialization
+title:
+  en: Added memory initialization
+  zh-CN: 新增内存初始化
+cwe: [CWE-908, CWE-457]
+weight: 0.5
+when:
+  calls_added:
+    - 'RtlZeroMemory'
+    - 'RtlSecureZeroMemory'
+    - 'SecureZeroMemory'
+    - 'RtlFillMemory'
+    - 'memset'
+    - 'memset_s'
+    - 'explicit_bzero'
+    - 'bzero'
+    - 'kzalloc'
+    - 'ExAllocatePoolZero'
+evidence: [calls_added]
+tests:
+  positive: tests/rules/memory-initialization/pos/
+  negative: tests/rules/memory-initialization/neg/

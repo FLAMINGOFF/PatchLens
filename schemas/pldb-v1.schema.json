@@ -517,6 +517,8 @@
         "instruction_distance": {"$ref": "#/$defs/Count"},
         "calls_added": {"type": "array", "items": {"$ref": "#/$defs/CallSite"}},
         "calls_removed": {"type": "array", "items": {"$ref": "#/$defs/CallSite"}},
+        "old_calls": {"type": "array", "items": {"$ref": "#/$defs/CallSite"}},
+        "new_calls": {"type": "array", "items": {"$ref": "#/$defs/CallSite"}},
         "ir_changed": {"type": "boolean"}
       }
     },

@@ -1160,7 +1160,7 @@ noise（只用在 unless 下）	变化落在这些噪声标签上	unless: {noise
 
 M1-12 的 v0 规则随 Python 包放在 `python/patchlens/rules/data/`，用例目录使用规则 ID 的短名。用例的 `old`、`new`、`function`、`expect` 分别指定相对项目根目录的两份夹具、待检查的配对函数名和布尔期望值。已有 PLX 可直接读取，SQL 行夹具在临时目录生成 PLX。命令在项目检出目录中定位用例，也接受 `--project-root` 和用于本地 YAML 的 `--rules-dir`。
 
-优化器可以把新增比较放入已有基本块。v0 增加 `check_added`，沿用 `added_block` 的选项并纳入发生变化的配对块。`comparison` 可进一步指定 `bounds` 或 `zero`。整数溢出规则用 `checked_call_added` 识别新增受检算术调用及其返回结果检查。条件码、扩展指令和清零谓词随 M2-07 引入。规则定义、用例和 JSON 测试报告分别遵循 `schemas/rule-v0.schema.json`、`schemas/rule-case-v0.schema.json` 和 `schemas/rules-test-v1.schema.json`。
+优化器可以把新增比较放入已有基本块。v0 增加 `check_added`，沿用 `added_block` 的选项并纳入发生变化的配对块。`comparison` 可进一步指定 `bounds` 或 `zero`。整数溢出规则用 `checked_call_added` 识别新增受检算术调用及其返回结果检查。M2-07 引入条件码、扩展指令和清零谓词，并补齐其余 8 条规则。`jcc_changed` 与 `ext_changed` 只比较配对基本块里对应的指令：差异里有指令配对时用配对结果，否则在同一配对块内按顺序比较数量相同的条件指令或扩展指令。条件码按 signed 与 unsigned 归类，同时识别 x86 的 Jcc、CMOVcc、SETcc 和 AArch64 的 B.cond、CSEL 一类指令的条件操作数。`store_null_after_call` 从匹配的释放调用开始，沿唯一后继查找下一次调用或返回之前新增的零值写内存，包括 `str xzr` 和先清零寄存器再写入的形式。收缩攻击面规则新增 `call_removed_for_error: {targets, branches_to}`：删除了匹配的调用，同时新版新增一条把错误状态（与 `branches_to: error_return` 的判定相同）直接返回或经条件选择送入返回寄存器的路径。为了让规则识别未变化的调用点，函数视图的差异摘要新增 `old_calls` 与 `new_calls`，按 RVA 列出两侧全部已解析的调用目标；旧会话没有这两项时，规则只能识别增删的调用。AArch64 的 ADD、SUB、AND 等不带 S 后缀的指令不改写标志位，查找比较的消费者时不再把它们当作标志写入。规则定义、用例和 JSON 测试报告分别遵循 `schemas/rule-v0.schema.json`、`schemas/rule-case-v0.schema.json` 和 `schemas/rules-test-v1.schema.json`。
 
 测试数据与样本获取
 测试数据分三层，越往下越真实，也越慢。仓库里只放自己生成的样本；厂商的二进制一律只记录哈希和下载方式，下载到本地缓存使用，不入库，也不分发。

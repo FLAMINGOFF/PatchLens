@@ -1,0 +1,4 @@
+old: testdata/fixtures/rules/reduced-surface-old.sql
+new: testdata/fixtures/rules/reduced-surface-new.sql
+function: patchlens_case
+expect: true

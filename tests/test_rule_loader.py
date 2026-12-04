@@ -90,6 +90,37 @@ tests: {positive: pos, negative: neg}
     )
 
 
+def test_rule_loader_accepts_v1_signedness_and_release_predicates(
+    tmp_path: Path,
+) -> None:
+    rule = load_rule(
+        _write(
+            tmp_path,
+            """id: generic.example-v1
+title: Version 1 predicates
+cwe: [CWE-195]
+weight: 0.5
+when:
+  jcc_changed: {from: signed, to: unsigned}
+  ext_changed: {from: sign, to: zero}
+  store_null_after_call: [free, ExFreePool*]
+  call_removed_for_error: {targets: [Legacy*]}
+evidence: [jcc_changed, ext_changed, store_null_after_call, call_removed_for_error]
+tests: {positive: pos, negative: neg}
+""",
+        )
+    )
+    assert rule.when == (
+        Predicate("jcc_changed", {"from": "signed", "to": "unsigned"}),
+        Predicate("ext_changed", {"from": "sign", "to": "zero"}),
+        Predicate("store_null_after_call", ("free", "ExFreePool*")),
+        Predicate(
+            "call_removed_for_error",
+            {"targets": ("Legacy*",), "branches_to": "error_return"},
+        ),
+    )
+
+
 def test_marked_yaml_reports_lines_for_keys_values_and_types(tmp_path: Path) -> None:
     path = _write(tmp_path, "metadata:\n  label: something\n  valid: false\n")
     root = load_yaml(path)
@@ -143,9 +174,9 @@ def test_marked_yaml_reports_lines_for_keys_values_and_types(tmp_path: Path) -> 
         ("weight: 0.6", 'weight: "0.6"', 6, "weight must be a finite number"),
         (
             "  noise: [stack_cookie, cfg_check]",
-            "  jcc_changed: {from: signed, to: unsigned}",
+            "  bounds_widened: {from: signed, to: unsigned}",
             13,
-            "unsupported predicate 'jcc_changed'",
+            "unsupported predicate 'bounds_widened'",
         ),
         (
             "when:\n  check_added:\n    compares_with: [const, field]\n    branches_to: error_return\n    comparison: bounds",
@@ -170,6 +201,30 @@ def test_marked_yaml_reports_lines_for_keys_values_and_types(tmp_path: Path) -> 
             "  call_replaced: {from: example}",
             13,
             "missing required keys: to",
+        ),
+        (
+            "  noise: [stack_cookie, cfg_check]",
+            "  jcc_changed: {from: signed, to: signed}",
+            13,
+            "jcc_changed must change between two kinds",
+        ),
+        (
+            "  noise: [stack_cookie, cfg_check]",
+            "  ext_changed: {from: sign, to: unsigned}",
+            13,
+            "expected one of sign, zero, got 'unsigned'",
+        ),
+        (
+            "  noise: [stack_cookie, cfg_check]",
+            "  store_null_after_call: []",
+            13,
+            "expected a non-empty sequence",
+        ),
+        (
+            "  noise: [stack_cookie, cfg_check]",
+            "  call_removed_for_error: {targets: ['*'], branches_to: success}",
+            13,
+            "got 'success'",
         ),
         (
             "evidence: [check_added, compare_operands]",

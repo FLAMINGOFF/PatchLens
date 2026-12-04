@@ -105,7 +105,7 @@ patchlens report comparison.pldb -f json -o comparison.json
 
 ## 测试结构规则
 
-在项目检出目录中运行五条内置规则的正例与反例。每个用例都通过原生匹配器和差异计算对比一对小型合成 PLX 夹具。
+在项目检出目录中运行 13 条内置规则的正例与反例。每个用例都通过原生匹配器和差异计算对比一对小型合成 PLX 夹具。
 
 ```sh
 patchlens rules test

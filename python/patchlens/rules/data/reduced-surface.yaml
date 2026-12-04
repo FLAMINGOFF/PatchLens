@@ -1,0 +1,13 @@
+id: generic.reduced-surface
+title:
+  en: Code path removed in favor of an error result
+  zh-CN: 删除代码路径并改为返回错误（收缩攻击面）
+cwe: [CWE-749]
+weight: 0.5
+when:
+  call_removed_for_error:
+    targets: ['*']
+evidence: [call_removed_for_error]
+tests:
+  positive: tests/rules/reduced-surface/pos/
+  negative: tests/rules/reduced-surface/neg/

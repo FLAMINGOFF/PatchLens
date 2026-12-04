@@ -1,0 +1,4 @@
+old: testdata/fixtures/rules/path-validation-new.sql
+new: testdata/fixtures/rules/path-validation-old.sql
+function: patchlens_case
+expect: false

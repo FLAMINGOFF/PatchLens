@@ -146,6 +146,10 @@ pub struct DiffSummary {
     pub instruction_distance: usize,
     pub calls_added: Vec<CallSite>,
     pub calls_removed: Vec<CallSite>,
+    /// Every resolved call site in the old function, ordered by RVA.
+    pub old_calls: Vec<CallSite>,
+    /// Every resolved call site in the new function, ordered by RVA.
+    pub new_calls: Vec<CallSite>,
     pub ir_changed: bool,
 }
 

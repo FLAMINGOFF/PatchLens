@@ -1,0 +1,4 @@
+old: testdata/fixtures/rules/reference-count-old.sql
+new: testdata/fixtures/rules/reference-count-new.sql
+function: patchlens_case
+expect: true

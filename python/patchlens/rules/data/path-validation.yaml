@@ -1,0 +1,29 @@
+id: generic.path-validation
+title:
+  en: Added path or link validation
+  zh-CN: 新增路径与链接校验
+cwe: [CWE-22, CWE-59]
+weight: 0.6
+when:
+  checked_call_added:
+    targets:
+      - 'IsParentComponent'
+      - '*PathComponent*'
+      - 'RtlIsDosDeviceName*'
+      - 'RtlDosPathNameToNtPathName*'
+      - 'RtlIsNameLegalDOS8Dot3'
+      - 'PathIsRelative*'
+      - 'PathCch*'
+      - 'PathCanonicalize*'
+      - '*Canonicalize*Path*'
+      - '*IsValidPath*'
+      - '*ReparsePoint*'
+      - '*SymbolicLink*'
+      - '*Symlink*'
+      - 'realpath'
+      - 'path_is_under'
+      - 'is_subdir'
+evidence: [checked_call_added, compare_operands]
+tests:
+  positive: tests/rules/path-validation/pos/
+  negative: tests/rules/path-validation/neg/
