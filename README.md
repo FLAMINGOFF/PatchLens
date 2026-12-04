@@ -22,6 +22,20 @@ The web shell has a local development server and a production build.
 
 From `web/`, use `corepack pnpm dev` to start the server or `corepack pnpm build` to build the application.
 
+## Docker
+
+Build the Linux x86-64 image and exercise it on generated samples.
+
+```sh
+docker buildx build --platform linux/amd64 --load -t patchlens:local .
+just synth
+bash scripts/test-docker-image.sh patchlens:local testdata/synth/out
+```
+
+The image includes PatchLens, JDK 21, and the pinned Ghidra release. It runs as an unprivileged user and uses `/work` for the session and analysis cache. The smoke test binds the generated inputs read-only and runs `diff` and `triage` with the container network disabled.
+
+Build environments with a custom CA can pass its certificate as `--secret id=patchlens_ca,src=/path/to/ca.pem`.
+
 ## Storage formats
 
 PLX stores analysis for one artifact. Python writers can initialize a PLX database with `patchlens.plx.create_plx(path)`. The context manager provides a SQLite connection with foreign key checks enabled. On successful exit, it publishes the database atomically and replaces any existing destination. [PLX v1 schema](schemas/plx-v1.sql)

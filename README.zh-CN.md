@@ -20,6 +20,20 @@ uv run --no-sync python -c "import patchlens._core"
 
 在 `web/` 目录下运行 `corepack pnpm dev` 启动本地开发服务器，或运行 `corepack pnpm build` 生成生产构建。
 
+## Docker
+
+构建 Linux x86-64 镜像，然后用项目生成的合成样本验证。
+
+```sh
+docker buildx build --platform linux/amd64 --load -t patchlens:local .
+just synth
+bash scripts/test-docker-image.sh patchlens:local testdata/synth/out
+```
+
+镜像内置 PatchLens、JDK 21 和固定版本的 Ghidra，以非特权用户运行，并在 `/work` 中保存会话和分析缓存。冒烟测试以只读方式挂载合成输入，在容器断网状态下运行 `diff` 和 `triage`。
+
+构建环境使用自定义 CA 时，可用 `--secret id=patchlens_ca,src=/path/to/ca.pem` 传入证书。
+
 ## 存储格式
 
 PLX 保存单个文件的分析数据。Python 写入器可用 `patchlens.plx.create_plx(path)` 初始化 PLX 数据库。上下文提供启用外键检查的 SQLite 连接，成功退出后原子发布并替换已有的目标文件。[PLX v1 表结构](schemas/plx-v1.sql)

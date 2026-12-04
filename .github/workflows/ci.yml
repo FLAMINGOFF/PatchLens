@@ -76,6 +76,85 @@ jobs:
         run: just synth "$RUNNER_TEMP/patchlens-synth-second" --no-cache
       - name: Compare artifact hash manifests
         run: diff -u "$RUNNER_TEMP/patchlens-synth-first/manifest.json" "$RUNNER_TEMP/patchlens-synth-second/manifest.json"
+      - name: Set up the pinned Docker builder
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.31.0
+          driver: docker-container
+          driver-opts: image=moby/buildkit:v0.34.0@sha256:b059f8d7226d0b326bc871af489a5dddf65e36af4d20d14251b072974d9ee87c
+      - name: Build the PatchLens Docker image twice
+        id: build-patchlens-image
+        env:
+          SOURCE_DATE_EPOCH: "1704067200"
+        shell: bash
+        run: |
+          for build in first second; do
+            image="patchlens:ci-$build"
+            metadata="$RUNNER_TEMP/patchlens-image-$build.json"
+            identity="$RUNNER_TEMP/patchlens-image-$build.txt"
+            docker buildx build \
+              --platform linux/amd64 --no-cache \
+              --build-arg SOURCE_DATE_EPOCH \
+              --provenance=false --sbom=false \
+              --output type=docker,rewrite-timestamp=true \
+              --tag "$image" --metadata-file "$metadata" .
+            docker image inspect --format 'Image ID {{.Id}}{{println}}Root filesystem {{json .RootFS.Layers}}' "$image" > "$identity"
+            jq -er '"Manifest " + (.["containerimage.digest"] // error("Missing exported manifest digest"))' "$metadata" >> "$identity"
+          done
+      - name: Compare image manifests and root filesystems
+        id: compare-patchlens-images
+        run: |
+          diff -u "$RUNNER_TEMP/patchlens-image-first.txt" "$RUNNER_TEMP/patchlens-image-second.txt"
+          cat "$RUNNER_TEMP/patchlens-image-first.txt"
+      - name: Diagnose changed installed files
+        if: failure() && steps.compare-patchlens-images.conclusion == 'failure'
+        shell: bash
+        run: |
+          for build in first second; do
+            docker run --rm -i --network none --pull never --read-only --user 0:0 \
+              --entrypoint /opt/patchlens-venv/bin/python "patchlens:ci-$build" - \
+              > "$RUNNER_TEMP/patchlens-files-$build.jsonl" <<'PY'
+          import hashlib
+          import json
+          import os
+          import stat
+          from itertools import chain
+          from pathlib import Path
+
+          roots = ("/opt/patchlens-venv", "/opt/ghidra", "/opt/patchlens",
+                   "/work", "/etc/passwd", "/etc/group")
+          for name in roots:
+              root = Path(name)
+              if not (root.exists() or root.is_symlink()):
+                  continue
+              for path in chain((root,), root.rglob("*")):
+                  mode = path.lstat().st_mode
+                  digest = None
+                  if stat.S_ISREG(mode):
+                      with path.open("rb") as stream:
+                          digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                  elif stat.S_ISLNK(mode):
+                      digest = hashlib.sha256(os.fsencode(path.readlink())).hexdigest()
+                  print(json.dumps([str(path), f"{mode:06o}", digest]))
+          PY
+          done
+          python3 - "$RUNNER_TEMP/patchlens-files-first.jsonl" "$RUNNER_TEMP/patchlens-files-second.jsonl" <<'PY'
+          import json
+          import sys
+
+          def read_manifest(path):
+              with open(path, encoding="utf-8") as records:
+                  return {name: (mode, digest) for name, mode, digest in map(json.loads, records)}
+
+          before, after = map(read_manifest, sys.argv[1:])
+          paths = sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+          print(f"{len(paths)} installed paths differ. First 30 with mode and SHA-256, first build then second:")
+          for path in paths[:30]:
+              print(json.dumps([path, before.get(path), after.get(path)]))
+          PY
+      - name: Run diff and triage in the offline Docker image
+        if: ${{ !cancelled() && steps.build-patchlens-image.outcome == 'success' }}
+        run: bash scripts/test-docker-image.sh patchlens:ci-first "$RUNNER_TEMP/patchlens-synth-first"
 
   ghidra-prototypes:
     name: Ghidra backend prototypes

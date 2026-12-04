@@ -434,6 +434,11 @@ Diaphora（AGPL-3.0）和 ghidriff（GPL-3.0）只借鉴公开的思路，不复
 发布形态
 PyPI 轮子：内含编译好的 Rust 核心，覆盖 Linux、macOS、Windows。
 Docker 镜像：内置 Ghidra 和 JDK，开箱即用，适合 CI 和隔离分析。
+
+M1-16 镜像先提供 `linux/amd64`。基础镜像按摘要固定，Python 项目依赖使用 `uv.lock`，Ghidra 归档按 `scripts/ghidra-version.env` 核对 SHA-256。镜像以非特权身份运行，工作目录和缓存位于 `/work`。CI 用固定版本 BuildKit、固定 `SOURCE_DATE_EPOCH` 和导出层时间戳归一化做两次无缓存构建，再比较镜像 ID、根文件系统层和清单摘要。冒烟测试挂载只读合成样本，断开网络后执行 `diff` 与 `triage`。
+
+镜像构建移除 uv 为本地安装保存的临时缓存及其安装清单条目。Maturin 生成的 SBOM 使用同一构建时间基准，随安装包保留。
+
 反汇编器插件：Ghidra 扩展、IDA 插件、Binary Ninja 插件。
 GitHub Action：在 CI 里对比两次构建产物，例如发版前检查有没有意外的代码变化。
 文档站：中英双语文档与教程。
