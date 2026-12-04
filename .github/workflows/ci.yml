@@ -71,6 +71,28 @@ jobs:
       - name: Compare artifact hash manifests
         run: diff -u "$RUNNER_TEMP/patchlens-synth-first/manifest.json" "$RUNNER_TEMP/patchlens-synth-second/manifest.json"
 
+  ghidra-prototypes:
+    name: Ghidra backend prototypes
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: extractions/setup-just@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Build synthetic samples
+        run: just synth "$RUNNER_TEMP/patchlens-ghidra-inputs"
+      - name: Install the Python test dependencies
+        run: uv sync --locked --only-group dev --python 3.12
+      - name: Test the Ghidra and BinExport prototypes
+        env:
+          PATCHLENS_SYNTH_DIR: ${{ runner.temp }}/patchlens-ghidra-inputs
+        run: uv run --locked --no-sync pytest -m ghidra tests/test_ghidra_prototypes.py
+
   check-commits:
     name: Commit policy
     if: github.event_name == 'pull_request'
