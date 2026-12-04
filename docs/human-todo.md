@@ -25,3 +25,9 @@ Review the recorded comparison. On licensed IDA or Binary Ninja installations, r
 准备可在本机复核的 PatchBench v0 清单与真值标签。当前 `bench run` 读取合成清单，真实输入的适配和复跑等清单齐备后验收。复跑时对三种工具使用同一组输入与标签，记录版本、输入哈希、匹配 F1、Top-1/5/25、MRR 和耗时。[合成样本指标口径](bench/README.md)
 
 Prepare a PatchBench v0 manifest and reference labels for local review. The current `bench run` reads synthetic manifests. Review the real input adapter and replay once the manifest is ready. Use the same inputs and labels for all three runs and record tool versions, input hashes, matching F1, Top-1/5/25, MRR, and elapsed time. [Synthetic benchmark metrics](bench/README.md)
+
+## M1-18 · MVP 验收 / MVP review
+
+等 M1-11 和真实 PatchBench 输入的前置条件解决后，在 8 核、32 GB 的机器上复测 10 对已标注的 Windows 样本。记录首次分析在内的逐对比较耗时、匹配 F1 和 Top-5 命中。填写本机环境、命令、指标检查器输出和人工结论。[验收记录与检查方法](bench/m1.md) · [M1-11 草稿](https://github.com/FLAMINGOFF/PatchLens/pull/18)
+
+After the M1-11 and PatchBench input prerequisites are resolved, review 10 labeled Windows pairs on an 8-core, 32 GB machine. Record per-pair time including first analysis, match F1, and Top-5 hits. Fill in the local environment, commands, checker output, and manual decision. [Review record and metric check](bench/m1.md) · [M1-11 draft](https://github.com/FLAMINGOFF/PatchLens/pull/18)
