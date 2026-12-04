@@ -38,6 +38,8 @@ With features from each PLX, `matcher::match_anchors` finds one-to-one pairs usi
 
 `matcher::match_functions` uses those anchors to propagate through resolved calls and assign the remaining candidates by similarity and confidence. It accepts optional known pairs through `MatchConfig::seed_pairs` and returns stable, one-to-one results with their evidence.
 
+`MatchResult::matches` also records probable inlining, extraction, and merging when a changed call and body features support the relation. Remaining standalone changes are recorded as additions or removals. Use `MatchKind::Matched` when you need only the one-to-one pairs.
+
 ## Synthetic samples
 
 With Docker running, `just synth` builds debug and stripped sample pairs for ELF x86_64 (GCC and Clang), ELF aarch64, and PE x64 with PDBs. It writes the artifacts and their SHA-256 manifest to `testdata/synth/out/`. The toolchain image uses `linux/amd64`, so hosts with other architectures need amd64 emulation enabled in Docker.

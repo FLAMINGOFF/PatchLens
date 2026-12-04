@@ -58,6 +58,34 @@ impl Graph {
         }
         Self { nodes }
     }
+
+    pub(crate) fn callers_of(&self, id: FuncId) -> impl Iterator<Item = FuncId> + '_ {
+        self.nodes
+            .get(&id)
+            .into_iter()
+            .flat_map(|node| node.callers.iter().copied())
+    }
+
+    pub(crate) fn callees_of(&self, id: FuncId) -> impl Iterator<Item = FuncId> + '_ {
+        self.nodes
+            .get(&id)
+            .into_iter()
+            .flat_map(|node| node.callees.iter().copied())
+    }
+
+    pub(crate) fn calls(&self, caller: FuncId, callee: FuncId) -> bool {
+        self.nodes
+            .get(&caller)
+            .is_some_and(|node| node.callees.contains(&callee))
+    }
+
+    pub(crate) fn sites_of(&self, caller: FuncId) -> impl Iterator<Item = (i64, FuncId)> + '_ {
+        self.nodes
+            .get(&caller)
+            .into_iter()
+            .flat_map(|node| node.by_site.iter())
+            .filter_map(|(&site, &callee)| callee.map(|callee| (site, callee)))
+    }
 }
 
 pub(crate) fn nearby(

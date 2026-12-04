@@ -525,3 +525,71 @@ fn function_insertion_order_does_not_change_matches() {
         match_pair(&reordered_old, &reordered_new, "reverse insertion order")
     );
 }
+
+#[test]
+#[ignore = "requires the generated Ghidra corpus"]
+fn inlining_relations_on_the_generated_corpus() {
+    let case = corpus_cases()
+        .into_iter()
+        .find(|case| case.file_name().is_some_and(|name| name == "inlining"))
+        .expect("missing inlining case");
+    let mut verified = 0;
+    for target in TARGETS {
+        let old_debug = open(&case, target, "old", "debug");
+        let new_debug = open(&case, target, "new", "debug");
+        let old_functions = old_debug.functions().unwrap();
+        let new_functions = new_debug.functions().unwrap();
+        let old_names = debug_labels(&old_functions);
+        let new_names = debug_labels(&new_functions);
+        assert!(
+            !new_names.contains_key("patchlens_inline_step"),
+            "new debug binary still contains an out-of-line helper for {target}"
+        );
+        // Map each label to the RVA in its own build. IDs and RVAs can change across versions.
+        let old_helper = old_names["patchlens_inline_step"].entry_rva;
+        let old_receiver = old_names["patchlens_case"].entry_rva;
+        let new_receiver = new_names["patchlens_case"].entry_rva;
+        for profile in ["debug", "stripped"] {
+            let context = format!("inlining/{target}/{profile}");
+            let old = open(&case, target, "old", profile);
+            let new = open(&case, target, "new", profile);
+            let old_functions = old.functions().unwrap();
+            let new_functions = new.functions().unwrap();
+            let find_id = |functions: &[FunctionInfo], rva| {
+                functions
+                    .iter()
+                    .find(|function| function.entry_rva == rva)
+                    .unwrap_or_else(|| panic!("missing entry RVA {rva:#x} in {context}"))
+                    .id
+            };
+            let old_helper = find_id(&old_functions, old_helper);
+            let old_receiver = find_id(&old_functions, old_receiver);
+            let new_receiver = find_id(&new_functions, new_receiver);
+            let result = match_pair(&old, &new, &context);
+            let helper_rows: Vec<_> = result
+                .matches
+                .iter()
+                .filter(|entry| entry.old == Some(old_helper))
+                .map(|entry| (entry.kind, entry.new))
+                .collect();
+            assert_eq!(
+                helper_rows,
+                [(MatchKind::Inlined, Some(new_receiver))],
+                "old helper relationship in {context}"
+            );
+            let matched_receivers: Vec<_> = result
+                .matches
+                .iter()
+                .filter(|entry| entry.kind == MatchKind::Matched && entry.new == Some(new_receiver))
+                .map(|entry| entry.old)
+                .collect();
+            assert_eq!(
+                matched_receivers,
+                [Some(old_receiver)],
+                "receiver's one-to-one match in {context}"
+            );
+            verified += 1;
+        }
+    }
+    println!("Inlined the helper into its matched receiver in {verified} target/profile pairs");
+}

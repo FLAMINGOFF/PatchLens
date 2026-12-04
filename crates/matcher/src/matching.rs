@@ -9,6 +9,7 @@ use crate::assignment::assign;
 use crate::names::canonical_name;
 use crate::propagation::{Graph, agreement, nearby};
 use crate::recall::recall;
+use crate::relations::{self, Context, RelationSide};
 use crate::similarity::similarity;
 use crate::{Candidate, Evidence, FunctionMatch, MatchConfig, MatchKind, MatchResult, Stage};
 
@@ -48,10 +49,29 @@ pub(crate) fn run(old: Input<'_>, new: Input<'_>, config: &MatchConfig) -> Match
             break;
         }
     }
+    relations::complete(
+        Context {
+            old: RelationSide {
+                functions: old.functions,
+                features: old.features,
+                graph: &matcher.old.graph,
+                names: &matcher.old.names,
+            },
+            new: RelationSide {
+                functions: new.functions,
+                features: new.features,
+                graph: &matcher.new.graph,
+                names: &matcher.new.names,
+            },
+            old_to_new: &matcher.matched_old,
+            new_to_old: &matcher.matched_new,
+        },
+        &mut matcher.result,
+    );
     matcher
         .result
         .matches
-        .sort_by_key(|pair| (pair.old, pair.new));
+        .sort_by_key(|pair| (pair.old.is_none(), pair.old, pair.new));
     matcher.result
 }
 
@@ -503,10 +523,18 @@ mod tests {
         };
         let result = run(old.input(), new.input(), &config);
         assert_eq!(result.stats.plugin_seeds, 1);
-        assert_eq!(result.matches.len(), 1);
+        assert_eq!(result.stats.added, 1);
+        assert_eq!(result.stats.removed, 1);
+        assert_eq!(result.matches.len(), 3);
         assert_eq!(result.matches[0].stage, Some(Stage::Plugin));
         assert_eq!(result.matches[0].new, Some(FuncId(12)));
         assert!(result.matches[0].confidence > result.matches[0].similarity);
+        assert_eq!(result.matches[1].kind, MatchKind::Removed);
+        assert_eq!(result.matches[1].old, Some(FuncId(2)));
+        assert_eq!(result.matches[1].new, None);
+        assert_eq!(result.matches[2].kind, MatchKind::Added);
+        assert_eq!(result.matches[2].old, None);
+        assert_eq!(result.matches[2].new, Some(FuncId(11)));
 
         let config = MatchConfig {
             seed_pairs: vec![(FuncId(1), FuncId(12)), (FuncId(1), FuncId(11))],
@@ -568,8 +596,11 @@ mod tests {
             new.calls.function_ids.reverse();
             let actual = run(old.input(), new.input(), &config);
             prop_assert_eq!(&actual, &expected);
-            prop_assert_eq!(actual.matches.len(), actual.matches.iter().map(|pair| pair.old).collect::<BTreeSet<_>>().len());
-            prop_assert_eq!(actual.matches.len(), actual.matches.iter().map(|pair| pair.new).collect::<BTreeSet<_>>().len());
+            let paired = actual.matches.iter().filter(|pair| pair.kind == MatchKind::Matched);
+            prop_assert_eq!(paired.clone().count(), paired.clone().map(|pair| pair.old).collect::<BTreeSet<_>>().len());
+            prop_assert_eq!(paired.clone().count(), paired.map(|pair| pair.new).collect::<BTreeSet<_>>().len());
+            prop_assert_eq!(actual.matches.iter().filter_map(|pair| pair.old).collect::<BTreeSet<_>>().len(), old.functions.len());
+            prop_assert_eq!(actual.matches.iter().filter_map(|pair| pair.new).collect::<BTreeSet<_>>().len(), new.functions.len());
             prop_assert_eq!(actual.stats.anchors, 1);
         }
     }

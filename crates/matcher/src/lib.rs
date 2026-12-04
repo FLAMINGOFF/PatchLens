@@ -6,6 +6,7 @@ mod matching;
 mod names;
 mod propagation;
 mod recall;
+mod relations;
 mod similarity;
 
 use features::{FeatureSet, ReferenceFeatures};
@@ -44,6 +45,22 @@ pub enum Evidence {
     },
     FeatureSimilarity,
     PluginSeed,
+    ChangedCall {
+        old_caller: FuncId,
+        new_caller: FuncId,
+        old_callee: Option<FuncId>,
+        new_callee: Option<FuncId>,
+    },
+    MovedBody {
+        body_instructions: u64,
+        added_instructions: u64,
+        added_transitions: usize,
+        added_references: usize,
+    },
+    MergedBody {
+        normalized: bool,
+        byte_identical: bool,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -118,6 +135,11 @@ pub struct MatchStats {
     pub propagated: usize,
     pub assigned: usize,
     pub plugin_seeds: usize,
+    pub inlined: usize,
+    pub extracted: usize,
+    pub merged: usize,
+    pub added: usize,
+    pub removed: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -126,8 +148,9 @@ pub struct MatchResult {
     pub stats: MatchStats,
 }
 
-/// Finds one-to-one function pairs, sorted by old and new function ID.
-/// Missing and conflicting plugin seeds are ignored.
+/// Finds one-to-one pairs, then records additional function relations and changes.
+/// Sorted by old and new function ID, with new-only entries last. Missing and
+/// conflicting plugin seeds are ignored.
 pub fn match_functions(
     old: Side<'_>,
     new: Side<'_>,

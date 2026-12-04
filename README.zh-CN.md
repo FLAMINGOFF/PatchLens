@@ -36,6 +36,8 @@ Rust 调用者可用 `features::compute(&plx, &FeatureConfig::default())` 计算
 
 `matcher::match_functions` 从锚点沿已解析的调用传播，再根据相似度和置信度指派剩余候选。可通过 `MatchConfig::seed_pairs` 添加已知配对，返回按稳定顺序排列的一对一配对及其证据。
 
+`MatchResult::matches` 还会根据调用变化和代码体特征记录疑似内联、提取和合并关系，其余未配对函数标为新增或删除。只需一对一配对时，筛选 `MatchKind::Matched`。
+
 ## 合成样本
 
 启动 Docker 后运行 `just synth`，可构建 ELF x86_64（GCC 和 Clang）、ELF aarch64 和带 PDB 的 PE x64 样本。各目标均有带符号和去符号版本，产物与 SHA-256 清单写入 `testdata/synth/out/`。工具链镜像使用 `linux/amd64`，其他架构的主机需要在 Docker 中启用 amd64 模拟。
