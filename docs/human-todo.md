@@ -38,6 +38,12 @@ PatchBench v0 清单齐备后，对全部样本运行 `bench run --tool patchlen
 
 Once the PatchBench v0 manifest is ready, run `bench run --tool patchlens --features <path>` on every case, once for stripped and once for debug builds. Then run `uv run --locked --no-sync python scripts/fit_weights.py <features...> -o python/patchlens/data/weights.json`. Commit the new weights only when the output reports `fit.accepted` as true, which means the fitted weights rank better than the manual weights by test-set Top-5. Before committing, rerun `bench run` with the new weights and confirm that matching F1 does not drop, because confidence affects the assignment order. [Weight fitting conventions](design/patchlens-design.md) · [Commands](bench/README.md#权重拟合--weight-fitting)
 
+## M2-10 · 用 BinDiff 8 打开导出的结果库 / Open the exported results in BinDiff 8
+
+在装有 BinDiff 8 和 Ghidra BinExport 扩展的机器上，对同一对文件运行 `patchlens diff old.sys new.sys -o pair.pldb` 和 `patchlens report pair.pldb -f bindiff -o work/pair.BinDiff`。用 BinExport 导出两份文件，按 `work/pair.BinDiff` 中 `file.filename` 的名字保存为 `work/<filename>.BinExport`。在 BinDiff 8 中用 Diffs > Add Existing Diff 打开 `work/pair.BinDiff`，确认函数列表、相似度和置信度可见，打开一个修复函数时两侧配对的基本块对齐。记录 BinDiff 版本、Ghidra 版本和结果。[报告格式约定](design/patchlens-design.md)
+
+On a machine with BinDiff 8 and the Ghidra BinExport extension, run `patchlens diff old.sys new.sys -o pair.pldb` and `patchlens report pair.pldb -f bindiff -o work/pair.BinDiff` for one file pair. Export both files with BinExport and save them as `work/<filename>.BinExport`, using the names in the `file.filename` column of `work/pair.BinDiff`. In BinDiff 8, open `work/pair.BinDiff` with Diffs > Add Existing Diff. Confirm that the function list, similarity, and confidence appear, and that matched basic blocks line up when you open a fixed function. Record the BinDiff and Ghidra versions and the result. [Report format conventions](design/patchlens-design.md)
+
 ## M1-17 · PatchBench 对比表复核 / PatchBench comparison review
 
 准备可在本机复核的 PatchBench v0 清单与真值标签。当前 `bench run` 读取合成清单，真实输入的适配和复跑等清单齐备后验收。复跑时对三种工具使用同一组输入与标签，记录版本、输入哈希、匹配 F1、Top-1/5/25、MRR 和耗时。[合成样本指标口径](bench/README.md)

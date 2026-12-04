@@ -101,9 +101,14 @@ print(function.pseudocode.unified())
 ```sh
 patchlens report comparison.pldb -f html -o comparison.html
 patchlens report comparison.pldb -f json -o comparison.json
+patchlens report comparison.pldb -f md -o comparison.md
+patchlens report comparison.pldb -f sarif -o comparison.sarif
+patchlens report comparison.pldb -f bindiff -o comparison.BinDiff
 ```
 
 在本地打开 HTML 文件，即可查看候选及其基本块、指令和伪代码变化。可用 `patchlens.report(session)` 在会话旁生成 HTML，也可用 `function.to_html("function.html")` 导出单个函数。`just test-browser` 用 Playwright Chromium 检查离线报告。[JSON 报告格式](schemas/triage-v1.schema.json)
+
+Markdown 报告与 HTML 章节相同，适合贴到评审讨论或知识库。SARIF 2.1.0 为每个排序候选给出最强的规则、CWE 标签和函数地址，可导入代码扫描平台。BinDiff 8 结果库保存一对一的函数、基本块和指令配对，导出时读取缓存中的分析结果；BinDiff 打开时需要同目录下由 BinExport 生成的 `<文件名>.BinExport`。[报告约定](docs/design/patchlens-design.md)
 
 ## 测试结构规则
 

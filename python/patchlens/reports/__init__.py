@@ -5,11 +5,16 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 
 from patchlens import _core
 from patchlens.errors import PatchLensError
+from patchlens.rules.model import Rule
 from patchlens.session import Candidate, Session, _invalid, _read_database
 from patchlens.session.function_diff import FunctionDiff
+
+if TYPE_CHECKING:
+    from patchlens.reports._sarif import SideInfo
 
 __all__ = ["report"]
 
@@ -103,6 +108,25 @@ def _language(lang: str) -> None:
         raise PatchLensError("Report language must be en or zh-CN", exit_code=1)
 
 
+_FORMATS = {
+    "html": ".html",
+    "json": ".json",
+    "md": ".md",
+    "sarif": ".sarif",
+    "bindiff": ".BinDiff",
+}
+_ALIASES = {"markdown": "md"}
+
+
+def report_format(fmt: object) -> str:
+    """Return the canonical report format name, or raise a usage error."""
+    kind = fmt.strip().lower() if isinstance(fmt, str) else None
+    kind = _ALIASES.get(kind, kind) if kind is not None else None
+    if kind not in _FORMATS:
+        raise PatchLensError(f"Unsupported report format: {fmt!r}", exit_code=1)
+    return kind
+
+
 def report(
     session: Session,
     fmt: str = "html",
@@ -110,22 +134,31 @@ def report(
     *,
     lang: str = "en",
 ) -> Path:
-    """Write a single-file HTML report or a structured v1 JSON report."""
+    """Write an HTML, JSON, Markdown, SARIF 2.1.0 or BinDiff 8 report."""
     from patchlens.session._function_views import read_report_diffs
 
-    if not isinstance(fmt, str) or (kind := fmt.strip().lower()) not in (
-        "html",
-        "json",
-    ):
-        raise PatchLensError(f"Unsupported report format: {fmt!r}", exit_code=1)
+    kind = report_format(fmt)
     _language(lang)
     target = _destination(
-        session.path.with_suffix(f".{kind}") if out is None else out, session.path
+        session.path.with_suffix(_FORMATS[kind]) if out is None else out, session.path
     )
+    if kind == "bindiff":
+        from patchlens.reports._bindiff import write_bindiff
+
+        cache_dir = session.cache_dir
+        if cache_dir is None:
+            from patchlens.config import ConfigError, resolve_settings
+
+            try:
+                cache_dir = resolve_settings().cache_dir
+            except ConfigError as error:
+                raise PatchLensError(str(error), exit_code=1) from error
+        return write_bindiff(session.path, target, cache_dir=cache_dir)
     identity, advisory, notes = _metadata(session.path)
     summary = session.summary()
     candidates = session.candidates(top=summary["changed"])
-    diffs = read_report_diffs(session, candidates, pseudocode=kind == "html")
+    diffs = read_report_diffs(session, candidates, pseudocode=kind in ("html", "md"))
+    sides = _sides(session.path) if kind == "sarif" else ()
     current, _, _ = _metadata(session.path)
     if identity != current:
         raise _invalid(session.path, "session changed while preparing the report")
@@ -141,6 +174,32 @@ def report(
                 for target, kind, value in notes
             ]
         text = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    elif kind == "sarif":
+        from patchlens.reports._sarif import render_sarif
+
+        log = render_sarif(
+            session_name=session.path.name,
+            summary=summary,
+            sides=sides,
+            candidates=candidates,
+            rules=_rules(),
+            advisory=advisory,
+            lang=lang,
+        )
+        text = json.dumps(log, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    elif kind == "md":
+        from patchlens.reports._markdown import render_markdown
+
+        rules = _rules()
+        text = render_markdown(
+            session_name=session.path.name,
+            summary=summary,
+            entries=list(zip(candidates, diffs, strict=True)),
+            notes=notes,
+            advisory=advisory,
+            rule_titles=lambda rule_id: _title(rules.get(rule_id), lang),
+            lang=lang,
+        )
     else:
         from patchlens.reports._html import render_html
 
@@ -152,6 +211,45 @@ def report(
             lang=lang,
         )
     return _write(target, text)
+
+
+def _rules() -> dict[str, Rule]:
+    """Built-in rule metadata; reports name unknown rule IDs without titles."""
+    from patchlens.rules import load_rules
+
+    return {rule.id: rule for rule in load_rules()}
+
+
+def _title(rule: Rule | None, lang: str) -> str | None:
+    if rule is None:
+        return None
+    if isinstance(rule.title, str):
+        return rule.title
+    return rule.title.get(lang) or rule.title.get("en")
+
+
+def _sides(path: Path) -> tuple["SideInfo", ...]:
+    from patchlens.reports._sarif import SideInfo
+
+    with _read_database(path) as connection:
+        rows = connection.execute(
+            """SELECT side, file_name, sha256, program_json FROM side
+               ORDER BY pair_id, side DESC"""
+        ).fetchall()
+    sides = []
+    for side, file_name, sha256, program_json in rows:
+        try:
+            image_base = json.loads(program_json)["image_base"]
+        except (ValueError, TypeError, KeyError) as error:
+            raise _invalid(path, f"invalid {side} program metadata") from error
+        if type(image_base) is not int or image_base < 0:
+            raise _invalid(path, f"invalid {side} image base")
+        sides.append(SideInfo(side, file_name, sha256, image_base))
+    if [side.side for side in sides] != ["old", "new"]:
+        raise PatchLensError(
+            "SARIF reports describe exactly one file pair", exit_code=1
+        )
+    return tuple(sides)
 
 
 def write_function_html(diff: FunctionDiff, path: str | Path, *, lang: str) -> Path:

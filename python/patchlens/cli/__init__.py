@@ -20,7 +20,7 @@ from patchlens.cli.bench import bench
 from patchlens.config import ConfigError, Settings
 from patchlens.errors import PatchLensError
 from patchlens.reports import report as export_report
-from patchlens.reports import triage_payload
+from patchlens.reports import report_format, triage_payload
 from patchlens.session import open_session
 
 _ERROR_LABELS: dict[int, tuple[str, str]] = {
@@ -379,7 +379,12 @@ def report(
     out: Annotated[Path, typer.Option("-o", "--out", help="Report path. 报告路径。")],
     fmt: Annotated[
         str,
-        typer.Option("-f", "--format", help="Report format html or json. 报告格式。"),
+        typer.Option(
+            "-f",
+            "--format",
+            help="Report format: html, json, md (Markdown), sarif or bindiff. "
+            "报告格式：html、json、md（Markdown）、sarif 或 bindiff。",
+        ),
     ] = "html",
     json_output: Annotated[
         bool | None, typer.Option("--json/--no-json", help="Output JSON. 输出 JSON。")
@@ -406,7 +411,7 @@ def report(
             "schema": "patchlens.report/v1",
             "patchlens_version": _core.version(),
             "report": str(path),
-            "format": fmt.strip().lower(),
+            "format": report_format(fmt),
         }
         typer.echo(json.dumps(payload, sort_keys=True))
     else:
