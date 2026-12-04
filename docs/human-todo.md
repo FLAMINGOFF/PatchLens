@@ -55,16 +55,34 @@ On a machine with IDA Pro or Binary Ninja and its BinExport plugin, build the sy
 1. 在 M0-06 的清单格式上把 PatchBench 扩到 100 个 CVE，其中至少 10 个负对照，并让清单通过校验器。[M0-06 草稿](https://github.com/FLAMINGOFF/PatchLens/pull/6)
 2. 准备一台专用的 Linux x64 机器（建议 8 核 32 GB），装好 Docker（运行账户可直接使用）、rustup、C 编译器、LLVM（提供 `llvm-pdbutil`）、git、curl 和 unzip，在仓库 Settings > Actions > Runners 注册为自托管运行器，附加标签 `patchlens-bench`。GitHub 不建议公开仓库使用自托管运行器，因为拉取请求可以改工作流；请在 Settings > Actions > General 把外部贡献者的工作流设为每次都需要批准，机器上不放其他凭据，最好使用一次性运行器。
 3. 在 Settings > Secrets and variables > Actions > Variables 新建仓库变量 `PATCHLENS_NIGHTLY_BENCH`，值为 `true`。然后在 Actions 页手动运行一次 “Nightly benchmark”，生成 `bench-results` 分支和第一份基线。
-4. 在 Settings > Pages 选择 Deploy from a branch，分支 `bench-results`，目录 `/ (root)`。结果页地址为 `https://flamingoff.github.io/PatchLens/`。
+4. 按 M2-13 第 3 步启用文档站后，夜间结果在 `https://flamingoff.github.io/PatchLens/bench-results/`。
 5. 在 `main` 的分支保护或规则集中把 “Benchmark gate” 设为必需的状态检查。
 6. 评审 `.github/workflows/ci.yml` 的 “Benchmark gate” 作业和 `.github/workflows/nightly.yml`，确认运行器标签、写权限范围和失败后的处理方式。[门禁与夜间运行说明](bench/README.md#回归门禁--regression-gate)
 
 1. Expand PatchBench to 100 CVEs, including at least 10 negative controls, in the M0-06 manifest format, and make the manifest pass the validator. [M0-06 draft](https://github.com/FLAMINGOFF/PatchLens/pull/6)
 2. Prepare a dedicated Linux x64 machine (8 cores and 32 GB suggested) with Docker usable by the runner account, rustup, a C compiler, LLVM (for `llvm-pdbutil`), git, curl and unzip. Register it under Settings > Actions > Runners as a self-hosted runner with the extra label `patchlens-bench`. GitHub advises against self-hosted runners on public repositories because pull requests can change workflows. Under Settings > Actions > General, require approval for workflows from all outside contributors, keep other credentials off the machine, and prefer an ephemeral runner.
 3. Under Settings > Secrets and variables > Actions > Variables, add the repository variable `PATCHLENS_NIGHTLY_BENCH` with the value `true`. Then run “Nightly benchmark” once by hand from the Actions page to create the `bench-results` branch and the first baseline.
-4. Under Settings > Pages, choose Deploy from a branch with the branch `bench-results` and the folder `/ (root)`. The results page is at `https://flamingoff.github.io/PatchLens/`.
+4. Once the documentation site is enabled in M2-13 step 3, the nightly results are at `https://flamingoff.github.io/PatchLens/bench-results/`.
 5. Make “Benchmark gate” a required status check in the branch protection or ruleset for `main`.
 6. Review the “Benchmark gate” job in `.github/workflows/ci.yml` and `.github/workflows/nightly.yml`: the runner labels, the scope of the write permission, and what happens after a failure. [Gate and nightly run](bench/README.md#回归门禁--regression-gate)
+
+## M2-13 · Alpha 验收与发布 / Alpha acceptance and release
+
+1. 先完成 M0-02 的名称查重，确认 PyPI 上的 `patchlens` 可用。[名称查重](https://github.com/FLAMINGOFF/PatchLens/pull/2)
+2. PatchBench 扩到 100 个 CVE 后（M2-12 第 1 步），对全部样本运行 `bench run --tool patchlens`，确认 Top-5 命中率不低于 50%，并把版本、输入哈希和各项指标记入 `docs/bench/`。
+3. 在 Settings > Pages 把 Source 设为 GitHub Actions，再在 Settings > Secrets and variables > Actions > Variables 新建仓库变量 `PATCHLENS_DOCS_SITE`，值为 `true`，然后手动运行一次 “Docs”。打开 `https://flamingoff.github.io/PatchLens/`，检查中英文首页、基准页和 `/bench-results/`。
+4. 在 PyPI 的 Publishing 设置里为项目 `patchlens` 添加可信发布者（pending publisher）：所有者 `FLAMINGOFF`，仓库 `PatchLens`，工作流 `release.yml`，环境 `pypi`。在 GitHub 的 Settings > Environments 新建环境 `pypi`，建议加上必需审批人，并只允许 `v*` 标签部署。
+5. 在 Actions 页手动运行 “Release” 做一次演练：四个平台的轮子和源码包都应构建成功并通过安装检查，演练不会发布。
+6. 在一个 PR 中把 `pyproject.toml` 的版本改为 `0.1.0a1`、`Cargo.toml` 的工作区版本改为 `0.1.0-alpha.1`（运行 `cargo update --workspace` 更新 `Cargo.lock`，再运行 `uv lock`），合并后在 `main` 上打标签 `v0.1.0a1` 并推送。工作流会核对版本、发布到 PyPI，并建立标为预发布的 GitHub Release。
+7. 在 Linux x86_64、Linux aarch64、macOS arm64 和 Windows x64 的干净环境中运行 `pip install --pre patchlens` 和 `patchlens --version`，确认安装成功。[发布约定](design/patchlens-design.md)
+
+1. Finish the M0-02 name review first and confirm that `patchlens` is available on PyPI. [Name review](https://github.com/FLAMINGOFF/PatchLens/pull/2)
+2. Once PatchBench has 100 CVEs (M2-12 step 1), run `bench run --tool patchlens` on every case and confirm that Top-5 is at least 50%. Record the version, input hashes and metrics under `docs/bench/`.
+3. Under Settings > Pages, set Source to GitHub Actions. Under Settings > Secrets and variables > Actions > Variables, add the repository variable `PATCHLENS_DOCS_SITE` with the value `true`, then run “Docs” once by hand. Open `https://flamingoff.github.io/PatchLens/` and check the English and Chinese home pages, the benchmark page and `/bench-results/`.
+4. In the PyPI publishing settings, add a trusted (pending) publisher for the project `patchlens`: owner `FLAMINGOFF`, repository `PatchLens`, workflow `release.yml`, environment `pypi`. Under Settings > Environments on GitHub, create the environment `pypi`, preferably with a required reviewer and deployments limited to `v*` tags.
+5. Run “Release” by hand from the Actions page as a rehearsal. The wheels for all four platforms and the source distribution should build and pass the install check. The rehearsal does not publish.
+6. In a pull request, set the version in `pyproject.toml` to `0.1.0a1` and the workspace version in `Cargo.toml` to `0.1.0-alpha.1` (run `cargo update --workspace` to update `Cargo.lock`, then `uv lock`). After it merges, tag `v0.1.0a1` on `main` and push the tag. The workflow checks the versions, publishes to PyPI and creates a GitHub release marked as a pre-release.
+7. In clean environments on Linux x86_64, Linux aarch64, macOS arm64 and Windows x64, run `pip install --pre patchlens` and `patchlens --version` to confirm the install. [Release conventions](design/patchlens-design.md)
 
 ## M1-17 · PatchBench 对比表复核 / PatchBench comparison review
 

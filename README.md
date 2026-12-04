@@ -2,7 +2,16 @@
 
 [简体中文](README.zh-CN.md)
 
-PatchLens is an open-source binary patch diffing project. The M0-01 scaffold includes a Rust workspace, a Python package and a React web shell.
+PatchLens compares two builds of a binary, pairs their functions, shows block and instruction differences, and ranks the changes that look like security fixes. It analyzes ELF and PE files with Ghidra, also reads BinExport2 files, and writes HTML, JSON, Markdown, SARIF and BinDiff reports. A local web workbench supports the review. [Documentation site](https://flamingoff.github.io/PatchLens/)
+
+## Install
+
+Each release publishes abi3 wheels for Linux x86_64 and aarch64, macOS arm64 and Windows x64 to PyPI, covering Python 3.11 to 3.13. Install the latest pre-release with the command below. Analysis with Ghidra also needs JDK 21 and Ghidra, described under [Ghidra structural export](#ghidra-structural-export); the [Docker image](#docker) includes both. Before the first release, build from source as described in the next section.
+
+```sh
+pip install --pre patchlens
+patchlens --version
+```
 
 ## Development setup
 
@@ -21,6 +30,8 @@ uv run --no-sync python -c "import patchlens._core"
 The web shell has a local development server and a production build.
 
 From `web/`, use `corepack pnpm dev` to start the server or `corepack pnpm build` to build the application.
+
+Run `just site` to build the documentation site into `site/.vitepress/dist`. It renders these README files and the benchmark docs, and fails on dead links. Use `corepack pnpm dev` in `site/` to preview it while editing.
 
 ## Docker
 
@@ -225,6 +236,7 @@ To package the built Web interface in a local wheel, run `just build-web` follow
 
 ## Project resources
 
+- [Documentation site](https://flamingoff.github.io/PatchLens/)
 - [Design and task list](docs/design/patchlens-design.md)
 - [Contribution workflow](AGENTS.md)
 - [Apache License 2.0](LICENSE)

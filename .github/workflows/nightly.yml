@@ -2,7 +2,8 @@ name: Nightly benchmark
 
 # Runs every synthetic pair on the self-hosted benchmark machine, compares the
 # result with the baseline run on the bench-results branch, and publishes both
-# to that branch, which GitHub Pages serves. The job runs only when the
+# to that branch. The Docs workflow then serves them at /bench-results/ on
+# the documentation site. The job runs only when the
 # repository variable PATCHLENS_NIGHTLY_BENCH is "true", so the schedule does
 # not queue work before a runner with the patchlens-bench label exists. Pull
 # requests never run on that machine.

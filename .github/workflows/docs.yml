@@ -1,0 +1,77 @@
+name: Docs
+
+# Builds the bilingual documentation site from the repository's README files
+# and docs, adds the nightly benchmark pages from the bench-results branch
+# under /bench-results/, and deploys the result to GitHub Pages once the
+# repository variable PATCHLENS_DOCS_SITE is "true". Pull requests only build
+# the site, which also checks it for dead links.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [Nightly benchmark]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build the documentation site
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Install Corepack in an isolated prefix
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/patchlens-corepack" corepack@0.36.0
+          echo "$RUNNER_TEMP/patchlens-corepack/bin" >> "$GITHUB_PATH"
+      - name: Build the site
+        working-directory: site
+        run: |
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm build
+      - name: Add the nightly benchmark results
+        run: |
+          results=site/.vitepress/dist/bench-results
+          mkdir -p "$results"
+          if git ls-remote --exit-code --heads origin bench-results > /dev/null; then
+            git fetch --quiet --depth 1 origin bench-results
+            git archive FETCH_HEAD | tar -x -C "$results"
+          else
+            cp site/no-results.html "$results/index.html"
+          fi
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request' && vars.PATCHLENS_DOCS_SITE == 'true'
+        with:
+          path: site/.vitepress/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request' && vars.PATCHLENS_DOCS_SITE == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy the site
+        id: deployment
+        uses: actions/deploy-pages@v5
