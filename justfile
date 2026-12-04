@@ -13,10 +13,13 @@ lint:
     uv run --locked --no-sync cargo clippy --workspace --all-targets --locked -- -D warnings
     uv run --locked --no-sync ruff check .
     uv run --locked --no-sync ruff format --check .
-    uv run --locked --no-sync mypy python scripts tests
+    uv run --locked --no-sync mypy python scripts tests testdata/synth
     cd web && corepack pnpm lint
 
 test:
     uv run --locked --no-sync cargo test --workspace --locked
     uv run --locked --no-sync pytest
     cd web && corepack pnpm test
+
+synth out="testdata/synth/out" *options:
+    uv run --no-project --python 3.12 python scripts/build_synth.py --out "{{out}}" {{options}}

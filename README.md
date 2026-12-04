@@ -28,6 +28,12 @@ PLX stores analysis for one artifact. Python writers can initialize a PLX databa
 
 A session database (`.pldb`) stores the results of a comparison. [Session database v1 schema](schemas/pldb-v1.sql)
 
+## Synthetic samples
+
+With Docker running, `just synth` builds debug and stripped sample pairs for ELF x86_64 (GCC and Clang), ELF aarch64, and PE x64 with PDBs. It writes the artifacts and their SHA-256 manifest to `testdata/synth/out/`. The toolchain image uses `linux/amd64`, so hosts with other architectures need amd64 emulation enabled in Docker.
+
+Use `just synth <output-directory> --no-cache` for a clean build in a separate directory. Each build verifies the target matrix, debug data, hashes, and the expected behavior and compiled differences in the six noise controls. [Ground truth](testdata/synth/truth.json)
+
 ## Project resources
 
 - [Design and task list](docs/design/patchlens-design.md)

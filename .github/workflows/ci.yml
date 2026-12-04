@@ -51,6 +51,26 @@ jobs:
         working-directory: web
         run: corepack pnpm build
 
+  synthetic-samples:
+    name: Synthetic sample reproducibility
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: extractions/setup-just@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: First clean build
+        run: just synth "$RUNNER_TEMP/patchlens-synth-first" --no-cache
+      - name: Second clean build
+        run: just synth "$RUNNER_TEMP/patchlens-synth-second" --no-cache
+      - name: Compare artifact hash manifests
+        run: diff -u "$RUNNER_TEMP/patchlens-synth-first/manifest.json" "$RUNNER_TEMP/patchlens-synth-second/manifest.json"
+
   check-commits:
     name: Commit policy
     if: github.event_name == 'pull_request'

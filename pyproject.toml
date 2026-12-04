@@ -16,7 +16,13 @@ dependencies = ["typer"]
 patchlens = "patchlens.cli:app"
 
 [dependency-groups]
-dev = ["mypy", "pytest", "ruff"]
+dev = [
+    "jsonschema>=4.26.0",
+    "mypy",
+    "pytest",
+    "ruff",
+    "types-jsonschema>=4.26.0.20261006",
+]
 
 [tool.maturin]
 manifest-path = "crates/pyo3-core/Cargo.toml"
@@ -46,7 +52,7 @@ python_version = "3.11"
 strict = true
 explicit_package_bases = true
 mypy_path = "python"
-files = ["python", "scripts", "tests"]
+files = ["python", "scripts", "tests", "testdata/synth"]
 
 [tool.pytest.ini_options]
 addopts = "-m 'not (ghidra or network or ida or binja)'"

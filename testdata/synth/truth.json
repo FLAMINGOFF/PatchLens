@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "added-length-check",
+      "kind": "patch",
+      "changed_functions": ["patchlens_case"],
+      "fixed_functions": ["patchlens_case"],
+      "key_changes": ["Add a comparison against 32 that branches to an error return."]
+    },
+    {
+      "id": "integer-overflow-check",
+      "kind": "patch",
+      "changed_functions": ["patchlens_case", "RtlULongAdd"],
+      "fixed_functions": ["patchlens_case"],
+      "key_changes": ["Call RtlULongAdd and add an overflow error path."]
+    },
+    {
+      "id": "signed-to-unsigned",
+      "kind": "patch",
+      "changed_functions": ["patchlens_case"],
+      "fixed_functions": ["patchlens_case"],
+      "key_changes": ["Compare the value against 24 as unsigned."]
+    },
+    {
+      "id": "null-check",
+      "kind": "patch",
+      "changed_functions": ["patchlens_case"],
+      "fixed_functions": ["patchlens_case"],
+      "key_changes": ["Add an error path for a null pointer value."]
+    },
+    {
+      "id": "reference-count",
+      "kind": "patch",
+      "changed_functions": ["patchlens_case", "ObReferenceObject", "ObDereferenceObject"],
+      "fixed_functions": ["patchlens_case"],
+      "key_changes": ["Add ObReferenceObject and ObDereferenceObject calls around a local read."]
+    },
+    {
+      "id": "user-pointer-check",
+      "kind": "patch",
+      "changed_functions": ["patchlens_case", "ProbeForRead"],
+      "fixed_functions": ["patchlens_case"],
+      "key_changes": ["Add a call to the local ProbeForRead stub."]
+    },
+    {
+      "id": "permission-check",
+      "kind": "patch",
+      "changed_functions": ["patchlens_case", "SeAccessCheck"],
+      "fixed_functions": ["patchlens_case"],
+      "key_changes": ["Add a SeAccessCheck predicate that controls a synthetic code path."]
+    },
+    {
+      "id": "path-validation",
+      "kind": "patch",
+      "changed_functions": ["patchlens_case", "IsParentComponent"],
+      "fixed_functions": ["patchlens_case"],
+      "key_changes": ["Add an IsParentComponent call to validate an in-memory path label."]
+    },
+    {
+      "id": "memory-initialization",
+      "kind": "patch",
+      "changed_functions": ["patchlens_case", "RtlZeroMemory"],
+      "fixed_functions": ["patchlens_case"],
+      "key_changes": ["Add a call to RtlZeroMemory to clear the local scratch data."]
+    },
+    {
+      "id": "safer-api",
+      "kind": "patch",
+      "changed_functions": ["patchlens_case", "memcpy", "memcpy_s"],
+      "fixed_functions": ["patchlens_case"],
+      "key_changes": ["Replace the local memcpy stub with memcpy_s."]
+    },
+    {
+      "id": "clear-after-release",
+      "kind": "patch",
+      "changed_functions": ["patchlens_case"],
+      "fixed_functions": ["patchlens_case"],
+      "key_changes": ["Clear a pointer slot after calling the ExFreePoolWithTag stub."]
+    },
+    {
+      "id": "feature-flag",
+      "kind": "patch",
+      "changed_functions": ["patchlens_case", "Feature_1234__private_IsEnabled", "EnabledMode"],
+      "fixed_functions": ["patchlens_case"],
+      "key_changes": ["Call Feature_1234__private_IsEnabled to select between the two local paths."]
+    },
+    {
+      "id": "reduced-surface",
+      "kind": "patch",
+      "changed_functions": ["patchlens_case", "LegacyAction"],
+      "fixed_functions": ["patchlens_case"],
+      "key_changes": ["Remove the LegacyAction call from one local path."]
+    },
+    {
+      "id": "compiler-options",
+      "kind": "noise",
+      "changed_functions": ["patchlens_case"],
+      "fixed_functions": [],
+      "key_changes": ["Enable frame-pointer retention for the case source."]
+    },
+    {
+      "id": "function-layout",
+      "kind": "noise",
+      "changed_functions": [],
+      "fixed_functions": [],
+      "key_changes": ["Reorder functions without changing their bodies."]
+    },
+    {
+      "id": "telemetry",
+      "kind": "noise",
+      "changed_functions": ["patchlens_case", "wil_details_PatchLensLocalTelemetry"],
+      "fixed_functions": [],
+      "key_changes": ["Add a call to a local telemetry stub with no data collection."]
+    },
+    {
+      "id": "stack-cookie",
+      "kind": "noise",
+      "changed_functions": ["patchlens_case"],
+      "fixed_functions": [],
+      "key_changes": ["Enable the compiler's stack protection for the case source."]
+    },
+    {
+      "id": "version-metadata",
+      "kind": "noise",
+      "changed_functions": [],
+      "fixed_functions": [],
+      "key_changes": ["Change the embedded version string from 1.0.0 to 1.0.1."]
+    },
+    {
+      "id": "inlining",
+      "kind": "noise",
+      "changed_functions": ["patchlens_case", "patchlens_inline_step"],
+      "fixed_functions": [],
+      "key_changes": ["Change whether a helper is inlined."]
+    }
+  ]
+}

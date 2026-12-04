@@ -1035,6 +1035,7 @@ PatchBench bench/manifests	真实 CVE 的补丁前后版本，覆盖 Windows、L
 构建目标：ELF x86_64（gcc 与 clang，-O2）、PE x64 加 PDB、ELF aarch64，每个目标都出带符号和去符号两版。
 PE 在 Linux 上生成：样本写成不依赖 Windows SDK 的独立 C 代码，用 clang --target=x86_64-pc-windows-msvc 编译、lld-link /DEBUG 链接出 PDB；用到的 Windows API（例如 ProbeForRead、memcpy_s）在样本里写同名桩函数。
 可复现：固定 SOURCE_DATE_EPOCH，加 -ffile-prefix-map，PE 加 /Brepro；manifest.json 记录每个产物的 SHA-256。
+just synth 默认输出到 testdata/synth/out/。每个产物按 <样本>/<目标>/<old 或 new>/<debug 或 stripped>/ 组织；manifest.json 按相对路径记录目标、版本、符号状态与 SHA-256。源目录中的 truth.json 用 schemas/synth-truth-v1.schema.json 校验。
 PatchBench 清单每个 CVE 一项：
 
 id: CVE-2025-29824

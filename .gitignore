@@ -8,3 +8,4 @@ __pycache__/
 /python/patchlens/_core*.so
 /web/dist/
 /web/node_modules/
+/testdata/synth/out/

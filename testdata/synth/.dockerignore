@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!build.py
+!common.c
+!truth.json
+!verify.py
+!cases/
+!cases/*.c
