@@ -4,8 +4,8 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, Params, Row};
 
 use crate::{
-    Block, Call, CallGraph, Edge, FuncId, FunctionChunk, FunctionDetail, FunctionInfo, Instruction,
-    IrSummary, Plx, PlxError, Program, Pseudocode, PseudocodeLine, Reference, Tag,
+    AstNode, Block, Call, CallGraph, Edge, FuncId, FunctionChunk, FunctionDetail, FunctionInfo,
+    Instruction, IrSummary, Plx, PlxError, Program, Pseudocode, PseudocodeLine, Reference, Tag,
 };
 
 impl Plx {
@@ -28,16 +28,40 @@ impl Plx {
         Ok(rows.into_iter().collect())
     }
 
+    /// Reads the saved AST in preorder, or an empty vector when there is no tree.
+    pub fn ast_nodes(&self, function_id: FuncId) -> Result<Vec<AstNode>, PlxError> {
+        self.with_snapshot(|reader| {
+            let connection = &reader.connection;
+            if !has_ast_table(connection)? {
+                return Ok(Vec::new());
+            }
+            let nodes = read_rows(
+                connection,
+                "SELECT id, parent, kind, label, line, min_rva, max_rva
+                 FROM ast_node WHERE function_id = ?1 ORDER BY id",
+                [function_id.0],
+                |row| {
+                    Ok(AstNode {
+                        id: row.get(0)?,
+                        parent: row.get(1)?,
+                        kind: row.get(2)?,
+                        label: row.get(3)?,
+                        line: row.get(4)?,
+                        min_rva: row.get(5)?,
+                        max_rva: row.get(6)?,
+                    })
+                },
+            )?;
+            check_ast(function_id, &nodes)?;
+            Ok(nodes)
+        })
+    }
+
     /// Reads unique, ordered line spans from addressed AST leaves with saved pseudocode.
     pub fn pseudocode_lines(&self) -> Result<BTreeMap<FuncId, Vec<PseudocodeLine>>, PlxError> {
         self.with_snapshot(|reader| {
             let connection = &reader.connection;
-            let ast_table: bool = connection.query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'ast_node')",
-                [],
-                |row| row.get(0),
-            )?;
-            if !ast_table {
+            if !has_ast_table(connection)? {
                 return Ok(BTreeMap::new());
             }
             let mut query = connection.prepare_cached(
@@ -109,6 +133,15 @@ impl Plx {
             read_function,
         )?;
         Ok(functions)
+    }
+
+    /// Reads the entry RVA of a function if the ID exists in this PLX.
+    pub fn function_entry_rva(&self, function_id: FuncId) -> Result<Option<i64>, PlxError> {
+        Ok(self
+            .connection
+            .prepare_cached("SELECT entry_rva FROM function WHERE id = ?1")?
+            .query_row([function_id.0], |row| row.get(0))
+            .optional()?)
     }
 
     /// Reads all function IDs and calls in caller-ID and call-site order.
@@ -353,6 +386,51 @@ fn append_grouped(
         {
             append(index, row)?;
         }
+    }
+    Ok(())
+}
+
+fn has_ast_table(connection: &Connection) -> rusqlite::Result<bool> {
+    connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'ast_node')",
+        [],
+        |row| row.get(0),
+    )
+}
+
+fn check_ast(function_id: FuncId, nodes: &[AstNode]) -> Result<(), PlxError> {
+    let invalid = |reason| PlxError::InvalidAst {
+        function_id: function_id.0,
+        reason,
+    };
+    let mut ancestors = Vec::new();
+    for (index, node) in nodes.iter().enumerate() {
+        if usize::try_from(node.id) != Ok(index) || node.kind.trim().is_empty() {
+            return Err(invalid(
+                "expected consecutive preorder IDs and nonempty kinds",
+            ));
+        }
+        if let Some(parent) = node.parent {
+            while ancestors.last().is_some_and(|ancestor| *ancestor != parent) {
+                ancestors.pop();
+            }
+            if ancestors.is_empty() {
+                return Err(invalid("parent is not an active preorder ancestor"));
+            }
+        } else if index != 0 {
+            return Err(invalid("only node zero may have no parent"));
+        }
+        if node.line.is_some_and(|line| line <= 0)
+            || node.min_rva.is_some_and(|start| start < 0)
+            || node.max_rva.is_some_and(|end| end < 0)
+            || node
+                .min_rva
+                .zip(node.max_rva)
+                .is_some_and(|(start, end)| start > end)
+        {
+            return Err(invalid("invalid line or address bounds"));
+        }
+        ancestors.push(node.id);
     }
     Ok(())
 }

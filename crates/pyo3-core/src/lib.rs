@@ -26,7 +26,9 @@ fn validate_plx(py: Python<'_>, path: &str) -> PyResult<Vec<String>> {
         Ok(plx.validate().iter().map(ToString::to_string).collect())
     })
     .map_err(|error| match error {
-        PlxError::UnsupportedSchemaVersion { .. } => PyValueError::new_err(error.to_string()),
+        PlxError::UnsupportedSchemaVersion { .. } | PlxError::InvalidAst { .. } => {
+            PyValueError::new_err(error.to_string())
+        }
         PlxError::Database(_) => PyOSError::new_err(format!("{path}: {error}")),
     })
 }
@@ -49,14 +51,7 @@ fn match_and_diff<'py>(
                 config_json,
             )
         })
-        .map_err(|error| match error {
-            PldbError::Input(_)
-            | PldbError::Json(_)
-            | PldbError::Plx(PlxError::UnsupportedSchemaVersion { .. }) => {
-                PyValueError::new_err(error.to_string())
-            }
-            _ => PyOSError::new_err(error.to_string()),
-        })?;
+        .map_err(session_error)?;
 
     let stats = summary.stats;
     let result = PyDict::new(py);
@@ -86,6 +81,37 @@ fn match_and_diff<'py>(
     }
     result.set_item("elapsed_seconds", elapsed)?;
     Ok(result)
+}
+
+/// Recompute the selected function relations' saved pseudocode AST edits.
+#[pyfunction]
+fn diff_pseudocode(
+    py: Python<'_>,
+    old_plx: &str,
+    new_plx: &str,
+    pldb: &str,
+    match_ids: Vec<i64>,
+) -> PyResult<usize> {
+    py.detach(|| {
+        pldb::diff_pseudocode(
+            Path::new(old_plx),
+            Path::new(new_plx),
+            Path::new(pldb),
+            &match_ids,
+        )
+    })
+    .map_err(session_error)
+}
+
+fn session_error(error: PldbError) -> PyErr {
+    match error {
+        PldbError::Input(_)
+        | PldbError::Json(_)
+        | PldbError::Plx(PlxError::UnsupportedSchemaVersion { .. } | PlxError::InvalidAst { .. }) => {
+            PyValueError::new_err(error.to_string())
+        }
+        _ => PyOSError::new_err(error.to_string()),
+    }
 }
 
 /// Score a local session and atomically refresh its findings and rule hits.
@@ -147,6 +173,7 @@ fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(version, module)?)?;
     module.add_function(wrap_pyfunction!(validate_plx, module)?)?;
     module.add_function(wrap_pyfunction!(match_and_diff, module)?)?;
+    module.add_function(wrap_pyfunction!(diff_pseudocode, module)?)?;
     module.add_function(wrap_pyfunction!(score_session, module)?)?;
     module.add_function(wrap_pyfunction!(normalize_insn, module)?)?;
     module.add_function(wrap_pyfunction!(normalized_hash, module)?)?;

@@ -956,7 +956,7 @@ PLX 读取连接采用只读模式。程序、函数、调用图和函数详情�
 - 摘要分别记录块、边、指令及调用变化。块对齐保留未变块供界面联动。边标签互换且末尾条件指令正好互补时，若没有其他修改，该函数只标记布局变化。IR 摘要差异单独记录。用 `cargo bench --locked -p differ --bench diff_2000` 验证 2,000 个块的端到端差异耗时。
 
 Python 与 Rust 的接口
-Rust 扩展 patchlens._core 只暴露下面五个函数，参数和返回值都是基本类型或 JSON 字符串；耗时的调用在执行期间释放 GIL。
+Rust 扩展 patchlens._core 的管线接口如下。参数和返回值使用基本类型、容器或 JSON 字符串。耗时调用在执行期间释放 GIL。
 
 # python/patchlens/_core.pyi
 def version() -> str: ...
@@ -972,6 +972,14 @@ def diff_pseudocode(old_plx: str, new_plx: str, pldb: str, match_ids: list[int])
 
 # 读入规则命中，计算分数与名次，写入 finding 和 rule_hit
 def score_session(pldb: str, rule_hits_json: str, weights_json: str) -> None: ...
+
+M2-05 伪代码语法树差异约定
+
+- Ghidra 反编译按函数导出 Clang 标记树，保留先序节点编号、标签、行号及指令地址。已知全局变量的节点类型为 `global`，保留其名称。局部变量和参数使用 `var`。旧树可能把全局变量记作 `var`，比较全局引用时可重新导出两侧语法树以统一分类。
+- 结构匹配忽略换行及无标签的排版节点。变量对应关系保持一对一，以识别多个使用点是否仍引用同一局部变量。运算符、常量和调用目标参与内容比较。旧树中以 `operator` 标记的关键字与新树中的对应关键字一并识别。
+- `diff_pseudocode` 从两份本机 PLX 读取已保存的语法树，核对其对应的会话输入和函数身份。每个匹配编号只处理一次。单侧关系或缺少任一语法树时跳过。两棵树相同的函数对仍计入已处理数量。
+- 一个事务替换本次已处理函数对的 `ast_edit` 行。计算失败时保留原记录。保存原节点编号和行号，供审阅时定位两侧伪代码。
+
 Python API 规格
 名称	签名	说明
 patchlens.diff	diff(old, new, *, backend='ghidra', symbols='auto', out=None, config=None) -> Session	分析（命中缓存就跳过）、匹配、差异，返回会话；out 为空时写到缓存目录

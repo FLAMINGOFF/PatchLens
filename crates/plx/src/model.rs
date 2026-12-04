@@ -103,6 +103,18 @@ pub struct Pseudocode {
     pub text_zst: Option<Vec<u8>>,
 }
 
+/// A saved pseudocode syntax node with its function-local preorder ID.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AstNode {
+    pub id: i64,
+    pub parent: Option<i64>,
+    pub kind: String,
+    pub label: Option<String>,
+    pub line: Option<i64>,
+    pub min_rva: Option<i64>,
+    pub max_rva: Option<i64>,
+}
+
 /// An addressed leaf token on a one-based pseudocode line.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PseudocodeLine {

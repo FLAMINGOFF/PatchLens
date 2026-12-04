@@ -1,5 +1,6 @@
 //! PatchLens session storage.
 
+mod ast;
 mod config;
 mod pipeline;
 mod view;
@@ -17,6 +18,7 @@ use thiserror::Error;
 
 use crate::config::Config;
 
+pub use ast::diff_pseudocode;
 pub use pipeline::{RunSummary, match_and_diff};
 
 pub const PLDB_V1_SQL: &str = include_str!("../../../schemas/pldb-v1.sql");

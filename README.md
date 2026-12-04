@@ -87,6 +87,19 @@ print(function.pseudocode.unified())
 
 The first pseudocode request uses the matching local Ghidra analysis project and applies a 30-second timeout per function. Writable sessions save their results for later use. You can pass `cache_dir` to `patchlens.open()` when opening a session created with a custom cache directory. The two pseudocode sides report `ok`, `timeout`, `error`, or `unavailable`.
 
+### Compute saved syntax-tree edits / 计算已保存的语法树编辑
+
+For a pair of local PLX files, use `GhidraBackend.decompile(binary, plx, rvas, timeout_s=30)` with the relevant function entry RVAs on each side. Then call `patchlens._core.diff_pseudocode(str(old_plx), str(new_plx), str(session.path), [match_id])`. It returns the number of function pairs compared. Read their saved edits with this query.
+
+```sql
+SELECT op, old_line, new_line, detail FROM ast_edit
+WHERE match_id = ? ORDER BY rowid;
+```
+
+Each comparison uses the saved trees. A pair with an absent side or missing tree is skipped. A pair with two equivalent trees counts as compared and has zero edits.
+
+对本机两份 PLX，先用 `GhidraBackend.decompile(binary, plx, rvas, timeout_s=30)` 按函数入口 RVA 保存两侧语法树，再调用 `patchlens._core.diff_pseudocode(str(old_plx), str(new_plx), str(session.path), [match_id])`。返回值是已比较的函数对数，编辑保存在 `ast_edit` 表中。缺一侧或缺语法树的函数对会跳过。有两棵等价语法树的函数对会计入比较数量，且没有编辑。
+
 ## Export a comparison report
 
 ```sh

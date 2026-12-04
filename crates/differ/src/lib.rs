@@ -1,6 +1,7 @@
 //! Structural diffs for a pair of functions.
 
 mod assignment;
+mod ast;
 mod blocks;
 mod edges;
 mod function;
@@ -11,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use plx::{Block, Edge, FuncId, FunctionDetail, Instruction};
 
+pub use ast::{AstEdit, AstEditDetail, AstEditEndpoint, AstEditKind, diff_ast};
 pub use function::diff_function;
 
 /// Names and pairings used to identify the same callee across the two PLXs.

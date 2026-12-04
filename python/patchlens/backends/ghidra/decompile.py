@@ -19,7 +19,6 @@ _NODE_KIND = {
     "ClangReturnType": "return_type",
     "ClangStatement": "statement",
     "ClangVariableDecl": "declaration",
-    "ClangVariableToken": "var",
     "ClangTypeToken": "type",
     "ClangCommentToken": "comment",
     "ClangFieldToken": "field",
@@ -66,22 +65,37 @@ def _rva(address: Any, base: Any) -> int | None:
     return offset if 0 <= offset < 1 << 63 else None
 
 
-def _kind(node: Any, label: str | None, constant_color: int, has_children: bool) -> str:
+def _kind(
+    node: Any,
+    label: str | None,
+    constant_color: int,
+    has_children: bool,
+    high_function: Any,
+) -> str:
     name = str(node.getClass().getSimpleName())
     if name == "ClangFuncNameToken":
         return "call" if node.getPcodeOp() is not None else "function_name"
+    if (
+        name in {"ClangOpToken", "ClangSyntaxToken"}
+        and label is not None
+        and label in _KEYWORDS
+    ):
+        return label
     if name == "ClangOpToken":
         if label in _ASSIGNMENT:
             return "assign"
         return "binop" if label in _BINARY else "operator"
-    if label is not None and label in _KEYWORDS:
-        return label
-    if name == "ClangVariableToken" and node.getSyntaxType() == constant_color:
-        return "const"
+    if name == "ClangVariableToken":
+        if node.getSyntaxType() == constant_color:
+            return "const"
+        symbol = node.getHighSymbol(high_function)
+        return "global" if symbol is not None and symbol.isGlobal() else "var"
     return _NODE_KIND.get(name, "group" if has_children else "token")
 
 
-def _token_tree(markup: Any, base: Any, constant_color: int) -> list[AstRow]:
+def _token_tree(
+    markup: Any, base: Any, constant_color: int, high_function: Any
+) -> list[AstRow]:
     rows: list[AstRow] = []
     pending: list[tuple[Any, int | None]] = [(markup, None)]
     while pending:
@@ -98,7 +112,7 @@ def _token_tree(markup: Any, base: Any, constant_color: int) -> list[AstRow]:
             {
                 "id": index,
                 "parent": parent,
-                "kind": _kind(node, label, constant_color, children > 0),
+                "kind": _kind(node, label, constant_color, children > 0, high_function),
                 "label": label,
                 "line": line if line and line > 0 else None,
                 "min_rva": lower,
@@ -168,7 +182,9 @@ def _decompile_functions(
                 markup = result.getCCodeMarkup()
                 if markup is None:
                     continue
-                row["nodes"] = _token_tree(markup, base, int(ClangToken.CONST_COLOR))
+                row["nodes"] = _token_tree(
+                    markup, base, int(ClangToken.CONST_COLOR), result.getHighFunction()
+                )
             row["status"] = "ok"
             row["text"] = text.replace("\r\n", "\n").replace("\r", "\n")
     finally:

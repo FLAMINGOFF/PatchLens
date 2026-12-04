@@ -10,8 +10,8 @@ use rusqlite::{Connection, OpenFlags};
 use thiserror::Error;
 
 pub use model::{
-    Block, Call, CallGraph, Edge, FuncId, FunctionChunk, FunctionDetail, FunctionInfo, Instruction,
-    IrSummary, Program, Pseudocode, PseudocodeLine, Reference, Tag,
+    AstNode, Block, Call, CallGraph, Edge, FuncId, FunctionChunk, FunctionDetail, FunctionInfo,
+    Instruction, IrSummary, Program, Pseudocode, PseudocodeLine, Reference, Tag,
 };
 pub use validation::Issue;
 
@@ -23,6 +23,11 @@ pub enum PlxError {
     Database(#[from] rusqlite::Error),
     #[error("unsupported PLX schema version {found} (expected {expected})")]
     UnsupportedSchemaVersion { found: i64, expected: i64 },
+    #[error("invalid PLX AST for function {function_id}: {reason}")]
+    InvalidAst {
+        function_id: i64,
+        reason: &'static str,
+    },
 }
 
 /// An open, read-only PLX database.

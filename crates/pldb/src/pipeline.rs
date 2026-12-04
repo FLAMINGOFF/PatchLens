@@ -61,7 +61,7 @@ pub fn match_and_diff(
     })
 }
 
-fn check_destination(old: &Path, new: &Path, output: &Path) -> Result<(), PldbError> {
+pub(crate) fn check_destination(old: &Path, new: &Path, output: &Path) -> Result<(), PldbError> {
     let existing = match output.canonicalize() {
         Ok(path) => path,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
