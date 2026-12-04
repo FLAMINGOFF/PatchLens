@@ -13,6 +13,8 @@ from typing import Protocol
 
 from patchlens import _core
 from patchlens.backends.base import SymbolConfig
+from patchlens.backends.binexport import BinExportBackend
+from patchlens.backends.binexport.backend import is_binexport
 from patchlens.backends.ghidra import GhidraBackend
 from patchlens.config import ConfigError, Settings, resolve_settings
 from patchlens.errors import PatchLensError
@@ -43,10 +45,13 @@ class _CachedBackend(Protocol):
 class _Input:
     path: Path
     is_plx: bool
+    is_binexport: bool = False
 
 
 def _backend(settings: Settings, backend: str | None = None) -> _CachedBackend:
     name = settings.backend if backend is None else backend
+    if name == "binexport":
+        return BinExportBackend(settings.cache_dir)
     if name != "ghidra":
         raise PatchLensError(f"Unsupported analysis backend: {name}", exit_code=1)
     return GhidraBackend(settings.cache_dir, install_dir=settings.ghidra_install_dir)
@@ -86,6 +91,8 @@ def _identify(value: str | Path) -> _Input:
             f"Cannot read input {path}: {error}", exit_code=2
         ) from error
     is_sqlite = header.startswith(_SQLITE_HEADER)
+    if is_binexport(path) and not is_sqlite:
+        return _Input(path, is_plx=False, is_binexport=True)
     if path.suffix.lower() == ".plx":
         if is_sqlite:
             return _Input(path, is_plx=True)
@@ -141,7 +148,12 @@ def _analyze(
     if source.is_plx:
         _validate_plx(source.path, exported=False)
         return source.path
-    exporter = _backend(settings, backend)
+    # A BinExport file already holds the disassembly, whatever backend is set.
+    exporter = (
+        BinExportBackend(settings.cache_dir)
+        if source.is_binexport
+        else _backend(settings, backend)
+    )
     try:
         output = exporter.export_cached(
             source.path,
@@ -339,7 +351,7 @@ def diff_files(
         ):
             try:
                 reference = capture_project(
-                    None if source.is_plx else source.path,
+                    None if source.is_plx or source.is_binexport else source.path,
                     plx,
                     cache_dir=settings.cache_dir,
                     install_dir=settings.ghidra_install_dir,

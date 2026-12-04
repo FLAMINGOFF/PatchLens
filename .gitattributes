@@ -1,1 +1,4 @@
 * text=auto eol=lf
+*.BinExport binary
+testdata/fixtures/binexport/*.so binary
+testdata/fixtures/binexport/*.dll binary

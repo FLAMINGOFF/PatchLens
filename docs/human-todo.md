@@ -44,6 +44,12 @@ Once the PatchBench v0 manifest is ready, run `bench run --tool patchlens --feat
 
 On a machine with BinDiff 8 and the Ghidra BinExport extension, run `patchlens diff old.sys new.sys -o pair.pldb` and `patchlens report pair.pldb -f bindiff -o work/pair.BinDiff` for one file pair. Export both files with BinExport and save them as `work/<filename>.BinExport`, using the names in the `file.filename` column of `work/pair.BinDiff`. In BinDiff 8, open `work/pair.BinDiff` with Diffs > Add Existing Diff. Confirm that the function list, similarity, and confidence appear, and that matched basic blocks line up when you open a fixed function. Record the BinDiff and Ghidra versions and the result. [Report format conventions](design/patchlens-design.md)
 
+## M2-11 · 复核 IDA Pro 与 Binary Ninja 的 BinExport 导入 / Check BinExport imports from IDA Pro and Binary Ninja
+
+在装有 IDA Pro 或 Binary Ninja 及其 BinExport 插件的机器上，用 `testdata/synth/build.py` 生成合成样本，为每个样本导出 BinExport2 文件，放在 `<工作目录>/<case>/<target>/<symbols>/<old|new>/<样本文件名>.BinExport`。然后运行 `GHIDRA_INSTALL_DIR=<Ghidra 目录> uv run python scripts/binexport_parity.py <manifest.json> --work-dir <工作目录> --existing --output parity.json`，记录导出器版本、每对样本的 F1 和与 Ghidra 后端的差值，超过 0.02 的样本附上导入的 PLX。开发环境只有 Ghidra 版 BinExport，其他导出器的基址、名称和操作数写法尚未实测。[BinExport 导入约定](design/patchlens-design.md)
+
+On a machine with IDA Pro or Binary Ninja and its BinExport plugin, build the synthetic samples with `testdata/synth/build.py` and export a BinExport2 file for each one to `<work-dir>/<case>/<target>/<symbols>/<old|new>/<sample file name>.BinExport`. Then run `GHIDRA_INSTALL_DIR=<Ghidra directory> uv run python scripts/binexport_parity.py <manifest.json> --work-dir <work-dir> --existing --output parity.json`. Record the exporter version, each pair's F1 and its difference from the Ghidra backend, and attach the imported PLX for any pair that differs by more than 0.02. The development environment only has the Ghidra BinExport exporter, so the image base, names and operand text of the other exporters are untested. [BinExport import conventions](design/patchlens-design.md)
+
 ## M1-17 · PatchBench 对比表复核 / PatchBench comparison review
 
 准备可在本机复核的 PatchBench v0 清单与真值标签。当前 `bench run` 读取合成清单，真实输入的适配和复跑等清单齐备后验收。复跑时对三种工具使用同一组输入与标签，记录版本、输入哈希、匹配 F1、Top-1/5/25、MRR 和耗时。[合成样本指标口径](bench/README.md)

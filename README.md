@@ -55,6 +55,8 @@ patchlens --json diff old.so new.so -o comparison.pldb --symbols auto
 
 Use existing PLX files to compare previously analyzed inputs. `--symbols` accepts `auto`, `none`, or a local symbol directory. Use `--cache-dir` or `PATCHLENS_CACHE_DIR` to choose the analysis cache and `--config` to select a TOML file. [CLI and configuration specification](docs/design/patchlens-design.md)
 
+BinExport2 files from the IDA Pro, Ghidra, or Binary Ninja exporters can be compared directly, for example `patchlens diff old.so.BinExport new.so.BinExport`. If the original binary is next to the file, under its recorded name or the file name without `.BinExport`, PatchLens checks its SHA-256 and code bytes, then reads the image base, format, exports, and debug information from it. Without the binary, the image base comes from the lowest loaded section, and only library and import names can anchor matches. With `--backend binexport`, a binary input uses the `<name>.BinExport` or `<stem>.BinExport` file beside it instead of running Ghidra. BinExport files have no pseudocode, so function views show assembly differences only. The BinDiff report reads analyses cached by binary hash, so it is not available for sessions made from `.BinExport` inputs; open those files in BinDiff directly. [BinExport import conventions](docs/design/patchlens-design.md)
+
 ```python
 import patchlens
 
