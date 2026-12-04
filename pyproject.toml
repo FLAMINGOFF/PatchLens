@@ -1,0 +1,49 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "patchlens"
+version = "0.1.0"
+description = "Binary patch diffing tools"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = ["typer"]
+
+[project.scripts]
+patchlens = "patchlens.cli:app"
+
+[dependency-groups]
+dev = ["mypy", "pytest", "ruff"]
+
+[tool.maturin]
+manifest-path = "crates/pyo3-core/Cargo.toml"
+python-source = "python"
+module-name = "patchlens._core"
+locked = true
+
+[tool.uv]
+build-constraint-dependencies = ["maturin==1.16.0"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+explicit_package_bases = true
+mypy_path = "python"
+files = ["python", "scripts", "tests"]
+
+[tool.pytest.ini_options]
+addopts = "-m 'not (ghidra or network or ida or binja)'"
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "ghidra: requires Ghidra and Java",
+    "network: requires access to an external service",
+    "ida: requires a licensed IDA installation",
+    "binja: requires a licensed Binary Ninja installation",
+]

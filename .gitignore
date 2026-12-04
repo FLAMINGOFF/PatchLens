@@ -1,0 +1,10 @@
+/target/
+/.venv/
+__pycache__/
+/.mypy_cache/
+/.pytest_cache/
+/.ruff_cache/
+/python/patchlens/_core*.pyd
+/python/patchlens/_core*.so
+/web/dist/
+/web/node_modules/

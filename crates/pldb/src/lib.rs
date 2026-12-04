@@ -1,0 +1,1 @@
+//! PatchLens session storage.

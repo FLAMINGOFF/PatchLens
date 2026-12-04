@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    name: Lint and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Install Corepack in an isolated prefix
+        shell: pwsh
+        run: |
+          $corepackPrefix = Join-Path $env:RUNNER_TEMP 'patchlens-corepack'
+          npm install --global --prefix "$corepackPrefix" corepack@0.36.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $corepackBin = if ($IsWindows) { $corepackPrefix } else { Join-Path $corepackPrefix 'bin' }
+          Add-Content -Path $env:GITHUB_PATH -Value $corepackBin
+      - uses: extractions/setup-just@v4
+      - name: Install Rust and components from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+      - run: just setup
+      - run: just lint
+      - run: just test
+      - name: Verify the native Python extension
+        run: uv run --locked --no-sync python -c "import patchlens._core; print(patchlens._core.version())"
+      - name: Verify the installed CLI
+        run: uv run --locked --no-sync patchlens --version
+      - name: Build the web shell
+        working-directory: web
+        run: corepack pnpm build
+
+  check-commits:
+    name: Commit policy
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Validate pull request commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python scripts/check_commits.py "$BASE_SHA..$HEAD_SHA"
