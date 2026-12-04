@@ -7,7 +7,7 @@
   "properties": {
     "schema": {"const": "patchlens.bench/v1"},
     "patchlens_version": {"type": "string", "minLength": 1},
-    "tool": {"enum": ["ghidriff", "bindiff"]},
+    "tool": {"enum": ["ghidriff", "bindiff", "patchlens"]},
     "summary": {
       "type": "object",
       "required": ["cases", "patch_cases", "match_f1", "top_1", "top_5", "top_25", "mrr", "elapsed_seconds"],

@@ -3,6 +3,8 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Sequence
+from importlib import import_module
 from pathlib import Path
 from textwrap import dedent
 
@@ -10,8 +12,10 @@ import pytest
 from jsonschema import Draft202012Validator
 from patchlens import _core
 from patchlens.bench import _bindiff, _ghidriff, synth
-from patchlens.bench.metrics import Match
+from patchlens.bench.metrics import Match, Metrics
+from patchlens.bench.runner import BenchmarkResult
 from patchlens.cli import app
+from patchlens.config import Settings
 from typer.testing import CliRunner
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -161,6 +165,136 @@ def test_cli_rejects_inconsistent_debug_layout(
     result = CliRunner().invoke(app, _args(manifest, "bindiff"))
     assert result.exit_code == 2
     assert "Code layout differs" in result.stderr
+
+
+def test_patchlens_run_and_compare(
+    manifest: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench_cli = import_module("patchlens.cli.bench")
+    cache = manifest.parent / "analysis-cache"
+
+    def patchlens(
+        pairs: Sequence[synth.SyntheticPair], *, timeout_s: float, settings: Settings
+    ) -> list[BenchmarkResult]:
+        assert timeout_s == 75
+        assert settings.cache_dir == cache
+        return [
+            BenchmarkResult(
+                pair.case_id,
+                pair.target,
+                pair.symbols,
+                Metrics(1.0, True, True, True, 1.0)
+                if pair.fixed_new
+                else Metrics(1.0, None, None, None, None),
+                0.625,
+            )
+            for pair in pairs
+        ]
+
+    def baseline(
+        old: Path, new: Path, workspace: Path, *, timeout_s: float
+    ) -> list[Match]:
+        return [Match(16, 116, 0.10)]
+
+    monkeypatch.setattr(bench_cli, "run_patchlens", patchlens)
+    monkeypatch.setattr(_ghidriff, "run_ghidriff", baseline)
+    monkeypatch.setattr(_bindiff, "run_bindiff", baseline)
+    runner = CliRunner()
+    paths = {}
+    for tool in ("patchlens", "ghidriff", "bindiff"):
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(cache),
+                *_args(manifest, tool),
+                "--timeout",
+                "75",
+                "--json",
+            ],
+        )
+        assert result.exit_code == 0, (result.output, result.exception)
+        path = manifest.parent / f"{tool}.json"
+        path.write_text(result.stdout, encoding="utf-8")
+        paths[tool] = str(path)
+
+    schema = json.loads((ROOT / "schemas/bench-v1.schema.json").read_text("utf-8"))
+    report = json.loads(Path(paths["patchlens"]).read_text("utf-8"))
+    Draft202012Validator(schema).validate(report)
+    assert report["tool"] == "patchlens"
+    assert report["summary"]["top_1"] == 1.0
+
+    compare = ["bench", "compare", *paths.values(), "-o"]
+    output = manifest.parent / "comparison.md"
+    result = runner.invoke(app, [*compare, str(output)])
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert result.stdout.strip() == str(output)
+    first = output.read_text(encoding="utf-8")
+    assert "1.0000" in first
+    assert all(case in first for case in CASES)
+
+    result = runner.invoke(
+        app,
+        [
+            "--json",
+            "bench",
+            "compare",
+            *reversed(tuple(paths.values())),
+            "-o",
+            str(output),
+        ],
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+    comparison = json.loads(result.stdout)
+    compare_schema = ROOT / "schemas/bench-compare-v1.schema.json"
+    Draft202012Validator(json.loads(compare_schema.read_text("utf-8"))).validate(
+        comparison
+    )
+    assert comparison["comparison"] == str(output)
+    assert output.read_text(encoding="utf-8") == first
+
+    before = Path(paths["patchlens"]).read_bytes()
+    result = runner.invoke(app, [*compare, paths["patchlens"]])
+    assert result.exit_code == 2
+    assert "also names an input report" in result.stderr
+    assert Path(paths["patchlens"]).read_bytes() == before
+
+    alias = manifest.parent / "hard-linked.md"
+    os.link(paths["patchlens"], alias)
+    result = runner.invoke(app, [*compare, str(alias)])
+    assert result.exit_code == 2
+    assert "also names an input report" in result.stderr
+    assert alias.read_bytes() == Path(paths["patchlens"]).read_bytes() == before
+
+
+@pytest.mark.ghidra
+def test_patchlens_bench_uses_real_diff_and_triage(tmp_path: Path) -> None:
+    corpus = Path(os.environ.get("PATCHLENS_SYNTH_DIR", ROOT / "testdata/synth/out"))
+    assert (corpus / "manifest.json").is_file(), "Build the inputs with `just synth`"
+    runner = CliRunner()
+    args = [
+        "--cache-dir",
+        str(tmp_path / "cache"),
+        *_args(corpus / "manifest.json", "patchlens"),
+        "--symbols",
+        "debug",
+        "--json",
+    ]
+    reports = []
+    for _ in range(2):
+        result = runner.invoke(app, args)
+        assert result.exit_code == 0, (result.output, result.exception)
+        payload = json.loads(result.stdout)
+        payload["summary"].pop("elapsed_seconds")
+        for row in payload["rows"]:
+            assert row.pop("elapsed_seconds") > 0
+        reports.append(payload)
+
+    assert reports[0] == reports[1]
+    assert reports[0]["summary"]["match_f1"] == 1.0
+    assert reports[0]["summary"]["patch_cases"] == 1
+    assert reports[0]["rows"][0]["metrics"]["top_1"] is True
+    assert reports[0]["rows"][1]["metrics"]["mrr"] is None
 
 
 def test_table_uses_ascii_when_redirected_stream_cannot_encode_chinese() -> None:

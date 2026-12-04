@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens bench compare command result v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "patchlens_version", "comparison"],
+  "properties": {
+    "schema": { "const": "patchlens.bench-compare/v1" },
+    "patchlens_version": { "type": "string", "minLength": 1 },
+    "comparison": { "type": "string", "minLength": 1 }
+  }
+}

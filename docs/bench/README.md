@@ -1,0 +1,58 @@
+# 基准测试 / Benchmarks
+
+## M1 合成样本 / M1 synthetic benchmark
+
+[生成的完整对比表 / Generated comparison table](synthetic-m1.md)
+
+对比覆盖 19 对 x86-64 GCC ELF 去符号样本，其中 13 对有修复标签，6 对为负对照。运行工具使用去符号的二进制；同批次带符号的对应文件仅用来读取真值 RVA。两份文件的代码布局一致时才使用这组标签。
+
+The benchmark covers 19 stripped x86-64 GCC ELF pairs, including 13 labeled patch pairs and six negative controls. The tools compare the stripped binaries. The matching debug builds supply the reference RVAs after the runner confirms that their code layout matches.
+
+`--symbols debug` 选择带调试信息的构建。各工具按自己的配置加载外部符号，GhIDriff 适配器关闭了外部符号加载。
+
+`--symbols debug` selects the debug build. Each tool applies its own external symbol settings. The GhIDriff adapter disables external symbol loading.
+
+先安装 GhIDriff 和 BinDiff 的适配工具，并配置 Ghidra 和 JDK。以下命令使用全新 PatchLens 缓存测量首次分析。用同一缓存复跑可单独测量缓存后的耗时。[环境配置](../../README.md#synthetic-baselines)
+
+Install the GhIDriff and BinDiff adapters and configure Ghidra and the JDK. These commands use a fresh PatchLens cache to include the first analysis. Repeat with the same cache to measure a cached run separately. [Environment setup](../../README.md#synthetic-baselines)
+
+```sh
+bench_dir=$(mktemp -d)
+just synth "$bench_dir/synth"
+for tool in ghidriff bindiff patchlens; do
+  uv run --locked --no-sync patchlens --cache-dir "$bench_dir/cache" \
+    bench run "$bench_dir/synth/manifest.json" --tool "$tool" \
+    --target elf-x86_64-gcc --symbols stripped --json > "$bench_dir/$tool.json"
+done
+uv run --locked --no-sync patchlens bench compare \
+  "$bench_dir/ghidriff.json" "$bench_dir/bindiff.json" "$bench_dir/patchlens.json" \
+  -o docs/bench/synthetic-m1.md
+```
+
+三种工具都在同一标注范围计算一对一匹配 F1。基线按相似度升序排列；PatchLens 采用研判候选的顺序。匹配指标对所有样本取平均，修复定位指标只对有修复真值的样本取平均。修复函数不在候选列表时，三个 Top-K 均计为未命中，MRR 计为 0。
+
+All three tools calculate one-to-one match F1 over the same labeled scope. Baselines rank ascending by similarity, and PatchLens uses its triage order. Matching is averaged across all cases. Ranking is averaged over cases with reference fixes. A missing fix contributes zero to each Top-K metric and MRR.
+
+耗时为各样本比较耗时之和，包含工具所需的分析和 PatchLens 研判。清单校验、查找标签和表格写入在计时区间外。比较命令核对三份结果的样本编号、目标、符号配置和真值范围；运行者负责用同一清单和真值生成这三份结果。
+
+Time is the sum of comparison wall times per case, including tool analysis and PatchLens triage. Manifest validation, symbol lookup, and table generation happen outside the timed interval. The comparison command checks the case IDs, build targets, symbol profiles, and which cases have fix labels. Use the same manifest and labels for all three reports.
+
+## 已记录的环境 / Recorded environment
+
+- Linux x86-64, AMD EPYC 9V74, 4 CPU quota, 16 GiB memory limit
+- PatchLens 0.1.0, Ghidra 12.1.4, Temurin 21.0.13.1+2, PyGhidra 3.1.0
+- GhIDriff 1.0.0 and BinDiff 8 (build 568181968)
+- Synthetic build manifest SHA-256 `506a74c5410b23468e2d41c6cfacddd9f556641129795d8d6c46e0f47aa9f1a2`
+- Reference labels SHA-256 `95212624e6711650e3c42d810c32c9668501d2faa8a1e0f4cb9a88d66c6df943`
+
+三种工具在隔离目录中运行，部分运行时段重叠。表格保留实测耗时，便于复核。独占机器上的性能比较需要逐个执行。
+
+Tools ran in isolated directories with some overlap. The table preserves the recorded wall times. Run the tools sequentially on an otherwise idle machine for a performance comparison.
+
+PatchLens 首次运行记录为 387.008 秒，复用分析缓存后为 3.079 秒。两次运行的逐样本质量指标完全一致。13 对有修复标签的样本中，12 对首位命中；去符号版本的 `safer-api` 没有命中修复函数。
+
+PatchLens recorded 387.008 seconds on the first run and 3.079 seconds with cached analyses. Per-case quality metrics were identical. Twelve of the 13 labeled patch pairs hit at rank one. The stripped `safer-api` pair did not rank its reference fix.
+
+真实 PatchBench v0 的对比由维护者在样本清单和真值齐备后验收。[人工待办](../human-todo.md)
+
+The maintainer reviews the PatchBench v0 comparison after the sample manifest and reference labels are ready. [Manual tasks](../human-todo.md)

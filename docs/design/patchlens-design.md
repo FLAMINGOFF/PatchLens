@@ -1007,6 +1007,12 @@ M1-15 报告约定
 - HTML 包含会话概要、排序候选、逐函数的块与指令编辑、伪代码统一差异及已保存的备注。样式和数据全部内嵌。报告复用会话里保存的排序，按本地工程批量补齐可用的伪代码。
 - `triage --json` 保持原有字段。JSON 报告沿用 `patchlens.triage/v1` 的排序、规则证据和分数分解，另带会话概要与候选块数。会话中有备注或唯一公告时一并写入。文件只写会话名，命令行研判输出使用会话路径。
 
+M1-17 基准约定
+
+- `bench run --tool patchlens` 使用常规分析、差异和研判流程。三种工具对同组标注函数计算一对一匹配 F1；PatchLens 使用原始研判次序，基线使用相似度升序。两种次序都只保留至少一端在标注范围内的关系。没有修复标签的对照样本只计入 F1，不计入定位指标。
+- `bench compare <报告...> -o <路径>` 接收三种工具各一份 `patchlens.bench/v1` JSON。样本、构建目标、符号类型和有无修复标签须一致。命令写出 Markdown 汇总和逐样本指标，`--json` 使用 `schemas/bench-compare-v1.schema.json` 输出生成的文件路径。复测时需使用相同的样本文件和真值，耗时单独记录。
+- 先在合成清单上交付运行器和对比表。真实 PatchBench 表等 M0-06 的清单与真值齐备后，由维护者在本机复跑验收。
+
 命令	作用	里程碑
 patchlens fetch windows --cve <编号> --file <文件名> --arch x64 [--os <版本>] -o <目录>	拉取补丁前后两版文件和 PDB，写出 fetch.json；--os 默认取受影响的最新 Windows 11 版本	M1
 patchlens analyze <二进制> [--backend ghidra]	只做分析导出，生成或复用 PLX，打印缓存路径	M1
@@ -1015,6 +1021,7 @@ patchlens triage <会话库> [--advisory <编号>] [--top 10] [--llm]	跑规则�
 patchlens report <会话库> -f html -o <路径>	导出报告：html、json 在 M1，md、sarif、bindiff 在 M2	M1
 patchlens rules test [<规则 id>]	跑规则的正例与反例	M1
 patchlens bench fetch <清单>、patchlens bench run <清单> --tool <工具>	下载 PatchBench 样本并核对哈希；运行基准并输出指标。M0-07 先使用合成构建清单，可用 --target、--symbols、--case 选择样本，用 --truth 指定合成真值文件，用 --json 输出结构化指标	M0（基线工具），M1（PatchLens）
+patchlens bench compare <报告...> -o <路径>	将同一组输入的三份 JSON 结果写成 Markdown 指标表	M1
 patchlens serve [<会话库>]	启动本地 Web 界面	M2
 patchlens fetch linux、patchlens fetch firmware	Linux 包与固件获取	M3
 patchlens diff-tree <目录A> <目录B> -o <会话库>	目录树对比	M3
@@ -1248,7 +1255,7 @@ M1-13	评分与研判：crates/score 实现评分公式（规则、变化幅度�
 M1-14	按需反编译与伪代码文本差异：Backend.decompile()、FunctionDiff.pseudocode.unified()（逐行统一差异）	M1-01、M1-09	合成样本修复函数的统一差异里出现修复对应的新增代码行；单函数反编译超时记为 timeout，不中断流程	pytest -m ghidra
 M1-15	HTML 报告与 JSON 导出：单文件离线 HTML（总览统计、候选表、每个候选的块差异、指令差异和伪代码差异；并排 CFG 留到 M2）；patchlens.triage/v1 JSON；report 命令与 FunctionDiff.to_html	M1-13、M1-14	HTML 不引用任何外部资源，在 Chromium 中打开无控制台错误；JSON 通过 Schema；设计文档“接口设计”一节的 Python 示例原样跑通	pytest；Playwright 打开报告检查；示例脚本作为测试运行
 M1-16	Docker 镜像：内置 JDK 21、Ghidra 12.1 与 patchlens	M1-01	镜像内对合成样本跑通 diff 和 triage；固定基础镜像摘要和 Ghidra 哈希，构建可复现	CI 构建镜像并跑冒烟测试
-M1-17	基准接入 PatchLens：bench run --tool patchlens 输出与基线同口径的指标，并自动生成对比表	M0-07、M1-13	合成样本和 PatchBench v0 都能输出完整指标表；对比表写入 docs/bench/	pytest；人工在本机跑 PatchBench
+M1-17	基准接入 PatchLens：bench run --tool patchlens 输出与基线同口径的指标，并自动生成对比表	M0-07、M1-13	合成样本输出完整指标表，对比表写入 docs/bench/；PatchBench v0 的完整指标表待 M0-06 清单齐备后人工验收	pytest；人工在本机跑 PatchBench
 M1-18	MVP 验收（人工）：在 8 核 32 GB 的机器上跑 PatchBench v0 的 Windows 部分	M1-01 到 M1-17	匹配 F1 不低于 0.9；10 个 Windows CVE 中至少 6 个的修复函数进入前五；单次对比（含首次分析）不超过 15 分钟；结果写入 docs/bench/m1.md	人工运行 bench run
 M2 Alpha（第 15–24 周）
 编号	任务	依赖	验收标准	测试方法

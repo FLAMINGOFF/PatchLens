@@ -158,6 +158,8 @@ uv run --no-sync patchlens bench run testdata/synth/out/manifest.json --tool bin
 
 The default compares stripped GCC x86_64 samples. Use `--target`, `--symbols`, and repeatable `--case` to select inputs. Each report includes per-case F1, Top-1/5/25, reciprocal rank, and elapsed comparison time. The summary averages matching F1 across all selected cases and averages ranking metrics across patch cases. For reproducibility, compare those quality metrics across runs and record wall-clock time separately. [Benchmark report schema](schemas/bench-v1.schema.json)
 
+Use `--tool patchlens` to measure PatchLens on the same inputs, then pass the three JSON reports to `patchlens bench compare` to write Markdown. / 用 `--tool patchlens` 测量同组输入，再将三份 JSON 报告交给 `patchlens bench compare` 生成 Markdown。[Benchmark commands and results / 基准命令与结果](docs/bench/README.md)
+
 ## Project resources
 
 - [Design and task list](docs/design/patchlens-design.md)
