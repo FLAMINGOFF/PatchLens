@@ -107,6 +107,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shipped_scoring_weights_match_the_defaults() {
+        let shipped: serde_json::Value =
+            serde_json::from_str(include_str!("../../../python/patchlens/data/weights.json"))
+                .unwrap();
+        let weights: Weights = serde_json::from_value(shipped["scoring"].clone()).unwrap();
+        let defaults = Weights::default();
+        assert_eq!(
+            [
+                weights.magnitude,
+                weights.reach,
+                weights.advisory,
+                weights.noise
+            ],
+            [
+                defaults.magnitude,
+                defaults.reach,
+                defaults.advisory,
+                defaults.noise
+            ]
+        );
+    }
+
+    #[test]
     fn contributions_match_hand_computed_example() {
         let edits = Edits {
             added: 2,

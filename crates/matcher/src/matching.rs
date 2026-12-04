@@ -11,7 +11,10 @@ use crate::propagation::{Graph, agreement, nearby};
 use crate::recall::recall;
 use crate::relations::{self, Context, RelationSide};
 use crate::similarity::similarity;
-use crate::{Candidate, Evidence, FunctionMatch, MatchConfig, MatchKind, MatchResult, Stage};
+use crate::{
+    Candidate, ConfidenceInputs, Evidence, FunctionMatch, MatchConfig, MatchKind, MatchResult,
+    Stage,
+};
 
 type Pair = (FuncId, FuncId);
 type Partners = BTreeMap<FuncId, FuncId>;
@@ -167,6 +170,7 @@ impl<'a> Matcher<'a> {
             new: pair.1,
             similarity: self.similarity(pair),
             confidence: 0.0,
+            inputs: ConfidenceInputs::default(),
             evidence,
         };
         self.record(candidate, stage)
@@ -182,12 +186,16 @@ impl<'a> Matcher<'a> {
                 &self.matched_old,
                 &self.matched_new,
             );
-            entry.confidence = confidence(
+            let inputs = ConfidenceInputs {
+                margin: 0.0,
+                neighbor_agreement: agreement,
+            };
+            entry.confidence = self.config.confidence.confidence(
                 entry.stage.expect("recorded seed stage"),
                 entry.similarity,
-                0.0,
-                agreement,
+                inputs,
             );
+            entry.inputs = Some(inputs);
         }
     }
 
@@ -211,6 +219,7 @@ impl<'a> Matcher<'a> {
             stage: Some(stage),
             similarity: candidate.similarity,
             confidence: candidate.confidence,
+            inputs: Some(candidate.inputs),
             evidence: candidate.evidence,
         });
         pair
@@ -288,6 +297,7 @@ impl<'a> Matcher<'a> {
                 new,
                 similarity,
                 confidence: 0.0,
+                inputs: ConfidenceInputs::default(),
                 evidence,
             })
         };
@@ -310,12 +320,14 @@ impl<'a> Matcher<'a> {
             let alternative = old_scores
                 .other(candidate.old, similarity)
                 .max(new_scores.other(candidate.new, similarity));
-            candidate.confidence = confidence(
-                stage,
-                similarity,
-                similarity - alternative,
-                self.agreement((candidate.old, candidate.new)),
-            );
+            candidate.inputs = ConfidenceInputs {
+                margin: similarity - alternative,
+                neighbor_agreement: self.agreement((candidate.old, candidate.new)),
+            };
+            candidate.confidence =
+                self.config
+                    .confidence
+                    .confidence(stage, similarity, candidate.inputs);
         }
         candidates
     }
@@ -364,19 +376,6 @@ impl BestAlternatives {
         let (first, second) = self.0[&id];
         if similarity == first { second } else { first }
     }
-}
-
-fn confidence(stage: Stage, similarity: f64, margin: f64, neighbor_agreement: f64) -> f64 {
-    let prior = match stage {
-        Stage::Plugin => 4.0,
-        Stage::AnchorName => 3.2,
-        Stage::AnchorHash => 2.65,
-        Stage::AnchorRef => 2.0,
-        Stage::Propagation => -0.5,
-        Stage::Assignment => -1.3,
-    };
-    let logit = prior + 2.2 * similarity + 1.5 * margin + 1.1 * neighbor_agreement;
-    1.0 / (1.0 + (-logit).exp())
 }
 
 fn prefer_confident(a: &Candidate, b: &Candidate) -> std::cmp::Ordering {

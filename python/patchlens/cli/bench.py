@@ -6,7 +6,7 @@ import subprocess
 from dataclasses import asdict
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -131,6 +131,14 @@ def run(
         bool | None,
         typer.Option("--json/--no-json", help="Emit JSON metrics. 输出 JSON 指标。"),
     ] = None,
+    features: Annotated[
+        Path | None,
+        typer.Option(
+            "--features",
+            help="Write labeled weight-fitting rows as JSON Lines (PatchLens only). "
+            "写出用于拟合权重的带标签特征（JSON Lines，仅限 PatchLens）。",
+        ),
+    ] = None,
 ) -> None:
     """Compare generated synthetic pairs. 比较生成的合成样本对。"""
     options = ctx.find_root().ensure_object(GlobalOptions)
@@ -139,6 +147,11 @@ def run(
     except ConfigError as error:
         _error("Invalid configuration", "配置无效", error)
         raise typer.Exit(1) from error
+    if features is not None and tool is not BenchmarkTool.PATCHLENS:
+        raise typer.BadParameter(
+            "Features come from PatchLens runs only. 仅 PatchLens 运行可导出特征。",
+            param_hint="--features",
+        )
     if not math.isfinite(timeout):
         raise typer.BadParameter(
             "Use a finite timeout. 超时必须为有限值。", param_hint="--timeout"
@@ -157,7 +170,20 @@ def run(
     )
     try:
         if tool is BenchmarkTool.PATCHLENS:
-            rows = run_patchlens(pairs, timeout_s=timeout, settings=settings)
+            collected: list[dict[str, Any]] | None = (
+                [] if features is not None else None
+            )
+            rows = run_patchlens(
+                pairs, timeout_s=timeout, settings=settings, features=collected
+            )
+            if features is not None and collected is not None:
+                write_report_text(
+                    features,
+                    "".join(
+                        json.dumps(row, sort_keys=True, allow_nan=False) + "\n"
+                        for row in collected
+                    ),
+                )
         else:
             rows = run_baseline(BaselineTool(tool.value), pairs, timeout_s=timeout)
     except PatchLensError as error:

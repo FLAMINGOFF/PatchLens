@@ -37,6 +37,27 @@ All three tools calculate one-to-one match F1 over the same labeled scope. Basel
 
 Time is the sum of comparison wall times per case, including tool analysis and PatchLens triage. Manifest validation, symbol lookup, and table generation happen outside the timed interval. The comparison command checks the case IDs, build targets, symbol profiles, and which cases have fix labels. Use the same manifest and labels for all three reports.
 
+## 权重拟合 / Weight fitting
+
+`--features` 让 PatchLens 运行额外写出带标签的 JSON Lines 特征：标注范围内每个候选的规则得分和四个未加权评分项，以及每个一对一配对的置信度输入。`scripts/fit_weights.py` 按样本划分训练集和测试集，在训练集上交叉验证后拟合置信度系数和评分权重，再在测试集上与手工权重比较。[权重拟合约定](../design/patchlens-design.md)
+
+`--features` makes a PatchLens run also write labeled JSON Lines rows: the rule score and four unweighted score terms of each candidate in the labeled scope, and the confidence inputs of each one-to-one match. `scripts/fit_weights.py` splits cases into training and test sets, cross-validates on the training cases, fits the confidence coefficients and score weights, and compares them with the manual weights on the test cases.
+
+```sh
+for symbols in stripped debug; do
+  uv run --locked --no-sync patchlens --cache-dir "$bench_dir/cache" \
+    bench run "$bench_dir/synth/manifest.json" --tool patchlens \
+    --symbols "$symbols" --features "$bench_dir/$symbols.jsonl" --json \
+    > "$bench_dir/patchlens-$symbols.json"
+done
+uv run --locked --no-sync python scripts/fit_weights.py \
+  "$bench_dir/stripped.jsonl" "$bench_dir/debug.jsonl" -o "$bench_dir/weights.json"
+```
+
+固定种子 `--seed`（默认 20251204）后，相同输入生成逐字节相同的权重文件。合成样本上手工权重已经全部首位命中，拟合结果的 `fit.accepted` 为假，随包权重保持手工值。只有 PatchBench 测试集的 Top-5 高于手工权重时才替换 `python/patchlens/data/weights.json`。[人工待办](../human-todo.md)
+
+With a fixed `--seed` (default 20251204), the same inputs produce a byte-identical weights file. The manual weights already rank every synthetic fix first, so the synthetic fit reports `fit.accepted` as false and the shipped weights stay manual. Replace `python/patchlens/data/weights.json` only when the fitted weights improve Top-5 on the PatchBench test cases. [Manual tasks](../human-todo.md)
+
 ## 已记录的环境 / Recorded environment
 
 - Linux x86-64, AMD EPYC 9V74, 4 CPU quota, 16 GiB memory limit

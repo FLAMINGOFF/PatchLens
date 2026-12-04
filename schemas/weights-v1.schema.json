@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens weights v1",
+  "description": "Match confidence coefficients and candidate score weights shipped as python/patchlens/data/weights.json and written by scripts/fit_weights.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "source", "confidence", "scoring"],
+  "properties": {
+    "schema": { "const": "patchlens.weights/v1" },
+    "source": { "enum": ["manual", "fit"] },
+    "confidence": {
+      "description": "Logistic stage intercepts and slopes for similarity, margin and neighbor agreement.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plugin",
+        "anchor_name",
+        "anchor_hash",
+        "anchor_ref",
+        "propagation",
+        "assignment",
+        "similarity",
+        "margin",
+        "neighbor_agreement"
+      ],
+      "properties": {
+        "plugin": { "type": "number" },
+        "anchor_name": { "type": "number" },
+        "anchor_hash": { "type": "number" },
+        "anchor_ref": { "type": "number" },
+        "propagation": { "type": "number" },
+        "assignment": { "type": "number" },
+        "similarity": { "type": "number" },
+        "margin": { "type": "number" },
+        "neighbor_agreement": { "type": "number" }
+      }
+    },
+    "scoring": {
+      "description": "Weights of the score terms other than rules.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["magnitude", "reach", "advisory", "noise"],
+      "properties": {
+        "magnitude": { "$ref": "#/$defs/unit" },
+        "reach": { "$ref": "#/$defs/unit" },
+        "advisory": { "$ref": "#/$defs/unit" },
+        "noise": { "$ref": "#/$defs/unit" }
+      }
+    },
+    "fit": {
+      "description": "How scripts/fit_weights.py produced the weights, or null for manual weights.",
+      "type": ["object", "null"]
+    }
+  },
+  "$defs": {
+    "unit": { "type": "number", "minimum": 0, "maximum": 1 }
+  }
+}

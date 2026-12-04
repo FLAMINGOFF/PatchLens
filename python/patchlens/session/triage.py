@@ -3,7 +3,7 @@
 import json
 import math
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from itertools import chain, groupby
 from os import PathLike
@@ -31,6 +31,7 @@ from patchlens.session import (
     _read_database,
 )
 from patchlens.session._views import decode_function_view
+from patchlens.weights import load_weights
 
 _MARKER = "scoring_version"
 _SCORING_VERSION = "1"
@@ -71,6 +72,7 @@ def triage_session(
     llm: bool = False,
     limit: int = -1,
     cache_dir: Path | None = None,
+    scoring: Mapping[str, float] | None = None,
 ) -> list[Candidate]:
     """Evaluate the current function views and atomically replace their rankings.
 
@@ -106,7 +108,11 @@ def triage_session(
             raise _invalid(path, f"invalid scoring input: {error}") from error
 
     try:
-        _core.score_session(str(path), payload, "{}")
+        _core.score_session(
+            str(path),
+            payload,
+            json.dumps(dict(load_weights().scoring if scoring is None else scoring)),
+        )
     except (OSError, ValueError) as error:
         raise _invalid(path, f"could not update scores: {error}") from error
 

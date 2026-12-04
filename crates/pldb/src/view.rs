@@ -6,7 +6,7 @@ use differ::{
     BlockMatch, BlockStatus, CallSite, DiffSummary, EdgeChange, EdgeChangeKind, EditKind,
     FunctionDiff, InsnEdit, InstructionView, OperandEdit,
 };
-use matcher::Evidence;
+use matcher::{ConfidenceInputs, Evidence};
 use plx::{
     Block, Call, Edge, FunctionChunk, FunctionDetail, Instruction, Program, Pseudocode,
     PseudocodeLine, Reference, Tag,
@@ -36,8 +36,17 @@ pub(crate) fn program(program: &Program) -> Value {
     })
 }
 
-pub(crate) fn evidence(items: &[Evidence]) -> Value {
-    items.iter().map(evidence_item).collect()
+/// Match evidence followed by the inputs behind its confidence, when recorded.
+pub(crate) fn match_evidence(items: &[Evidence], inputs: Option<ConfidenceInputs>) -> Value {
+    let mut values: Vec<Value> = items.iter().map(evidence_item).collect();
+    if let Some(inputs) = inputs {
+        values.push(json!({
+            "kind": "confidence_inputs",
+            "margin": inputs.margin,
+            "neighbor_agreement": inputs.neighbor_agreement,
+        }));
+    }
+    Value::Array(values)
 }
 
 fn evidence_item(evidence: &Evidence) -> Value {
@@ -595,25 +604,41 @@ mod tests {
     #[test]
     fn evidence_preserves_hash_precision_and_missing_callee() {
         assert_eq!(
-            evidence(&[
-                Evidence::ByteHash(u64::MAX),
-                Evidence::ChangedCall {
-                    old_caller: FuncId(1),
-                    new_caller: FuncId(2),
-                    old_callee: Some(FuncId(3)),
-                    new_callee: None,
-                },
-                Evidence::MovedBody {
-                    body_instructions: 3,
-                    added_instructions: 2,
-                    added_transitions: 1,
-                    added_references: 1,
-                },
-            ]),
+            match_evidence(
+                &[
+                    Evidence::ByteHash(u64::MAX),
+                    Evidence::ChangedCall {
+                        old_caller: FuncId(1),
+                        new_caller: FuncId(2),
+                        old_callee: Some(FuncId(3)),
+                        new_callee: None,
+                    },
+                    Evidence::MovedBody {
+                        body_instructions: 3,
+                        added_instructions: 2,
+                        added_transitions: 1,
+                        added_references: 1,
+                    },
+                ],
+                None
+            ),
             json!([
                 { "kind": "byte_hash", "hash": "ffffffffffffffff" },
                 { "kind": "changed_call", "old_caller": 1, "new_caller": 2, "old_callee": 3, "new_callee": null },
                 { "kind": "moved_body", "body_instructions": 3, "added_instructions": 2, "added_transitions": 1, "added_references": 1 },
+            ])
+        );
+        assert_eq!(
+            match_evidence(
+                &[Evidence::FeatureSimilarity],
+                Some(ConfidenceInputs {
+                    margin: 0.25,
+                    neighbor_agreement: 0.5,
+                }),
+            ),
+            json!([
+                { "kind": "feature_similarity" },
+                { "kind": "confidence_inputs", "margin": 0.25, "neighbor_agreement": 0.5 },
             ])
         );
     }

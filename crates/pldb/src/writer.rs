@@ -144,7 +144,7 @@ pub(crate) fn populate(
             row.similarity,
             row.confidence,
             changed,
-            serde_json::to_string(&view::evidence(&row.evidence))?,
+            serde_json::to_string(&view::match_evidence(&row.evidence, row.inputs))?,
         ])?;
 
         let coverage = if let (Some(diff), Some(old), Some(new)) = (diff, old, new) {
