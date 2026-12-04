@@ -46,6 +46,19 @@ just test-ghidra
 
 The Python backend exports structural PLX v1 data. `GhidraBackend(cache_dir).export_cached(binary)` reuses validated results and the corresponding Ghidra project. The cache records the input SHA-256, backend version, analysis options, and local symbol inputs. Pass `SymbolConfig(directory=...)` to select a directory containing a same-stem PDB or a detached ELF debug file.
 
+## Synthetic baselines
+
+Run `just synth` first. Install GhIDriff 1.0.0 in its own Python environment with the PyGhidra wheel bundled with Ghidra 12.1.4. Set `PATCHLENS_GHIDRIFF` to that environment's `ghidriff` executable, or place it on `PATH`. [GhIDriff releases](https://github.com/clearbluejar/ghidriff/releases)
+
+For BinDiff, install the native BinDiff 8 command and the BinExport extension for your Ghidra installation. Set `PATCHLENS_BINDIFF` to the native executable if it is outside `PATH`. The prototype toolchain builds the pinned BinExport source against the repository's Ghidra release. Its Docker build uses `bench/prototypes` as the build context and places the extension under `/opt/ghidra/Ghidra/Extensions/BinExport`. PE benchmarks also use `llvm-pdbutil` to read the reference PDBs. Use `PATCHLENS_LLVM_PDBUTIL` to select its executable. [BinDiff releases](https://github.com/google/bindiff/releases) · [Prototype toolchain](bench/prototypes/Dockerfile)
+
+```sh
+uv run --no-sync patchlens bench run testdata/synth/out/manifest.json --tool ghidriff
+uv run --no-sync patchlens bench run testdata/synth/out/manifest.json --tool bindiff --json
+```
+
+The default compares stripped GCC x86_64 samples. Use `--target`, `--symbols`, and repeatable `--case` to select inputs. Each report includes per-case F1, Top-1/5/25, reciprocal rank, and elapsed comparison time. The summary averages matching F1 across all selected cases and averages ranking metrics across patch cases. For reproducibility, compare those quality metrics across runs and record wall-clock time separately. [Benchmark report schema](schemas/bench-v1.schema.json)
+
 ## Project resources
 
 - [Design and task list](docs/design/patchlens-design.md)

@@ -1,0 +1,22 @@
+{
+  "matches": {
+    "address_matches": {
+      "00401000": [["00501100", ["SymbolsHash"]]],
+      "00401010": [["00501110", ["SymbolsHash"]], ["00501120", ["SymbolsHash"]]],
+      "00401020": [["00501120", ["SymbolsHash"]], ["00501130", ["SymbolsHash"]]],
+      "00401030": [["00501130", ["SymbolsHash"]], ["00501150", ["SymbolsHash"]]],
+      "00401040": [["00501140", ["SymbolsHash"]]],
+      "EXTERNAL:00000001": [["EXTERNAL:00000002", ["SymbolsHash"]]]
+    }
+  },
+  "functions": {
+    "modified": [
+      {"old": {"address": "00401000"}, "new": {"address": "00501100"}, "ratio": 0.35, "i_ratio": 0.62},
+      {"old": {"address": "00401010"}, "new": {"address": "00501110"}, "ratio": 0.4},
+      {"old": {"address": "00401020"}, "new": {"address": "00501120"}, "ratio": 0.7},
+      {"old": {"address": "00401020"}, "new": {"address": "00501130"}, "ratio": 0.8},
+      {"old": {"address": "00401030"}, "new": {"address": "00501130"}, "ratio": 0.8},
+      {"old": {"address": "00401030"}, "new": {"address": "00501150"}, "ratio": 0.75}
+    ]
+  }
+}

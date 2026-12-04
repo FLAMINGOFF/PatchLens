@@ -941,7 +941,7 @@ patchlens diff <旧> <新> -o <会话库> [--backend ghidra] [--symbols auto]	�
 patchlens triage <会话库> [--advisory <编号>] [--top 10] [--llm]	跑规则、评分、排序，打印 Top-N	M1（--llm 在 M3）
 patchlens report <会话库> -f html -o <路径>	导出报告：html、json 在 M1，md、sarif、bindiff 在 M2	M1
 patchlens rules test [<规则 id>]	跑规则的正例与反例	M1
-patchlens bench fetch <清单>、patchlens bench run <清单> [--tool <工具>]	下载 PatchBench 样本并核对哈希；运行基准并输出指标	M0（基线工具），M1（PatchLens）
+patchlens bench fetch <清单>、patchlens bench run <清单> --tool <工具>	下载 PatchBench 样本并核对哈希；运行基准并输出指标。M0-07 先使用合成构建清单，可用 --target、--symbols、--case 选择样本，用 --truth 指定合成真值文件，用 --json 输出结构化指标	M0（基线工具），M1（PatchLens）
 patchlens serve [<会话库>]	启动本地 Web 界面	M2
 patchlens fetch linux、patchlens fetch firmware	Linux 包与固件获取	M3
 patchlens diff-tree <目录A> <目录B> -o <会话库>	目录树对比	M3
@@ -1036,6 +1036,7 @@ PatchBench bench/manifests	真实 CVE 的补丁前后版本，覆盖 Windows、L
 PE 在 Linux 上生成：样本写成不依赖 Windows SDK 的独立 C 代码，用 clang --target=x86_64-pc-windows-msvc 编译、lld-link /DEBUG 链接出 PDB；用到的 Windows API（例如 ProbeForRead、memcpy_s）在样本里写同名桩函数。
 可复现：固定 SOURCE_DATE_EPOCH，加 -ffile-prefix-map，PE 加 /Brepro；manifest.json 记录每个产物的 SHA-256。
 just synth 默认输出到 testdata/synth/out/。每个产物按 <样本>/<目标>/<old 或 new>/<debug 或 stripped>/ 组织；manifest.json 按相对路径记录目标、版本、符号状态与 SHA-256。源目录中的 truth.json 用 schemas/synth-truth-v1.schema.json 校验。
+M0-07 的基线使用带符号的同构建产物作为地址真值。按唯一符号名建立配对，去符号版先验证可执行段与带符号版的布局一致。匹配 F1 统计至少一端属于已标记函数的预测；修复定位按相似度升序取首个命中，以旧版和新版 RVA 打破同分。噪声对照的 Top-1/5/25 与 MRR 留空。重复一致性逐项比较匹配 F1、Top-1/5/25 与 MRR，墙钟耗时单列。JSON 输出见 schemas/bench-v1.schema.json。
 PatchBench 清单每个 CVE 一项：
 
 id: CVE-2025-29824
@@ -1142,7 +1143,7 @@ M0-03	PLX v1 与会话库 v1 草案：schemas/plx-v1.sql、schemas/pldb-v1.sql �
 M0-04	合成样本集：13 种补丁模式加 6 个噪声对照的源码、Dockerfile、构建脚本、truth.json 与 manifest.json	M0-01	just synth 产出全部目标（ELF x86_64 的 gcc 与 clang 版、PE x64 加 PDB、ELF aarch64，各含去符号版）；两次干净构建的哈希一致；truth.json 通过 JSON Schema；干扰改动不触发任何安全模式	CI 里构建两次并比较 manifest.json
 M0-05	后端选型对比：用 Ghidra（PyGhidra）和 BinExport 的 Ghidra 版对合成样本做原型导出，比较函数边界、块数、PDB 名称覆盖率、耗时和许可；IDA、Binary Ninja 在有授权的机器上补测	M0-03、M0-04	docs/decisions/0002-backend.md 含对比表和结论（预期选 Ghidra 12.1）；原型脚本放在 bench/prototypes/，能在 Docker 里复跑	人工评审结论；原型脚本在 ghidra 标记的 job 中跑通
 M0-06	PatchBench v0 清单（人工标注）：清单格式与校验器、patchlens bench fetch 的 Windows 下载逻辑；人挑 30 个 CVE（其中至少 20 个 Windows，另含 5 个负对照）并标注真值	M0-01	清单通过校验器；bench fetch 能按清单下载并核对哈希，文件只进本地缓存；网络失败退出码 4	校验器单元测试；下载逻辑用录制的 HTTP 响应测试；真实下载由人在本机跑一次
-M0-07	基线运行器：patchlens bench run --tool ghidriff 与 --tool bindiff 以独立进程调用基线工具，把输出换算成统一指标（匹配 F1、修复函数 Top-1/5/25 与 MRR、耗时）；基线按相似度从低到高排序	M0-06	合成样本上输出 ghidriff 和 BinDiff 的完整指标表；同一台机器重复运行，指标完全一致	指标函数用手算的小例子做单元测试；运行器用合成样本做集成测试
+M0-07	基线运行器：patchlens bench run --tool ghidriff 与 --tool bindiff 以独立进程调用基线工具，把输出换算成统一指标（匹配 F1、修复函数 Top-1/5/25 与 MRR、耗时）；基线按相似度从低到高排序	合成基线依赖 M0-04、M0-05；PatchBench 实测依赖 M0-06	合成样本上输出 ghidriff 和 BinDiff 的完整指标表；同一台机器重复运行，匹配与排序指标完全一致，另计墙钟耗时	指标函数用手算的小例子做单元测试；运行器用合成样本做集成测试
 M0-08	M0 验收（人工）：在 PatchBench v0 上跑出基线，结果写入 docs/bench/baseline-v0.md，确认默认后端	M0-05、M0-07	基线结果在另一台机器上复现（指标差为 0）；两份决策记录已合并	人工复跑
 M1 MVP（第 3–14 周）
 编号	任务	依赖	验收标准	测试方法

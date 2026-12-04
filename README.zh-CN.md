@@ -44,6 +44,19 @@ just test-ghidra
 
 Python 后端导出 PLX v1 结构数据。`GhidraBackend(cache_dir).export_cached(binary)` 会复用已校验的结果和对应的 Ghidra 工程。缓存记录输入文件的 SHA-256、后端版本、分析选项和本地符号输入。可通过 `SymbolConfig(directory=...)` 指定包含同名 PDB 或独立 ELF 调试文件的本地目录。
 
+## 合成样本基线
+
+先运行 `just synth`。将 GhIDriff 1.0.0 安装到独立 Python 环境，并在该环境安装 Ghidra 12.1.4 内置的 PyGhidra wheel。用 `PATCHLENS_GHIDRIFF` 指向该环境的 `ghidriff` 可执行文件，或将它加入 `PATH`。[GhIDriff 发行版](https://github.com/clearbluejar/ghidriff/releases)
+
+使用 BinDiff 时，安装 BinDiff 8 的原生命令和对应 Ghidra 版本的 BinExport 扩展。如果可执行文件位于 `PATH` 之外，用 `PATCHLENS_BINDIFF` 指定它。原型工具链使用仓库固定的 Ghidra 版本构建指定版本的 BinExport。Docker 构建上下文为 `bench/prototypes`，镜像内扩展目录为 `/opt/ghidra/Ghidra/Extensions/BinExport`。PE 基准还需要 `llvm-pdbutil` 读取带符号样本的 PDB，可用 `PATCHLENS_LLVM_PDBUTIL` 指定工具路径。[BinDiff 发行版](https://github.com/google/bindiff/releases) · [原型工具链](bench/prototypes/Dockerfile)
+
+```sh
+uv run --no-sync patchlens bench run testdata/synth/out/manifest.json --tool ghidriff
+uv run --no-sync patchlens bench run testdata/synth/out/manifest.json --tool bindiff --json
+```
+
+默认比较 GCC x86_64 去符号样本。可用 `--target`、`--symbols` 和可重复的 `--case` 选择样本。报告逐样本给出匹配 F1、Top-1/5/25、倒数排名与对比耗时。汇总对所有样本计算平均 F1，对补丁样本计算平均排序指标。复跑时逐项比较质量指标，墙钟耗时单独记录。[基准报告格式](schemas/bench-v1.schema.json)
+
 ## 项目资料
 
 - [设计文档和任务清单](docs/design/patchlens-design.md)
