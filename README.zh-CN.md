@@ -74,10 +74,12 @@ patchlens diff work/old/clfs.sys work/new/clfs.sys -o clfs.pldb
 
 ```sh
 patchlens triage comparison.pldb --top 10
-patchlens --json triage comparison.pldb --top 5
+patchlens --json triage comparison.pldb --top 5 --advisory CVE-2025-29824
 ```
 
 研判使用会话里已有的对比结果，把候选、分数分解和规则证据写回会话库。`--top` 控制显示条数。Python 会话提供相同的排序结果。[研判报告格式](schemas/triage-v1.schema.json)
+
+可达性项按攻击面入口到函数的调用距离计算。入口包括导出函数、程序入口，以及名称表明是 IOCTL 分发、RPC 接口、系统调用或解析函数的函数。`--advisory` 接受 CVE 编号、`fetch.json` 或本地公告文件。CVE 编号先查 MSRC，再查 NVD，响应与 fetch 共用缓存。公告项衡量函数与公告的吻合度：CWE 和影响类型对照命中的规则，函数名对照公告关键词，文件名对照受影响组件。会话会保存所用公告，之后的研判沿用它。[公告文件格式](schemas/advisory-v1.schema.json)
 
 ```python
 for candidate in session.candidates(top=10):

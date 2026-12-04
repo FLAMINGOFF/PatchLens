@@ -115,6 +115,23 @@
           "type": "object",
           "propertyNames": {"pattern": "^[1-9][0-9]*$"},
           "additionalProperties": {"$ref": "#/$defs/Count"}
+        },
+        "entry_distances": {
+          "description": "Shortest local distance from any attack-surface entry, keyed by function ID. Resolved local calls and function pointers taken by reached code count as one step. Unreachable functions are omitted.",
+          "type": "object",
+          "propertyNames": {"pattern": "^[1-9][0-9]*$"},
+          "additionalProperties": {"$ref": "#/$defs/Count"}
+        },
+        "entry_kinds": {
+          "description": "Entry kinds for each entry function, keyed by function ID.",
+          "type": "object",
+          "propertyNames": {"pattern": "^[1-9][0-9]*$"},
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"enum": ["export", "program_entry", "ioctl", "rpc", "syscall", "parser"]}
+          }
         }
       }
     },

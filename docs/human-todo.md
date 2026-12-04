@@ -26,6 +26,12 @@ Review the recorded comparison. On licensed IDA or Binary Ninja installations, r
 
 On a machine that can reach `api.msrc.microsoft.com`, `winbindex.m417z.com` or `raw.githubusercontent.com`, and `msdl.microsoft.com`, run `uv run pytest -m network tests/test_fetch_windows.py`, then run `patchlens fetch windows --cve CVE-2025-29824 --file clfs.sys --arch x64 -o work/`. Confirm that `work/fetch.json` takes the new build from KB5055523, that both builds have PDBs, and that the same command still completes with the network disconnected. The development proxy blocks MSRC and the Microsoft symbol server, so this step needs a local machine. [Fetch conventions](design/patchlens-design.md)
 
+## M2-08 · PatchBench 上的公告与可达性复核 / Advisory and reach check on PatchBench
+
+PatchBench v0 清单齐备后，用 M1 和 M2-08 两个版本分别对同一组样本运行 `bench run --tool patchlens`，确认 Top-5 不低于 M1，并抽查带 `--advisory <CVE>` 的研判结果中 adv 和 reach 项是否合理。合成样本上的对比记录在 M2-08 的 PR 中。[公告关联与可达性约定](design/patchlens-design.md)
+
+Once the PatchBench v0 manifest is ready, run `bench run --tool patchlens` on the same inputs with the M1 and M2-08 versions. Confirm that Top-5 is not lower than M1, and spot-check the advisory and reach terms for triage runs with `--advisory <CVE>`. The synthetic comparison is recorded in the M2-08 pull request. [Advisory and reach conventions](design/patchlens-design.md)
+
 ## M1-17 · PatchBench 对比表复核 / PatchBench comparison review
 
 准备可在本机复核的 PatchBench v0 清单与真值标签。当前 `bench run` 读取合成清单，真实输入的适配和复跑等清单齐备后验收。复跑时对三种工具使用同一组输入与标签，记录版本、输入哈希、匹配 F1、Top-1/5/25、MRR 和耗时。[合成样本指标口径](bench/README.md)

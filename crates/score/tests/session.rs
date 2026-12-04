@@ -109,7 +109,7 @@ fn hit(id: &str, weight: f64, strength: f64, cwe: &str) -> Value {
 fn candidate(id: i64, noise: f64, hits: Vec<Value>) -> Value {
     json!({
         "match_id": id, "old_blocks": 2, "new_blocks": 3, "old_insns": 8,
-        "new_insns": 12, "export_distance": 2, "noise": noise, "hits": hits
+        "new_insns": 12, "entry_distance": 2, "noise": noise, "hits": hits
     })
 }
 
@@ -206,6 +206,68 @@ fn ranking_is_stable_and_refresh_preserves_hypotheses_and_annotations() {
 
 type BTreeBreakdown = std::collections::BTreeMap<String, f64>;
 
+fn advisory() -> Value {
+    json!({
+        "id": "CVE-2000-0001", "source": "local", "title": "Example Driver Elevation of Privilege Vulnerability",
+        "impact": "eop", "cwe": ["CWE-416"], "component": "Example Driver",
+        "raw_json": "{\"id\":\"CVE-2000-0001\"}"
+    })
+}
+
+#[test]
+fn advisory_matches_contribute_and_the_advisory_is_stored() {
+    let session = Session::new();
+    let mut snapshot = snapshot();
+    snapshot["advisory"] = advisory();
+    snapshot["candidates"][0]["advisory"] = json!(1.0);
+    session.score(&snapshot, "{\"advisory\": 0.5}").unwrap();
+    let rows = session.rows();
+    // The advisory match lifts candidate 4 above candidate 9, which had the same score.
+    assert_eq!(
+        rows.iter().map(|row| row.match_id).collect::<Vec<_>>(),
+        [2, 4, 9]
+    );
+    let parts: BTreeBreakdown = serde_json::from_str(&rows[1].breakdown).unwrap();
+    assert!((parts["advisory"] - 0.5).abs() < 1e-12);
+    assert!((parts.values().sum::<f64>() - rows[1].score).abs() < 1e-12);
+    let stored = |db: &Connection| {
+        db.query_row(
+            "SELECT id, source, impact, cwe, component FROM advisory",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            },
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        stored(&session.db()),
+        (
+            "CVE-2000-0001".into(),
+            "local".into(),
+            "eop".into(),
+            "[\"CWE-416\"]".into(),
+            "Example Driver".into()
+        )
+    );
+
+    // A later advisory replaces the earlier one.
+    snapshot["advisory"]["id"] = json!("CVE-2000-0002");
+    session.score(&snapshot, "{}").unwrap();
+    let count: i64 = session
+        .db()
+        .query_row("SELECT count(*) FROM advisory", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(stored(&session.db()).0, "CVE-2000-0002");
+}
+
 #[test]
 fn rejects_nonmatching_snapshots_incomplete_candidates_and_invalid_values() {
     let session = Session::new();
@@ -235,6 +297,14 @@ fn rejects_nonmatching_snapshots_incomplete_candidates_and_invalid_values() {
     hit_strength["candidates"][1]["hits"][0]["strength"] = json!(-0.1);
     let mut hit_id = snapshot.clone();
     hit_id["candidates"][1]["hits"][0]["rule_id"] = json!("test.a");
+    let mut advisory_match = snapshot.clone();
+    advisory_match["candidates"][0]["advisory"] = json!(1.5);
+    let mut advisory_cwe = snapshot.clone();
+    advisory_cwe["advisory"] = advisory();
+    advisory_cwe["advisory"]["cwe"] = json!(["CWE-0416"]);
+    let mut advisory_raw = snapshot.clone();
+    advisory_raw["advisory"] = advisory();
+    advisory_raw["advisory"]["id"] = json!(" ");
     for invalid in [
         stamp,
         sides,
@@ -244,6 +314,9 @@ fn rejects_nonmatching_snapshots_incomplete_candidates_and_invalid_values() {
         noise,
         hit_strength,
         hit_id,
+        advisory_match,
+        advisory_cwe,
+        advisory_raw,
     ] {
         assert!(matches!(
             session.score(&invalid, "{}"),

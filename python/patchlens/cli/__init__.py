@@ -329,7 +329,12 @@ def triage(
         typer.Option("--top", min=1, help="Maximum results to print. 要显示的结果数。"),
     ] = 10,
     advisory: Annotated[
-        str | None, typer.Option("--advisory", help="Advisory label. 公告标签。")
+        str | None,
+        typer.Option(
+            "--advisory",
+            help="CVE ID, advisory JSON or fetch.json. "
+            "CVE 编号、公告 JSON 或 fetch.json。",
+        ),
     ] = None,
     llm: Annotated[
         bool, typer.Option("--llm", help="Model assistance (M3). 模型辅助（M3）。")
@@ -340,7 +345,9 @@ def triage(
 ) -> None:
     """Rank structural changes in a session. 对会话里的结构变化评分排序。"""
     settings = _settings(ctx, json_output=json_output)
-    session = _invoke(settings, lambda: open_session(session_path))
+    session = _invoke(
+        settings, lambda: open_session(session_path, cache_dir=settings.cache_dir)
+    )
     candidates = _invoke(settings, lambda: session.triage(advisory=advisory, llm=llm))
     visible = candidates[:top]
     if settings.json_output:

@@ -9,7 +9,7 @@ use plx::{Edge, FuncId, FunctionDetail};
 use rusqlite::{Statement, Transaction, params};
 use serde_json::Value;
 
-use crate::{PairInput, PldbError, SideInput, WriteEvidence, noise, view};
+use crate::{PairInput, PldbError, SideInput, WriteEvidence, entries, noise, view};
 
 type Functions<'a> = BTreeMap<FuncId, &'a FunctionDetail>;
 const EXPORTED_FUNCTION_FLAG: i64 = 64;
@@ -241,6 +241,23 @@ fn write_side(
             distances
                 .into_iter()
                 .map(|(id, distance)| (id.0.to_string(), Value::from(distance)))
+                .collect(),
+        );
+    }
+    let entries = entries::entry_points(functions);
+    if !entries.distances.is_empty() {
+        program["entry_distances"] = Value::Object(
+            entries
+                .distances
+                .into_iter()
+                .map(|(id, distance)| (id.0.to_string(), Value::from(distance)))
+                .collect(),
+        );
+        program["entry_kinds"] = Value::Object(
+            entries
+                .kinds
+                .into_iter()
+                .map(|(id, kinds)| (id.0.to_string(), Value::from(kinds)))
                 .collect(),
         );
     }
@@ -803,6 +820,15 @@ mod tests {
         assert_eq!(
             metadata("old")["export_distances"],
             json!({"1": 0, "2": 1, "3": 1, "4": 0, "8": 1})
+        );
+        // Entry distances use the same call graph, seeded with every entry kind.
+        assert_eq!(
+            metadata("old")["entry_distances"],
+            json!({"1": 0, "2": 1, "3": 1, "4": 0, "8": 1})
+        );
+        assert_eq!(
+            metadata("old")["entry_kinds"],
+            json!({"1": ["export"], "4": ["export"]})
         );
         assert_eq!(metadata("new"), view::program(&program));
     }

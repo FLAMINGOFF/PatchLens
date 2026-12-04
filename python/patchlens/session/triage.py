@@ -6,10 +6,18 @@ import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import chain, groupby
+from os import PathLike
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from patchlens import _core
+from patchlens.advisory import Advisory, load_advisory
+from patchlens.advisory.matching import (
+    AdvisoryTerms,
+    advisory_terms,
+    combine,
+    match_parts,
+)
 from patchlens.errors import PatchLensError
 from patchlens.rules import load_rules
 from patchlens.rules.evaluator import evaluate
@@ -58,31 +66,36 @@ class CandidateDetails:
 def triage_session(
     path: Path,
     *,
-    advisory: str | None = None,
+    advisory: str | PathLike[str] | Advisory | None = None,
     rules: _Rules = None,
     llm: bool = False,
     limit: int = -1,
+    cache_dir: Path | None = None,
 ) -> list[Candidate]:
-    """Evaluate the current function views and atomically replace their rankings."""
+    """Evaluate the current function views and atomically replace their rankings.
+
+    Without an advisory, the advisory saved by an earlier triage run is reused.
+    """
     if llm:
         raise PatchLensError("LLM triage is not available yet", exit_code=1)
-    if advisory is not None and (not isinstance(advisory, str) or not advisory.strip()):
-        raise PatchLensError(
-            "The advisory label must be a nonempty string", exit_code=1
-        )
     selected = _choose_rules(rules)
+    chosen = (
+        load_advisory(advisory, cache_dir=cache_dir) if advisory is not None else None
+    )
     with _read_database(path) as db:
         try:
             identity = _identity(db, path)
-            candidates = _score_inputs(db, selected)
-            payload = json.dumps(
-                {
-                    "created_at": identity[0],
-                    "sides": identity[1],
-                    "candidates": candidates,
-                },
-                allow_nan=False,
-            )
+            if chosen is None:
+                chosen = _stored_advisory(db)
+            terms = advisory_terms(chosen) if chosen is not None else None
+            snapshot: dict[str, object] = {
+                "created_at": identity[0],
+                "sides": identity[1],
+                "candidates": _score_inputs(db, selected, terms),
+            }
+            if chosen is not None:
+                snapshot["advisory"] = _advisory_record(chosen)
+            payload = json.dumps(snapshot, allow_nan=False)
         except (
             KeyError,
             TypeError,
@@ -252,36 +265,103 @@ def _side_stats(side: _Record | None, fid: int | None) -> _EndpointStats:
     )
 
 
-def _export_maps(db: sqlite3.Connection) -> dict[tuple[int, str], dict[str, int]]:
+def _entry_maps(db: sqlite3.Connection) -> dict[tuple[int, str], dict[str, int]]:
+    """Read entry distances, falling back to export distances in older sessions."""
     result = {}
     for pair, side, data in db.execute("SELECT pair_id, side, program_json FROM side"):
         program = json.loads(data)
         if not isinstance(program, dict):
             raise ValueError("invalid program metadata")
-        if "export_distances" not in program:
+        key = next(
+            (key for key in ("entry_distances", "export_distances") if key in program),
+            None,
+        )
+        if key is None:
             continue
-        distances = program["export_distances"]
+        distances = program[key]
         if not isinstance(distances, dict):
-            raise ValueError("invalid export_distances metadata")
+            raise ValueError(f"invalid {key} metadata")
         result[pair, side] = {
-            fid: _nonnegative(distance, "export distance")
+            fid: _nonnegative(distance, "entry distance")
             for fid, distance in distances.items()
         }
     return result
 
 
-def _score_inputs(db: sqlite3.Connection, rules: tuple[Rule, ...]) -> list[_Record]:
-    exports = _export_maps(db)
+def _file_names(db: sqlite3.Connection) -> dict[int, tuple[str | None, ...]]:
+    names: dict[int, tuple[str | None, ...]] = {}
+    for pair, pair_path, file_name in db.execute(
+        """SELECT p.id, p.path, s.file_name FROM pair AS p
+           LEFT JOIN side AS s ON s.pair_id = p.id ORDER BY p.id, s.side"""
+    ):
+        names[pair] = (*names.get(pair, (_basename(pair_path),)), _basename(file_name))
+    return names
+
+
+def _stored_advisory(db: sqlite3.Connection) -> Advisory | None:
+    rows = db.execute(
+        "SELECT id, source, title, impact, cwe, component, raw_json FROM advisory"
+        " ORDER BY id LIMIT 2"
+    ).fetchall()
+    if len(rows) != 1:
+        return None
+    identifier, source, title, impact, cwe, component, raw = rows[0]
+    try:
+        return Advisory.from_json(json.loads(raw))
+    except (PatchLensError, TypeError, ValueError, RecursionError):
+        pass
+    # Rows written by other tools keep only the columns.
+    return Advisory.from_json(
+        {
+            "schema": "patchlens.advisory/v1",
+            "id": identifier,
+            "source": source,
+            "title": title,
+            "impact": impact,
+            "cwe": [] if cwe is None else json.loads(cwe),
+            "component": component,
+        },
+        "stored in the session",
+    )
+
+
+def _advisory_record(advisory: Advisory) -> dict[str, object]:
+    return {
+        "id": advisory.id,
+        "source": advisory.source,
+        "title": advisory.title,
+        "impact": advisory.impact,
+        "cwe": list(advisory.cwe),
+        "component": advisory.component,
+        "raw_json": json.dumps(advisory.to_json(), sort_keys=True, allow_nan=False),
+    }
+
+
+def _score_inputs(
+    db: sqlite3.Connection, rules: tuple[Rule, ...], terms: AdvisoryTerms | None
+) -> list[_Record]:
+    entries = _entry_maps(db)
+    files = _file_names(db) if terms is not None else {}
     noise_measured = _has_noise_analysis(db)
     result = []
     rows = db.execute(
-        """SELECT fm.id, fm.pair_id, fm.old_fid, fm.new_fid, ds.match_id, fv.view_zst
+        """SELECT fm.id, fm.pair_id, fm.old_fid, fm.new_fid, fm.old_name, fm.new_name,
+                  ds.match_id, fv.view_zst
            FROM function_match AS fm
            LEFT JOIN diff_summary AS ds ON ds.match_id = fm.id
            LEFT JOIN function_view AS fv ON fv.match_id = fm.id
            WHERE fm.changed = 1 ORDER BY fm.id"""
     )
-    for match_id, pair, old_fid, new_fid, summary_id, payload in rows:
+    for (
+        match_id,
+        pair,
+        old_fid,
+        new_fid,
+        old_name,
+        new_name,
+        summary_id,
+        payload,
+    ) in rows:
         if summary_id is None:
             raise ValueError(f"missing summary for match {match_id}")
         if payload is None:
@@ -299,17 +379,19 @@ def _score_inputs(db: sqlite3.Connection, rules: tuple[Rule, ...]) -> list[_Reco
             if new_fid is not None
             else ("old", old_fid, old.flags)
         )
-        distances = exports.get((pair, side))
+        distances = entries.get((pair, side))
         distance = (
             (0 if flags & _EXPORT else None)
             if distances is None
             else distances.get(str(fid))
         )
         hits = []
+        hit_cwes: list[tuple[str, ...]] = []
         if view is not None:
             for rule in rules:
                 when = evaluate(rule, view, noise_sites=noise_measured)
                 if when is not None:
+                    hit_cwes.append(rule.cwe)
                     hits.append(
                         {
                             "rule_id": when.rule_id,
@@ -319,6 +401,16 @@ def _score_inputs(db: sqlite3.Connection, rules: tuple[Rule, ...]) -> list[_Reco
                             "evidence": when.evidence,
                         }
                     )
+        match = 0.0
+        if terms is not None:
+            match = combine(
+                match_parts(
+                    terms,
+                    names=(old_name, new_name),
+                    hit_cwes=hit_cwes,
+                    file_names=files.get(pair, ()),
+                )
+            )
         result.append(
             {
                 "match_id": match_id,
@@ -326,7 +418,8 @@ def _score_inputs(db: sqlite3.Connection, rules: tuple[Rule, ...]) -> list[_Reco
                 "new_blocks": new.blocks,
                 "old_insns": old.insns,
                 "new_insns": new.insns,
-                "export_distance": distance,
+                "entry_distance": distance,
+                "advisory": match,
                 "noise": 0.0
                 if view is None or noise_measured
                 else _noise_fraction(view),

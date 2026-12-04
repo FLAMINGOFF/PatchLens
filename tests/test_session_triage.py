@@ -32,7 +32,7 @@ def test_triage_persists_ranking_rule_evidence_and_one_sided_endpoints(
     tmp_path: Path,
 ) -> None:
     session = _session(tmp_path, "integer-overflow-check")
-    ranked = session.triage(advisory="fixture-advisory")
+    ranked = session.triage()
     first, added = ranked
 
     assert (first.rank, first.old.name, first.new.name) == (
@@ -58,6 +58,57 @@ def test_triage_persists_ranking_rule_evidence_and_one_sided_endpoints(
     with closing(sqlite3.connect(session.path)) as db:
         assert db.execute("SELECT count(*) FROM finding").fetchone() == (2,)
         assert db.execute("SELECT count(*) FROM rule_hit").fetchone() == (0,)
+
+
+def test_advisory_match_scores_cwe_impact_name_and_file_then_is_reused(
+    tmp_path: Path,
+) -> None:
+    session = _session(tmp_path, "integer-overflow-check")
+    advisory = tmp_path / "advisory.json"
+    advisory.write_text(
+        json.dumps(
+            {
+                "schema": "patchlens.advisory/v1",
+                "id": "CVE-2099-0001",
+                "source": "local",
+                "title": "Example Integer Overflow Elevation of Privilege Vulnerability",
+                "impact": "eop",
+                "cwe": ["CWE-190"],
+                "keywords": ["patchlens_case()"],
+                "files": ["integer-overflow-check-new.so"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    first, added = session.triage(advisory=advisory)
+    # CWE, impact, function name and file all agree: adv = 0.40 + 0.20 + 0.25 + 0.15.
+    assert first.new.name == "patchlens_case"
+    assert first.breakdown["advisory"] == pytest.approx(0.30 * 1.0)
+    assert first.score == pytest.approx(sum(first.breakdown.values()))
+    # The added helper only shares the file.
+    assert added.new.name == "RtlULongAdd"
+    assert added.breakdown["advisory"] == pytest.approx(0.30 * 0.15)
+    with closing(sqlite3.connect(session.path)) as db:
+        stored = db.execute("SELECT id, source, impact, cwe, raw_json FROM advisory")
+        ((identifier, source, impact, cwe, raw),) = stored.fetchall()
+    assert (identifier, source, impact, json.loads(cwe)) == (
+        "CVE-2099-0001",
+        "local",
+        "eop",
+        ["CWE-190"],
+    )
+    assert json.loads(raw)["keywords"] == ["patchlens_case()"]
+
+    # A later run without an advisory reuses the stored one.
+    without_rules, _ = session.triage(rules=())
+    assert without_rules.breakdown["advisory"] == pytest.approx(0.30 * (0.25 + 0.15))
+    assert open_session(session.path).candidates(top=1)[0].breakdown[
+        "advisory"
+    ] == pytest.approx(0.30 * (0.25 + 0.15))
+
+    with pytest.raises(PatchLensError, match="Expected a CVE ID") as failure:
+        session.triage(advisory="fixture-advisory")
+    assert failure.value.exit_code == 1
 
 
 def test_empty_candidate_ranking_is_written_once(
@@ -108,6 +159,7 @@ def test_new_export_distance_and_local_noise_cover_only_scored_edits(
             "SELECT side, program_json FROM side"
         ).fetchall():
             program = json.loads(metadata)
+            program.pop("entry_distances", None)
             program.pop("export_distances", None)
             db.execute(
                 "UPDATE side SET program_json = ? WHERE side = ?",
@@ -158,6 +210,15 @@ def test_new_export_distance_and_local_noise_cover_only_scored_edits(
         )
     distant = next(row for row in session.triage(rules=()) if row.match_id == match_id)
     assert 0.0 < distant.breakdown["reach"] < baseline.breakdown["reach"]
+    # Entry distances take precedence over the export distances of older sessions.
+    with closing(sqlite3.connect(session.path)) as db, db:
+        program["entry_distances"] = {str(fid): 4}
+        db.execute(
+            "UPDATE side SET program_json = ? WHERE side = 'new'",
+            (json.dumps(program),),
+        )
+    farther = next(row for row in session.triage(rules=()) if row.match_id == match_id)
+    assert 0.0 < farther.breakdown["reach"] < distant.breakdown["reach"]
     assert distant.breakdown["noise"] == 0.0
 
     view["new"]["tags"].append(

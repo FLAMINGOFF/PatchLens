@@ -8,11 +8,13 @@ import pytest
 from jsonschema import Draft202012Validator
 from patchlens import _core
 from patchlens.cli import app
+from patchlens.fetch import NotFound
 from patchlens.plx import create_plx
 from typer.testing import CliRunner
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "testdata" / "fixtures" / "rules"
+HTTP = ROOT / "testdata" / "fixtures" / "http"
 SCHEMA = ROOT / "schemas" / "triage-v1.schema.json"
 
 
@@ -56,8 +58,6 @@ def test_triage_json_top_only_limits_stdout(sample_session: Path) -> None:
             str(sample_session),
             "--top",
             "1",
-            "--advisory",
-            "local-review",
         ],
     )
 
@@ -109,3 +109,56 @@ def test_triage_unavailable_llm_is_usage_error(sample_session: Path) -> None:
     assert "LLM" in result.stderr
     with closing(sqlite3.connect(sample_session)) as connection:
         assert connection.execute("SELECT count(*) FROM finding").fetchone() == (0,)
+
+
+def test_triage_reads_a_cve_from_msrc_and_rejects_unknown_advisories(
+    sample_session: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded = {
+        "https://api.msrc.microsoft.com/cvrf/v3.0/updates('CVE-2025-29824')": (
+            HTTP / "msrc/updates-CVE-2025-29824.json"
+        ).read_bytes(),
+        "https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/2025-Apr": (
+            HTTP / "msrc/cvrf-2025-Apr.json"
+        ).read_bytes(),
+    }
+    requests: list[str] = []
+
+    def replay(self: object, url: str, headers: object) -> bytes:
+        requests.append(url)
+        if url not in recorded:
+            raise NotFound(f"Not found: {url}")
+        return recorded[url]
+
+    monkeypatch.setattr("patchlens.fetch._http.UrllibTransport.get", replay)
+    base = ["--cache-dir", str(tmp_path / "cache"), "--json"]
+    command = ["triage", str(sample_session), "--top", "1"]
+    result = CliRunner().invoke(app, [*base, *command, "--advisory", "cve-2025-29824"])
+    assert result.exit_code == 0, result.output
+    (top,) = json.loads(result.stdout)["candidates"]
+    # The feature flag rule has no CWE, so only the impact part counts (0.20 x 0.5).
+    assert top["breakdown"]["advisory"] == pytest.approx(0.30 * 0.10)
+    assert top["score"] == pytest.approx(math.fsum(top["breakdown"].values()))
+    with closing(sqlite3.connect(sample_session)) as connection:
+        assert connection.execute(
+            "SELECT id, source, impact, cwe FROM advisory"
+        ).fetchall() == [("CVE-2025-29824", "msrc", "eop", '["CWE-416"]')]
+
+    # The responses are cached, and the advisory stays with the session.
+    requests.clear()
+    result = CliRunner().invoke(app, [*base, *command, "--advisory", "CVE-2025-29824"])
+    assert result.exit_code == 0, result.output
+    assert requests == []
+    result = CliRunner().invoke(app, [*base, *command])
+    assert json.loads(result.stdout)["candidates"][0]["breakdown"][
+        "advisory"
+    ] == pytest.approx(0.30 * 0.10)
+
+    for value, code in (("local-review", 1), ("CVE-2099-0001", 4)):
+        result = CliRunner().invoke(app, [*base, *command, "--advisory", value])
+        assert result.exit_code == code, result.output
+    broken = tmp_path / "broken.json"
+    broken.write_text('{"schema": "patchlens.advisory/v1", "id": ""}')
+    result = CliRunner().invoke(app, [*base, *command, "--advisory", str(broken)])
+    assert result.exit_code == 2, result.output
+    assert "id must be a nonempty string" in result.stderr

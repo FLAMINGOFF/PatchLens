@@ -1017,6 +1017,13 @@ M1-13 研判约定
 - M1 的噪声估计用实际编辑的指令位置计算，统计落在编译器缓解措施或遥测标签块中的比例，并与已有 `diff_summary.noise_ratio` 取较大值。评分分解的噪声项保存为负贡献，五项相加为总分。JSON 报告使用 `schemas/triage-v1.schema.json`。
 - 默认变化幅度、导出距离和噪声权重分别为 0.35、0.12 和 0.30，规则项累加各规则的权重乘命中强度。变化幅度对新增 1 至 5 个块的局部编辑给足新增块系数，按编辑宽度和相对变化比例折减大范围变动，单侧关系的幅度系数为 0.25。
 
+M2-08 公告关联与可达性约定
+
+- 会话的 `side.program_json.entry_distances` 按函数 ID 记录到最近攻击面入口的距离，`entry_kinds` 记录入口函数的类型。入口类型为 `export`（导出函数）、`program_entry`（程序入口）、`ioctl`（名称含 DeviceControl、ioctl 或 fsctl）、`rpc`（`s_` 或 `Rpc` 加大写字母开头）、`syscall`（`__x64_sys_`、`sys_` 等前缀）和 `parser`（名称含 parse、recv、receive、decode、deserializ 或 unmarshal）。按名称判断时跳过 Ghidra 推断的名称和导入桩。距离沿本地已解析调用和函数指针引用做广度优先搜索，因此 DriverEntry 登记的分发函数与它相距一步。reach 项仍为 `w_e/(1+d)`。旧会话没有 `entry_distances` 时使用 `export_distances`，再没有时沿用 M1 的导出标志规则。
+- `--advisory` 和 `Session.triage(advisory=...)` 接受 CVE 编号、`patchlens.advisory/v1` 文件（`schemas/advisory-v1.schema.json`）、`fetch.json` 或 `Advisory` 对象。CVE 编号先查 MSRC CVRF，MSRC 不认识时再查 NVD CVE API 2.0，响应缓存在 `<缓存目录>/fetch/http`。NVD 的影响类型按描述措辞推断，组件取 Linux 内核记录开头的子系统名，否则取 CPE 产品名。网络失败退出码 4，无法识别的参数退出码 1，文件内容无效退出码 2。
+- adv(f) 为四部分的加权和：`0.40·cwe + 0.20·impact + 0.25·name + 0.15·component`，每部分取 0 到 1，默认权重 `w_a=0.30`。cwe：命中规则的 CWE 与公告相同为 1，属于同一弱点类别（越界、整数、生命周期、并发、空指针、初始化、信息暴露、访问控制、路径、不可信指针、类型混淆、资源、认证）为 0.6，公告只给出 CWE-20 这类笼统弱点时为 0.3。impact：任一命中规则的弱点类别覆盖公告影响类型为 1，规则没有 CWE（如功能开关）为 0.5。name：函数名与公告中的标识符（含下划线、`::`、驼峰或带 `()` 的词）完全相同为 1；与首字母缩写（如 Common Log File System 对应 CLFS）、全大写词、组件词或关键词相同为 0.7；只与标题中的普通词相同为 0.3。component：文件名主干与 `files`、缩写或组件词相同为 1，前缀相符为 0.7。没有规则命中时 cwe 与 impact 为 0。
+- 研判把所用公告写入会话的 `advisory` 表，`raw_json` 保存 `patchlens.advisory/v1` 形式。之后不带公告的研判沿用会话中唯一的公告。合成基准没有公告，adv 项为 0，用来确认入口距离不降低 Top-5。PatchBench 上的对比等 M0-06 的清单齐备后由维护者复跑。
+
 M2-06 噪声归因约定
 
 - 会话为每个变化函数写入 `diff_summary.noise_ratio` 和噪声标签。编译器缓解措施及遥测使用可定位到指令的证据。功能开关保留在补丁规则中。旧会话沿用 M1 的估计。
@@ -1066,7 +1073,7 @@ M2-04 差异联动与人工研判约定
 patchlens fetch windows --cve <编号> --file <文件名> --arch x64 [--os <版本>] -o <目录>	拉取补丁前后两版文件和 PDB，写出 fetch.json；--os 默认取受影响的最新 Windows 11 版本	M1
 patchlens analyze <二进制> [--backend ghidra]	只做分析导出，生成或复用 PLX，打印缓存路径	M1
 patchlens diff <旧> <新> -o <会话库> [--backend ghidra] [--symbols auto]	分析、匹配、差异，写会话库；--symbols 取 auto、none 或符号目录	M1
-patchlens triage <会话库> [--advisory <编号>] [--top 10] [--llm]	跑规则、评分、排序，打印 Top-N	M1（--llm 在 M3）
+patchlens triage <会话库> [--advisory <编号或文件>] [--top 10] [--llm]	跑规则、评分、排序，打印 Top-N；公告可为 CVE 编号、公告 JSON 或 fetch.json	M1（--llm 在 M3）
 patchlens report <会话库> -f html -o <路径>	导出报告：html、json 在 M1，md、sarif、bindiff 在 M2	M1
 patchlens rules test [<规则 id>]	跑规则的正例与反例	M1
 patchlens bench fetch <清单>、patchlens bench run <清单> --tool <工具>	下载 PatchBench 样本并核对哈希；运行基准并输出指标。M0-07 先使用合成构建清单，可用 --target、--symbols、--case 选择样本，用 --truth 指定合成真值文件，用 --json 输出结构化指标	M0（基线工具），M1（PatchLens）
