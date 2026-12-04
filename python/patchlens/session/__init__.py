@@ -1,0 +1,189 @@
+"""Open and inspect local PatchLens comparison sessions."""
+
+import json
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+from typing import TypedDict
+
+from patchlens.errors import PatchLensError
+
+__all__ = ["Session", "SessionSummary", "open_session"]
+
+_SCHEMA_VERSION = 1
+_META_KEYS = frozenset(
+    {
+        "schema_version",
+        "patchlens_version",
+        "matcher_version",
+        "created_at",
+        "config_json",
+    }
+)
+_MATCH_KINDS = ("matched", "added", "removed", "inlined", "extracted", "merged")
+
+_Column = tuple[str, str, int, int]
+_ForeignKey = tuple[int, str, str, str, str, str, str]
+_Table = tuple[frozenset[_Column], frozenset[_ForeignKey]]
+
+
+class SessionSummary(TypedDict):
+    """Session-wide counts, including all function relations in ``function_matches``."""
+
+    schema_version: int
+    pairs: int
+    function_matches: int
+    changed: int
+    by_kind: dict[str, int]
+    function_views: int
+
+
+@dataclass(frozen=True, slots=True)
+class Session:
+    """A local PLDB session. Queries open their own read-only snapshots."""
+
+    path: Path
+
+    def summary(self) -> SessionSummary:
+        """Count file pairs, function relations, marked changes, and stored views."""
+        with _read_database(self.path) as db:
+            pairs, views = db.execute(
+                "SELECT (SELECT count(*) FROM pair), (SELECT count(*) FROM function_view)"
+            ).fetchone()
+            by_kind = dict.fromkeys(_MATCH_KINDS, 0)
+            changed = 0
+            for kind, marked, count in db.execute(
+                "SELECT kind, changed, count(*) FROM function_match GROUP BY kind, changed"
+            ):
+                if kind not in by_kind or marked not in (0, 1):
+                    raise _invalid(
+                        self.path, "an invalid function relation kind or change flag"
+                    )
+                by_kind[kind] += count
+                if marked == 1:
+                    changed += count
+
+        return {
+            "schema_version": _SCHEMA_VERSION,
+            "pairs": pairs,
+            "function_matches": sum(by_kind.values()),
+            "changed": changed,
+            "by_kind": by_kind,
+            "function_views": views,
+        }
+
+
+def open_session(path: str | Path) -> Session:
+    """Validate and open a local PLDB v1 file without retaining a connection."""
+    try:
+        resolved = Path(path).expanduser().resolve(strict=True)
+        if not resolved.is_file():
+            raise OSError("not a regular file")
+    except (OSError, RuntimeError, ValueError) as error:
+        raise PatchLensError(
+            f"Could not open session {path}: {error}", exit_code=2
+        ) from error
+
+    with _read_database(resolved) as db:
+        _validate(db, resolved)
+    return Session(resolved)
+
+
+@contextmanager
+def _read_database(path: Path) -> Iterator[sqlite3.Connection]:
+    try:
+        connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+    except (sqlite3.Error, ValueError) as error:
+        raise PatchLensError(
+            f"Could not open session {path}: {error}", exit_code=2
+        ) from error
+    with closing(connection):
+        try:
+            connection.execute("PRAGMA trusted_schema = OFF")
+            connection.execute("BEGIN")
+            (version,) = connection.execute("PRAGMA user_version").fetchone()
+        except sqlite3.DatabaseError as error:
+            if error.sqlite_errorcode == sqlite3.SQLITE_CORRUPT:
+                raise _invalid(path, str(error)) from error
+            raise PatchLensError(
+                f"Could not read session {path}: {error}", exit_code=2
+            ) from error
+        if version != _SCHEMA_VERSION:
+            raise PatchLensError(
+                f"Unsupported PLDB version {version} in {path} (expected {_SCHEMA_VERSION})",
+                exit_code=2,
+            )
+        try:
+            yield connection
+        except sqlite3.DatabaseError as error:
+            raise _invalid(path, str(error)) from error
+
+
+def _validate(db: sqlite3.Connection, path: Path) -> None:
+    required = _required_schema()
+    missing = required.keys() - _table_names(db)
+    if missing:
+        raise _invalid(path, f"missing tables: {', '.join(sorted(missing))}")
+    for table, (columns, foreign_keys) in required.items():
+        actual_columns, actual_keys = _table_shape(db, table)
+        if not columns <= actual_columns or not foreign_keys <= actual_keys:
+            raise _invalid(
+                path, f"invalid columns or foreign key declarations in {table}"
+            )
+
+    integrity = db.execute("PRAGMA quick_check(1)").fetchone()
+    if integrity != ("ok",):
+        raise _invalid(path, f"SQLite integrity check failed: {integrity}")
+    if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        raise _invalid(path, "foreign key check failed")
+
+    meta = dict(db.execute("SELECT key, value FROM meta"))
+    if any(not isinstance(meta.get(key), str) or not meta[key] for key in _META_KEYS):
+        raise _invalid(path, "required metadata is missing or invalid")
+    if meta["schema_version"] != str(_SCHEMA_VERSION):
+        raise _invalid(
+            path, "metadata schema version disagrees with the SQLite version"
+        )
+    try:
+        config = json.loads(meta["config_json"])
+    except (ValueError, RecursionError) as error:
+        raise _invalid(path, "invalid config_json metadata") from error
+    if not isinstance(config, dict):
+        raise _invalid(path, "config_json metadata must be a JSON object")
+
+
+def _invalid(path: Path, detail: str) -> PatchLensError:
+    return PatchLensError(f"Invalid PLDB session {path}: {detail}", exit_code=5)
+
+
+@cache
+def _required_schema() -> dict[str, _Table]:
+    from patchlens._core import _PLDB_V1_SQL
+
+    with closing(sqlite3.connect(":memory:")) as schema:
+        schema.executescript(_PLDB_V1_SQL)
+        return {
+            table: _table_shape(schema, table) for table in sorted(_table_names(schema))
+        }
+
+
+def _table_names(db: sqlite3.Connection) -> set[str]:
+    return {
+        name
+        for (name,) in db.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")
+    }
+
+
+def _table_shape(db: sqlite3.Connection, table: str) -> _Table:
+    columns = db.execute(
+        'SELECT name, upper(type), "notnull", pk FROM pragma_table_info(?)', (table,)
+    )
+    foreign_keys = db.execute(
+        'SELECT seq, "table", "from", "to", on_update, on_delete, match '
+        "FROM pragma_foreign_key_list(?)",
+        (table,),
+    )
+    return frozenset(columns), frozenset(foreign_keys)

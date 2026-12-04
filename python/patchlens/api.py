@@ -1,0 +1,319 @@
+"""High-level analysis and comparison of local artifacts."""
+
+import hashlib
+import json
+import os
+import sqlite3
+from collections.abc import Mapping
+from contextlib import ExitStack, closing
+from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Protocol
+
+from patchlens import _core
+from patchlens.backends.base import SymbolConfig
+from patchlens.backends.ghidra import GhidraBackend
+from patchlens.config import ConfigError, Settings, resolve_settings
+from patchlens.errors import PatchLensError
+from patchlens.plx.cache import file_sha256, snapshot_plx
+from patchlens.session import Session, open_session
+
+_SQLITE_HEADER = b"SQLite format 3\0"
+
+
+class _CachedBackend(Protocol):
+    def export_cached(
+        self,
+        binary: Path,
+        *,
+        symbols: SymbolConfig,
+        timeout_s: int,
+        snapshot: Path | None = None,
+    ) -> Path: ...
+
+
+@dataclass(frozen=True)
+class _Input:
+    path: Path
+    is_plx: bool
+
+
+def _backend(settings: Settings, backend: str | None = None) -> _CachedBackend:
+    name = settings.backend if backend is None else backend
+    if name != "ghidra":
+        raise PatchLensError(f"Unsupported analysis backend: {name}", exit_code=1)
+    return GhidraBackend(settings.cache_dir, install_dir=settings.ghidra_install_dir)
+
+
+def _path(value: str | Path) -> Path:
+    try:
+        if "\0" in os.fspath(value):
+            raise ValueError("file path contains a null byte")
+        return Path(value).expanduser()
+    except (TypeError, ValueError, RuntimeError) as error:
+        raise PatchLensError(
+            f"Invalid file path {value!r}: {error}", exit_code=1
+        ) from error
+
+
+def _identify(value: str | Path) -> _Input:
+    path = _path(value)
+    try:
+        path = path.resolve(strict=True)
+        if not path.is_file():
+            raise PatchLensError(f"Input is not a regular file: {path}", exit_code=2)
+        with path.open("rb") as source:
+            header = source.read(64)
+            if header.startswith(b"\x7fELF"):
+                return _Input(path, is_plx=False)
+            if header.startswith(b"MZ") and len(header) == 64:
+                offset = int.from_bytes(header[60:64], "little")
+                if offset >= 64:
+                    source.seek(offset)
+                    if source.read(4) == b"PE\0\0":
+                        return _Input(path, is_plx=False)
+    except (OSError, RuntimeError) as error:
+        if isinstance(error, PatchLensError):
+            raise
+        raise PatchLensError(
+            f"Cannot read input {path}: {error}", exit_code=2
+        ) from error
+    is_sqlite = header.startswith(_SQLITE_HEADER)
+    if path.suffix.lower() == ".plx":
+        if is_sqlite:
+            return _Input(path, is_plx=True)
+        raise PatchLensError(
+            f"Invalid PLX {path}: expected a SQLite database", exit_code=5
+        )
+    if is_sqlite and _has_plx_tables(path):
+        return _Input(path, is_plx=True)
+    raise PatchLensError(f"Unsupported input format: {path}", exit_code=2)
+
+
+def _has_plx_tables(path: Path) -> bool:
+    # Allow PLX files with arbitrary names while distinguishing other SQLite databases.
+    try:
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as database:
+            database.execute("PRAGMA trusted_schema = OFF")
+            return (
+                database.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'program'"
+                ).fetchone()
+                is not None
+            )
+    except sqlite3.Error:
+        return False
+
+
+def _validate_plx(path: Path, *, exported: bool) -> None:
+    try:
+        issues = _core.validate_plx(str(path))
+    except ValueError as error:
+        raise PatchLensError(
+            f"{path}: {error}", exit_code=5 if exported else 2
+        ) from error
+    except OSError as error:
+        if not path.is_file():
+            code = 3 if exported else 2
+        else:
+            code = 5
+        raise PatchLensError(
+            f"Cannot read PLX {path}: {error}", exit_code=code
+        ) from error
+    if issues:
+        raise PatchLensError(f"Invalid PLX {path}: {issues[0]}", exit_code=5)
+
+
+def _analyze(
+    source: _Input,
+    settings: Settings,
+    backend: str | None = None,
+    *,
+    snapshot: Path | None = None,
+) -> Path:
+    if source.is_plx:
+        _validate_plx(source.path, exported=False)
+        return source.path
+    exporter = _backend(settings, backend)
+    if settings.symbols == "auto":
+        symbols = SymbolConfig()
+    elif settings.symbols == "none":
+        symbols = SymbolConfig(enabled=False)
+    else:
+        symbols = SymbolConfig(directory=Path(settings.symbols))
+    try:
+        output = exporter.export_cached(
+            source.path,
+            symbols=symbols,
+            timeout_s=settings.analysis_timeout_s,
+            snapshot=snapshot,
+        )
+    except (OSError, sqlite3.Error) as error:
+        raise PatchLensError(
+            f"Cannot cache analysis for {source.path}: {error}", exit_code=10
+        ) from error
+    _validate_plx(output, exported=True)
+    return output
+
+
+def analyze_file(
+    binary: str | Path, settings: Settings, *, backend: str | None = None
+) -> Path:
+    """Produce or reuse a PLX for a local binary, or validate an existing PLX."""
+    return _analyze(_identify(binary), settings, backend)
+
+
+def _uses_cache_entry(source: _Input, plx: Path, cache_dir: Path) -> bool:
+    if source.is_plx:
+        return False
+    cache_root = cache_dir.resolve() / "plx"
+    if plx.parent.parent != cache_root or plx.suffix.lower() != ".plx":
+        return False
+    try:
+        digest = file_sha256(source.path)
+    except OSError as error:
+        raise PatchLensError(
+            f"Cannot read input {source.path}: {error}", exit_code=2
+        ) from error
+    return plx == cache_root / digest[:2] / f"{digest}.plx"
+
+
+def _snapshot_directory(cache_dir: Path, stack: ExitStack) -> Path:
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        directory = stack.enter_context(
+            TemporaryDirectory(dir=cache_dir, prefix=".patchlens-diff-")
+        )
+    except OSError as error:
+        raise PatchLensError(
+            f"Cannot stage analysis snapshots: {error}", exit_code=10
+        ) from error
+    return Path(directory)
+
+
+def _pin_explicit_plx(plx: Path, destination: Path) -> Path:
+    _validate_plx(plx, exported=False)
+    try:
+        return snapshot_plx(plx, destination)
+    except OSError as error:
+        raise PatchLensError(
+            f"Cannot preserve PLX input {plx}: {error}", exit_code=10
+        ) from error
+
+
+def _session_path(old: Path, new: Path, settings: Settings, config_json: str) -> Path:
+    key = json.dumps([_core.version(), file_sha256(old), file_sha256(new), config_json])
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    return settings.cache_dir / "sessions" / f"{digest}.pldb"
+
+
+def _compare(old: Path, new: Path, output: Path, config_json: str) -> dict[str, object]:
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        return _core.match_and_diff(str(old), str(new), str(output), config_json)
+    except ValueError as error:
+        detail = str(error)
+        if detail.startswith("unsupported PLX schema version"):
+            code = 2
+        elif detail.startswith(("Invalid old PLX:", "Invalid new PLX:")):
+            code = 5
+        else:
+            code = 1
+        raise PatchLensError(detail, exit_code=code) from error
+    except (OSError, RuntimeError) as error:
+        raise PatchLensError(
+            f"Could not write session {output}: {error}", exit_code=10
+        ) from error
+
+
+def diff_files(
+    old: str | Path,
+    new: str | Path,
+    settings: Settings,
+    *,
+    out: str | Path | None = None,
+) -> tuple[Session, dict[str, object]]:
+    """Analyze two local inputs, write a session, and return it with native timings."""
+    previous, current = _identify(old), _identify(new)
+    try:
+        config_json = json.dumps(settings.core, sort_keys=True, allow_nan=False)
+        output = _path(out).resolve() if out is not None else None
+    except (ValueError, TypeError, OSError, RuntimeError) as error:
+        if isinstance(error, PatchLensError):
+            raise
+        raise PatchLensError(
+            f"Invalid session options: {error}", exit_code=1
+        ) from error
+    if output is not None and (
+        output in (previous.path, current.path)
+        or any(
+            _uses_cache_entry(item, output, settings.cache_dir)
+            for item in (previous, current)
+        )
+    ):
+        raise PatchLensError(
+            "The session destination must differ from both inputs and cached analyses",
+            exit_code=1,
+        )
+
+    with ExitStack() as stack:
+        old_snapshot, new_snapshot = None, None
+        if not (previous.is_plx and current.is_plx):
+            directory = _snapshot_directory(settings.cache_dir, stack)
+            old_snapshot, new_snapshot = directory / "old.plx", directory / "new.plx"
+        pinned_new = None
+        if (
+            new_snapshot is not None
+            and current.is_plx
+            and _uses_cache_entry(previous, current.path, settings.cache_dir)
+        ):
+            pinned_new = _pin_explicit_plx(current.path, new_snapshot)
+        if (
+            old_snapshot is not None
+            and previous.is_plx
+            and _uses_cache_entry(current, previous.path, settings.cache_dir)
+        ):
+            old_plx = _pin_explicit_plx(previous.path, old_snapshot)
+        else:
+            old_plx = _analyze(previous, settings, snapshot=old_snapshot)
+        if previous == current:
+            new_plx = old_plx
+        elif pinned_new is not None:
+            new_plx = pinned_new
+        else:
+            new_plx = _analyze(current, settings, snapshot=new_snapshot)
+        if output is None:
+            try:
+                output = _session_path(old_plx, new_plx, settings, config_json)
+            except OSError as error:
+                raise PatchLensError(
+                    f"Cannot read PLX input: {error}", exit_code=2
+                ) from error
+        stats = _compare(old_plx, new_plx, output, config_json)
+    try:
+        session = open_session(output)
+    except PatchLensError as error:
+        if error.exit_code != 2:
+            raise
+        code = 5 if output.is_file() else 10
+        raise PatchLensError(str(error), exit_code=code) from error
+    return session, stats
+
+
+def diff(
+    old: str | Path,
+    new: str | Path,
+    *,
+    backend: str | None = None,
+    symbols: str | Path | None = None,
+    out: str | Path | None = None,
+    config: str | Path | Mapping[str, object] | None = None,
+) -> Session:
+    """Compare local binaries or PLX exports and return the written session."""
+    try:
+        settings = resolve_settings(config=config, backend=backend, symbols=symbols)
+    except ConfigError as error:
+        raise PatchLensError(str(error), exit_code=1) from error
+    session, _ = diff_files(old, new, settings, out=out)
+    return session

@@ -1,3 +1,4 @@
+import os
 import subprocess
 from importlib.metadata import version
 from inspect import isbuiltin
@@ -19,3 +20,15 @@ def test_console_script_version() -> None:
     )
     assert result.stdout == f"patchlens {version('patchlens')}\n"
     assert result.stderr == ""
+
+
+def test_help_with_a_limited_output_encoding() -> None:
+    result = subprocess.run(
+        ["patchlens", "analyze", "--help"],
+        check=True,
+        capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+    )
+    assert b"Usage:" in result.stdout
+    assert b"Input binary." in result.stdout
+    assert result.stderr == b""

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens analyze result v1",
+  "type": "object",
+  "required": ["schema", "patchlens_version", "plx"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "patchlens.analyze/v1"},
+    "patchlens_version": {"type": "string", "minLength": 1},
+    "plx": {"type": "string", "minLength": 1, "description": "Path to the resulting PLX file."}
+  }
+}

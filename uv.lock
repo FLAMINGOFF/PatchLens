@@ -273,7 +273,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "pyelftools", specifier = ">=0.33" },
-    { name = "typer" },
+    { name = "typer", specifier = ">=0.29.3" },
 ]
 
 [package.metadata.requires-dev]

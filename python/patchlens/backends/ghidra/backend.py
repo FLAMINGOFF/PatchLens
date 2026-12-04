@@ -80,6 +80,7 @@ class GhidraBackend:
         *,
         symbols: SymbolConfig = SymbolConfig(),
         timeout_s: int = DEFAULT_ANALYSIS_TIMEOUT_S,
+        snapshot: Path | None = None,
     ) -> Path:
         options = self.analysis_options.read_bytes()
         exporter = partial(
@@ -95,6 +96,7 @@ class GhidraBackend:
             symbols=symbols,
             analysis_options=_cache_options(options),
             timeout_s=timeout_s,
+            snapshot=snapshot,
             _exporter=exporter,
         )
 

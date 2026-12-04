@@ -1,23 +1,250 @@
 """PatchLens command-line entry point."""
 
-from typing import Annotated
+import json
+import os
+import sys
+from collections.abc import Callable, Sequence
+from contextlib import ExitStack, suppress
+from io import TextIOWrapper
+from pathlib import Path
+from typing import Annotated, Any, TypeVar
 
 import typer
+from typer._click.exceptions import ClickException, UsageError
+from typer.core import TyperGroup
 
-from patchlens import _core
+from patchlens import _core, api
+from patchlens.cli._options import GlobalOptions
 from patchlens.cli.bench import bench
+from patchlens.config import ConfigError, Settings
+from patchlens.errors import PatchLensError
 
-app = typer.Typer(add_completion=False)
+_ERROR_LABELS: dict[int, tuple[str, str]] = {
+    1: ("Invalid usage or configuration", "用法或配置有误"),
+    2: ("Invalid input", "输入无效"),
+    3: ("Analysis backend failed", "分析后端失败"),
+    4: ("Network or retrieval failed", "网络请求或获取失败"),
+    5: ("Validation failed", "校验失败"),
+    10: ("Internal error", "内部错误"),
+}
+T = TypeVar("T")
+
+
+def _error(code: int, lang: str | None, detail: object) -> None:
+    english, chinese = _ERROR_LABELS.get(code, _ERROR_LABELS[10])
+    typer.echo(f"{chinese if lang == 'zh-CN' else english} ({detail})", err=True)
+
+
+def _restore_stream(stream: TextIOWrapper) -> None:
+    with suppress(BrokenPipeError):
+        stream.reconfigure(errors="strict")
+
+
+class _PatchLensGroup(TyperGroup):
+    """Use PatchLens's usage code without changing input error code 2."""
+
+    def main(
+        self,
+        args: Sequence[str] | None = None,
+        prog_name: str | None = None,
+        complete_var: str | None = None,
+        standalone_mode: bool = True,
+        windows_expand_args: bool = True,
+        **extra: Any,
+    ) -> Any:
+        with ExitStack() as streams:
+            # Typer renders bilingual help directly to stdout. Retain the
+            # caller's encoding and escape text that the stream cannot encode.
+            for stream in (sys.stdout, sys.stderr):
+                if (
+                    isinstance(stream, TextIOWrapper)
+                    and stream.errors == "strict"
+                    and stream.encoding.lower() != "utf-8"
+                ):
+                    stream.reconfigure(errors="backslashreplace")
+                    streams.callback(_restore_stream, stream)
+            if not standalone_mode:
+                return super().main(
+                    args, prog_name, complete_var, False, windows_expand_args, **extra
+                )
+            try:
+                result = super().main(
+                    args, prog_name, complete_var, False, windows_expand_args, **extra
+                )
+            except UsageError as error:
+                lang = os.environ.get("PATCHLENS_LANG")
+                if error.ctx is not None:
+                    root = error.ctx.find_root()
+                    explicit = root.params.get("lang")
+                    if isinstance(explicit, str):
+                        lang = explicit
+                    if (
+                        isinstance(root.obj, GlobalOptions)
+                        and root.obj.lang is not None
+                    ):
+                        lang = root.obj.lang
+                if lang == "zh-CN":
+                    _error(1, lang, error.format_message())
+                else:
+                    error.show()
+                raise SystemExit(1) from error
+            except ClickException as error:
+                error.show()
+                raise SystemExit(error.exit_code) from error
+            except typer.Abort as error:
+                raise SystemExit(1) from error
+            except PatchLensError as error:
+                _error(error.exit_code, os.environ.get("PATCHLENS_LANG"), error)
+                raise SystemExit(error.exit_code) from error
+            except Exception as error:
+                _error(10, os.environ.get("PATCHLENS_LANG"), error)
+                raise SystemExit(10) from error
+            raise SystemExit(result if isinstance(result, int) else 0)
+
+
+app = typer.Typer(add_completion=False, cls=_PatchLensGroup)
 app.add_typer(bench, name="bench")
 
 
 @app.callback(invoke_without_command=True)
 def main(
+    ctx: typer.Context,
     version: Annotated[
         bool,
         typer.Option("--version", help="Show the version and exit. 显示版本并退出。"),
+    ] = False,
+    json_output: Annotated[
+        bool | None, typer.Option("--json/--no-json", help="Output JSON. 输出 JSON。")
+    ] = None,
+    lang: Annotated[
+        str | None, typer.Option("--lang", help="Language en or zh-CN. 界面语言。")
+    ] = None,
+    cache_dir: Annotated[
+        Path | None, typer.Option("--cache-dir", help="Cache directory. 缓存目录。")
+    ] = None,
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", help="TOML settings file. TOML 配置文件。"),
+    ] = None,
+    verbose: Annotated[
+        int,
+        typer.Option("-v", "--verbose", count=True, help="Show details. 显示详情。"),
+    ] = 0,
+    quiet: Annotated[
+        bool, typer.Option("-q", "--quiet", help="Suppress progress. 静默进度信息。")
     ] = False,
 ) -> None:
     if version:
         typer.echo(f"patchlens {_core.version()}")
         raise typer.Exit()
+    if ctx.invoked_subcommand is None:
+        typer.echo(ctx.get_help())
+        raise typer.Exit(1)
+    if quiet and verbose:
+        _error(1, lang or os.environ.get("PATCHLENS_LANG"), "Choose either -v or -q")
+        raise typer.Exit(1)
+    ctx.obj = GlobalOptions(
+        config, cache_dir, lang, json_output, -1 if quiet else verbose or None
+    )
+
+
+def _settings(
+    ctx: typer.Context,
+    *,
+    backend: str | None = None,
+    symbols: str | None = None,
+    json_output: bool | None = None,
+) -> Settings:
+    options = ctx.find_root().obj
+    if not isinstance(options, GlobalOptions):
+        raise RuntimeError("PatchLens command settings are missing")
+    try:
+        return options.resolve(
+            backend=backend, symbols=symbols, json_output=json_output
+        )
+    except ConfigError as error:
+        _error(1, options.lang or os.environ.get("PATCHLENS_LANG"), error)
+        raise typer.Exit(1) from error
+
+
+def _invoke(settings: Settings, action: Callable[[], T]) -> T:
+    try:
+        return action()
+    except (ConfigError, PatchLensError) as error:
+        code = error.exit_code if isinstance(error, PatchLensError) else 1
+        _error(code, settings.lang, error)
+        raise typer.Exit(code) from error
+    except Exception as error:
+        _error(10, settings.lang, error)
+        raise typer.Exit(10) from error
+
+
+def _emit(
+    settings: Settings,
+    command: str,
+    key: str,
+    path: Path,
+    summary: dict[str, object] | None = None,
+) -> None:
+    if settings.verbosity > 0:
+        label = "已生成分析数据" if command == "analyze" else "已写入会话库"
+        english = "Analysis ready" if command == "analyze" else "Session written"
+        typer.echo(f"{label if settings.lang == 'zh-CN' else english} {path}", err=True)
+    if settings.json_output:
+        payload: dict[str, object] = {
+            "schema": f"patchlens.{command}/v1",
+            "patchlens_version": _core.version(),
+            key: str(path),
+        }
+        if summary is not None:
+            payload["summary"] = summary
+        typer.echo(json.dumps(payload, sort_keys=True, allow_nan=False))
+    else:
+        typer.echo(str(path))
+
+
+@app.command()
+def analyze(
+    ctx: typer.Context,
+    binary: Annotated[Path, typer.Argument(help="Input binary. 输入二进制文件。")],
+    backend: Annotated[
+        str | None, typer.Option("--backend", help="Analysis backend. 分析后端。")
+    ] = None,
+    json_output: Annotated[
+        bool | None, typer.Option("--json/--no-json", help="Output JSON. 输出 JSON。")
+    ] = None,
+) -> None:
+    """Export or reuse a PLX analysis. 导出或复用 PLX 分析结果。"""
+    settings = _settings(ctx, backend=backend, json_output=json_output)
+    path = _invoke(settings, lambda: api.analyze_file(binary, settings))
+    _emit(settings, "analyze", "plx", path)
+
+
+@app.command()
+def diff(
+    ctx: typer.Context,
+    old: Annotated[Path, typer.Argument(help="Old binary or PLX. 旧版二进制或 PLX。")],
+    new: Annotated[Path, typer.Argument(help="New binary or PLX. 新版二进制或 PLX。")],
+    out: Annotated[
+        Path, typer.Option("-o", "--out", help="Session file. 会话库路径。")
+    ],
+    backend: Annotated[
+        str | None, typer.Option("--backend", help="Analysis backend. 分析后端。")
+    ] = None,
+    symbols: Annotated[
+        str | None,
+        typer.Option(
+            "--symbols",
+            help="Auto, none, or a local symbol directory. 自动、不加载或本地符号目录。",
+        ),
+    ] = None,
+    json_output: Annotated[
+        bool | None, typer.Option("--json/--no-json", help="Output JSON. 输出 JSON。")
+    ] = None,
+) -> None:
+    """Compare two inputs and write a session. 对比两个输入并写入会话库。"""
+    settings = _settings(ctx, backend=backend, symbols=symbols, json_output=json_output)
+    session, summary = _invoke(
+        settings, lambda: api.diff_files(old, new, settings, out=out)
+    )
+    _emit(settings, "diff", "session", session.path, summary)

@@ -105,8 +105,8 @@ def test_cli_reports_deterministic_metrics(
 
     reports = []
     schema = json.loads((ROOT / "schemas/bench-v1.schema.json").read_text("utf-8"))
-    for _ in range(2):
-        result = runner.invoke(app, [*args, "--json"])
+    for arguments in ([*args, "--json"], [*args, "--json"], ["--json", *args]):
+        result = runner.invoke(app, arguments)
         assert result.exit_code == 0, result.output
         report = json.loads(result.stdout)
         Draft202012Validator(schema).validate(report)
@@ -117,7 +117,7 @@ def test_cli_reports_deterministic_metrics(
             assert row.pop("elapsed_seconds") >= 0
         reports.append(report)
 
-    assert reports[0] == reports[1]
+    assert reports[0] == reports[1] == reports[2]
     assert [row["case_id"] for row in reports[0]["rows"]] == list(CASES)
     assert reports[0]["rows"][0]["metrics"] == {
         "match_f1": 0.16,
@@ -142,7 +142,7 @@ def test_cli_reports_deterministic_metrics(
         "top_25": 1.0,
         "mrr": 0.5,
     }
-    assert len(set(workspaces)) == 6
+    assert len(set(workspaces)) == 8
     assert all(not workspace.exists() for workspace in workspaces)
 
 

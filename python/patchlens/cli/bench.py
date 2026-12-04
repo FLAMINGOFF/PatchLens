@@ -19,6 +19,8 @@ from patchlens.bench.runner import (
     summarize,
 )
 from patchlens.bench.synth import load_synthetic_pairs
+from patchlens.cli._options import GlobalOptions
+from patchlens.config import ConfigError
 
 bench = typer.Typer(
     help="Benchmark comparison tools. 运行对比工具基准测试。", no_args_is_help=True
@@ -91,6 +93,7 @@ def _print_table(
 
 @bench.command("run")
 def run(
+    ctx: typer.Context,
     manifest: Annotated[
         Path,
         typer.Argument(help="Generated synthetic manifest. 生成的合成样本清单。"),
@@ -113,10 +116,18 @@ def run(
         typer.Option(min=0.001, help="Comparison timeout in seconds. 比较超时秒数。"),
     ] = 300.0,
     json_output: Annotated[
-        bool, typer.Option("--json", help="Emit JSON metrics. 输出 JSON 指标。")
-    ] = False,
+        bool | None,
+        typer.Option("--json/--no-json", help="Emit JSON metrics. 输出 JSON 指标。"),
+    ] = None,
 ) -> None:
     """Compare generated synthetic pairs. 比较生成的合成样本对。"""
+    options = ctx.find_root().obj
+    if isinstance(options, GlobalOptions):
+        try:
+            json_output = options.resolve(json_output=json_output).json_output
+        except ConfigError as error:
+            _error("Invalid configuration", "配置无效", error)
+            raise typer.Exit(1) from error
     if not math.isfinite(timeout):
         raise typer.BadParameter(
             "Use a finite timeout. 超时必须为有限值。", param_hint="--timeout"

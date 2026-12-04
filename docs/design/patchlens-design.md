@@ -983,6 +983,12 @@ FunctionDiff	字段 blocks（含 added、removed、modified）、edges、insns�
 命令行规格
 全局选项：--json（结果以 JSON 写到标准输出）、--lang zh-CN 或 --lang en、--cache-dir、--config、-v、-q。配置的优先级从高到低依次是：命令行参数、环境变量（PATCHLENS_ 前缀，例如 PATCHLENS_CACHE_DIR；Ghidra 路径沿用 GHIDRA_INSTALL_DIR）、配置文件（默认 ~/.config/patchlens/config.toml）、内置默认值。
 
+M1-10 入口约定
+
+- 全局选项写在命令名前，`--json` 和 `--no-json` 也可写在 `analyze`、`diff` 或 `bench run` 后。`analyze` 和 `diff` 默认将结果路径写到标准输出。`-v` 将额外说明写到标准错误，`-q` 保留结果路径和错误提示。
+- TOML 使用 `cache_dir`、`lang`、`json`、`verbosity`、`backend`、`symbols`、`ghidra_install_dir`、`analysis_timeout_s`，并可设置 `features`、`matcher` 和 `differ` 三节。全局字段可用同名大写的 `PATCHLENS_` 环境变量覆盖，Ghidra 路径使用 `GHIDRA_INSTALL_DIR`，配置文件路径使用 `PATCHLENS_CONFIG`。TOML 路径值相对于该文件所在目录，显式参数、环境变量和 Python 配置映射中的相对路径按工作目录解释。默认缓存目录为 `~/.cache/patchlens`，存在绝对 `XDG_CACHE_HOME` 时使用其 `patchlens` 子目录。
+- CLI `diff` 使用 `-o` 指定会话库。Python `diff` 省略 `out` 时，以两个分析产物、核心配置和 PatchLens 版本生成缓存会话路径。已有的本地 PLX 可直接输入。二进制的对比输入在分析缓存锁内固定为独立快照，避免并发分析或不同符号配置改写正在比较的内容。Python `open` 以只读方式校验 v1 会话库，返回的 `Session` 提供路径和 `summary()`。`analyze` 与 `diff` 的 JSON 输出分别使用 `schemas/analyze-v1.schema.json` 和 `schemas/diff-v1.schema.json`。
+
 命令	作用	里程碑
 patchlens fetch windows --cve <编号> --file <文件名> --arch x64 [--os <版本>] -o <目录>	拉取补丁前后两版文件和 PDB，写出 fetch.json；--os 默认取受影响的最新 Windows 11 版本	M1
 patchlens analyze <二进制> [--backend ghidra]	只做分析导出，生成或复用 PLX，打印缓存路径	M1

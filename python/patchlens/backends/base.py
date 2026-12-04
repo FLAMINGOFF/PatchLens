@@ -6,6 +6,7 @@ from typing import Protocol
 
 from patchlens.backends._dwarf import DwarfFile as DwarfFile
 from patchlens.backends._dwarf import find_local_dwarf
+from patchlens.errors import PatchLensError
 
 DEFAULT_ANALYSIS_TIMEOUT_S = 30 * 60
 
@@ -33,12 +34,11 @@ class SymbolConfig:
         return find_local_dwarf(binary, directory)
 
 
-class BackendError(RuntimeError):
+class BackendError(PatchLensError):
     """An analysis backend failed to produce its requested output."""
 
     def __init__(self, message: str, *, exit_code: int = 3) -> None:
-        super().__init__(message)
-        self.exit_code = exit_code
+        super().__init__(message, exit_code=exit_code)
 
 
 class Backend(Protocol):

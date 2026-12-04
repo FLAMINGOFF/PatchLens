@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens diff result v1",
+  "type": "object",
+  "required": ["schema", "patchlens_version", "session", "summary"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "patchlens.diff/v1"},
+    "patchlens_version": {"type": "string", "minLength": 1},
+    "session": {"type": "string", "minLength": 1, "description": "Path to the resulting PLDB file."},
+    "summary": {
+      "type": "object",
+      "required": [
+        "old_functions", "new_functions", "anchors", "propagated", "assigned", "plugin_seeds",
+        "inlined", "extracted", "merged", "added", "removed", "elapsed_seconds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "old_functions": {"$ref": "#/$defs/Count"},
+        "new_functions": {"$ref": "#/$defs/Count"},
+        "anchors": {"$ref": "#/$defs/Count"},
+        "propagated": {"$ref": "#/$defs/Count"},
+        "assigned": {"$ref": "#/$defs/Count"},
+        "plugin_seeds": {"$ref": "#/$defs/Count"},
+        "inlined": {"$ref": "#/$defs/Count"},
+        "extracted": {"$ref": "#/$defs/Count"},
+        "merged": {"$ref": "#/$defs/Count"},
+        "added": {"$ref": "#/$defs/Count"},
+        "removed": {"$ref": "#/$defs/Count"},
+        "elapsed_seconds": {
+          "type": "object",
+          "required": ["features", "matching", "diff", "write"],
+          "additionalProperties": false,
+          "properties": {
+            "features": {"$ref": "#/$defs/ElapsedTime"},
+            "matching": {"$ref": "#/$defs/ElapsedTime"},
+            "diff": {"$ref": "#/$defs/ElapsedTime"},
+            "write": {"$ref": "#/$defs/ElapsedTime"}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "Count": {"type": "integer", "minimum": 0},
+    "ElapsedTime": {"type": "number", "minimum": 0, "maximum": 1.7976931348623157e308}
+  }
+}
