@@ -49,3 +49,11 @@ synth out="testdata/synth/out" *options:
 
 package-plugins out="target/plugins":
     uv run --no-project --python 3.12 python scripts/package_plugins.py --out "{{out}}"
+
+# Download PatchBench samples into the local cache and benchmark PatchLens on them.
+# Needs Ghidra (GHIDRA_INSTALL_DIR), llvm-pdbutil and access to the Microsoft symbol server.
+patchbench manifest="bench/manifests/patchbench-v0.yaml" out="work/patchbench" *options:
+    mkdir -p "{{out}}"
+    uv run --locked --no-sync patchlens bench fetch "{{manifest}}"
+    uv run --locked --no-sync patchlens bench run "{{manifest}}" --tool patchlens --json {{options}} > "{{out}}/patchlens.json"
+    uv run --locked --no-sync patchlens bench run "{{manifest}}" --tool patchlens {{options}}

@@ -41,6 +41,23 @@ All three tools calculate one-to-one match F1 over the same labeled scope. Basel
 
 Time is the sum of comparison wall times per case, including tool analysis and PatchLens triage. Manifest validation, symbol lookup, and table generation happen outside the timed interval. The comparison command checks the case IDs, build targets, symbol profiles, and which cases have fix labels. Use the same manifest and labels for all three reports.
 
+## PatchBench 真实样本 / PatchBench real samples
+
+清单在 [bench/manifests/patchbench-v0.yaml](../../bench/manifests/patchbench-v0.yaml)，只记录版本、KB 和 SHA-256。`patchlens bench fetch <清单>` 按 SHA-256 在 Winbindex 里查出时间戳和映像大小，从微软符号服务器下载二进制和 PDB，核对哈希后放进本地缓存 `<缓存>/patchbench/`，不入库。网络失败的样本记为 failed，命令最后以退出码 4 结束；已缓存且哈希一致的样本不再联网。目前只下载 Windows 样本，Linux 和固件样本标为 skipped。
+
+`patchlens bench run <清单> --tool patchlens` 读取缓存中的文件，用 PDB 公共符号标出函数：匹配 F1 以两侧名称唯一的函数为真值，修复函数按清单中的名称在新版 PDB 里查找，C++ 修饰名也能匹配 `类::方法` 或单独的方法名。真值的 `labeled_by` 仍是 `draft:`/`pending:` 占位时，必须加 `--allow-unreviewed` 才会运行，结果只能作参考。
+
+The manifest at [bench/manifests/patchbench-v0.yaml](../../bench/manifests/patchbench-v0.yaml) records versions, KBs and SHA-256 digests only. `patchlens bench fetch <manifest>` looks up each digest's timestamp and image size in Winbindex, downloads the binary and its PDB from the Microsoft symbol server, checks the hash and stores both under `<cache>/patchbench/`, outside the repository. Samples whose download fails are reported as failed and the command exits with code 4; cached samples with matching hashes need no network. Only Windows samples are downloaded today; Linux and firmware samples are reported as skipped.
+
+`patchlens bench run <manifest> --tool patchlens` reads the cached files and labels functions from PDB public symbols. Matching F1 uses functions whose names are unique on both sides, and fixed functions are looked up by name in the new PDB, where a C++ decorated name also matches `Class::Method` or the bare method name. While `labeled_by` still holds `draft:`/`pending:` placeholders, the run needs `--allow-unreviewed` and its numbers are only indicative.
+
+```sh
+# 一条命令：下载并跑 PatchLens / One command: fetch and run PatchLens
+just patchbench bench/manifests/patchbench-v0.yaml work/patchbench --allow-unreviewed
+# 校验清单与缓存 / Validate the manifest and the cache
+uv run --locked --no-sync python -m scripts.check_patchbench bench/manifests/patchbench-v0.yaml --cache-dir ~/.cache/patchlens/patchbench
+```
+
 ## 权重拟合 / Weight fitting
 
 `--features` 让 PatchLens 运行额外写出带标签的 JSON Lines 特征：标注范围内每个候选的规则得分和四个未加权评分项，以及每个一对一配对的置信度输入。`scripts/fit_weights.py` 按样本划分训练集和测试集，在训练集上交叉验证后拟合置信度系数和评分权重，再在测试集上与手工权重比较。[权重拟合约定](../design/patchlens-design.md)

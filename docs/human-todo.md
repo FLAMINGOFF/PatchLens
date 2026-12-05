@@ -6,6 +6,12 @@
 
 Pick one synthetic change and one negative control on the published documentation site. Run the commands shown and confirm that the session and JSON report agree with the page. Record the version, example names and observations.
 
+## V1-03 后续 · 画廊换成真实 CVE 案例 / Follow-up: real CVE cases in the gallery
+
+维护者于 2026-12-05 决定：V1-03 先以 20 个合成案例合入。PatchBench 真实样本能下载并跑通（M0-06 复核完成、`bench fetch` 在本机成功）后，把画廊换成真实 CVE 的补丁分析案例，并恢复设计文档中“补丁画廊用 PatchLens 复现知名 CVE 的公开分析”的表述。案例只发布命令、哈希和分析结论，不分发微软的二进制或 PDB。
+
+The maintainer decided on 2026-12-05 to merge V1-03 with 20 synthetic cases for now. Once real PatchBench samples download and run (M0-06 reviewed and `bench fetch` succeeding locally), replace the gallery with real CVE patch analyses and restore the design document's wording that the gallery reproduces public analyses of well-known CVEs. The cases publish commands, hashes and findings only, never Microsoft binaries or PDBs.
+
 ## M0-02 · 项目名称查重 / Project name review
 
 查询 PyPI、npm、crates.io 和相关商标数据库，把日期、结果和证据链接填写到名称决策记录。确认采用 `PatchLens`，或写下备选名称和理由。[查重材料和决策记录](https://github.com/FLAMINGOFF/PatchLens/pull/2)
@@ -20,7 +26,9 @@ Review the recorded comparison. On licensed IDA or Binary Ninja installations, r
 
 ## M0-06 · PatchBench v0 标注 / PatchBench v0 labeling
 
-按清单模板填写样本和复核结果。草稿 PR 提供离线结构和哈希校验。 / Fill in the sample manifest and review results. The draft provides offline structure and hash checks. [标注材料 / Review materials](https://github.com/FLAMINGOFF/PatchLens/pull/6)
+清单草稿 [bench/manifests/patchbench-v0.yaml](../bench/manifests/patchbench-v0.yaml) 已有 46 个 Windows CVE 和 10 个负对照（M2-12 要求 100 个，还差约 44 个正例），版本与哈希取自 Winbindex，修复函数和出处按公开分析起草，每条注释写了依据和置信度。需要两名标注人逐条核对修复函数（可用 `patchlens diff` 打开新旧两版确认），确认后把 `labeled_by` 中的 `draft:claude`、`pending:human-reviewer` 换成真实姓名，再运行 `uv run --locked --no-sync python -m scripts.check_patchbench bench/manifests/patchbench-v0.yaml`，直到不再提示未复核。然后在能访问微软符号服务器的机器上运行一次 `patchlens bench fetch bench/manifests/patchbench-v0.yaml`，确认全部样本为 fetched 或 cached。[运行方法](bench/README.md#patchbench-真实样本--patchbench-real-samples)
+
+The draft [bench/manifests/patchbench-v0.yaml](../bench/manifests/patchbench-v0.yaml) holds 46 Windows CVEs and 10 negative controls (M2-12 asks for 100, so about 44 more CVEs are needed). Versions and hashes come from Winbindex, and the fixed functions and sources were drafted from public analyses, with the evidence and confidence in each entry's comment. Two reviewers check every fixed function, for example by opening both builds with `patchlens diff`, then replace `draft:claude` and `pending:human-reviewer` in `labeled_by` with their names and rerun `uv run --locked --no-sync python -m scripts.check_patchbench bench/manifests/patchbench-v0.yaml` until it no longer reports unreviewed entries. Then, on a machine that can reach the Microsoft symbol server, run `patchlens bench fetch bench/manifests/patchbench-v0.yaml` once and confirm that every sample is fetched or cached. [How to run it](bench/README.md#patchbench-真实样本--patchbench-real-samples)
 
 ## M0-08 · M0 最终验收 / Final M0 review
 
