@@ -100,6 +100,10 @@ On a 4-CPU development machine, the first analysis of the 10 pairs took 189 seco
 
 `scripts/bench_publish.py` writes `nightly/<date>-<commit>.json`, `latest.json`, `baseline.json`, `history.json` (`patchlens.bench-history/v1`, newest first) and a bilingual `index.html`. The same inputs produce the same files.
 
+## PatchBench 人工复核 / PatchBench manual review
+
+V1-02 材料用于离线核对平台覆盖、已审案例与负对照数量。 / The V1-02 materials provide an offline check of platform coverage and reviewed patch and control counts. [模板与验收步骤 / Template and review steps](patchbench-v1-review.md)
+
 ## 已记录的环境 / Recorded environment
 
 - Linux x86-64, AMD EPYC 9V74, 4 CPU quota, 16 GiB memory limit

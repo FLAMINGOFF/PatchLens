@@ -169,3 +169,9 @@ On a machine with IDA Pro or Binary Ninja and its BinExport plugin, build the sy
 准备可在本机复核的 PatchBench v0 清单与真值标签。当前 `bench run` 读取合成清单，真实输入的适配和复跑等清单齐备后验收。复跑时对三种工具使用同一组输入与标签，记录版本、输入哈希、匹配 F1、Top-1/5/25、MRR 和耗时。[合成样本指标口径](bench/README.md)
 
 Prepare a PatchBench v0 manifest and reference labels for local review. The current `bench run` reads synthetic manifests. Review the real input adapter and replay once the manifest is ready. Use the same inputs and labels for all three runs and record tool versions, input hashes, matching F1, Top-1/5/25, MRR, and elapsed time. [Synthetic benchmark metrics](bench/README.md)
+
+## V1-02 · PatchBench 人工标注与验收 / PatchBench labeling and acceptance
+
+先完成 M2-12 的语料复核，再汇总已经去重且真值通过复核的案例。覆盖 Windows、Linux 和固件三类，补丁案例至少 150 个，负对照单列并沿用至少 10 个的下限。填写汇总模板并运行 `python3 scripts/patchbench_review.py <汇总文件>`。正式清单校验和全量样本可复现性仍待人工验收，按模板记录各自的结论。[模板、命令与验收表](bench/patchbench-v1-review.md)
+
+Complete the M2-12 corpus review, then summarize deduplicated cases with reviewed reference labels. Cover Windows, Linux and firmware, with at least 150 patch cases and the existing minimum of ten separate negative controls. Fill in the summary template and run `python3 scripts/patchbench_review.py <summary-file>`. Manifest validation and full-corpus reproducibility still need independent review. Record their outcomes in the acceptance table. [Template, command and acceptance table](bench/patchbench-v1-review.md)
