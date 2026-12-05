@@ -1,0 +1,22 @@
+{
+  "id": "chatcmpl-fixture-fabricated",
+  "object": "chat.completion",
+  "created": 1764892800,
+  "model": "fixture-model",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {
+        "role": "assistant",
+        "content": "{\"fix\": {\"text\": \"Adds an upper bound check on len.\", \"evidence\": [{\"side\": \"new\", \"rva\": \"0x1183\", \"line\": 3}]}, \"root_cause\": {\"text\": \"An unchecked memcpy at 0xdeadbeef overflows a heap buffer.\", \"evidence\": [{\"side\": \"old\", \"rva\": \"0xdeadbeef\", \"line\": null}]}, \"trigger\": {\"text\": \"Reached from the packet parser with an oversized length field.\", \"evidence\": [{\"side\": \"new\", \"rva\": null, \"line\": 42}]}, \"call_path\": [\"main\", \"parse_packet\", \"patchlens_case\"], \"confidence\": \"high\", \"cwe\": [\"CWE-122\", \"heap overflow\"]}"
+      },
+      "logprobs": null
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 900,
+    "completion_tokens": 180,
+    "total_tokens": 1080
+  }
+}

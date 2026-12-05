@@ -135,6 +135,37 @@ for candidate in session.candidates(top=10):
     print(candidate.rank, candidate.score, candidate.new.name, candidate.breakdown)
 ```
 
+## Explain top candidates with a model
+
+Model assistance is optional and off by default. Install the extra and point PatchLens at any OpenAI-compatible service, such as a local Ollama, vLLM or llama.cpp server:
+
+```sh
+pip install 'patchlens[llm]'
+```
+
+```toml
+# ~/.config/patchlens/config.toml
+[llm]
+base_url = "http://localhost:11434/v1"
+model = "qwen2.5-coder:14b"
+# api_key_env = "MY_MODEL_KEY"   # or api_key = "..."
+# top = 5                        # candidates to explain
+```
+
+`PATCHLENS_LLM_BASE_URL`, `PATCHLENS_LLM_MODEL`, `PATCHLENS_LLM_API_KEY`, `PATCHLENS_LLM_TOP` and `PATCHLENS_LLM_TIMEOUT_S` override the table.
+
+```sh
+patchlens triage comparison.pldb --llm --preview   # print the requests, send nothing
+patchlens triage comparison.pldb --llm --yes       # send and print hypothesis cards
+```
+
+Each top candidate becomes one request with only the advisory summary, the rule hits and the numbered pseudocode diff. Without `--yes`, triage asks before sending, and refuses when it cannot ask. The model answers with a hypothesis card: the fix, the root cause, the trigger, a call path, a confidence and CWEs, each claim citing addresses or diff lines. A validator discards claims that cite an address outside the function or a line the request did not show, and marks claims without citations as speculative. Cards are saved in the session; an identical request is not sent again. [Request preview schema](schemas/llm-preview-v1.schema.json)
+
+```python
+for card in session.explain().hypotheses:
+    print(card.match_id, card.validated, card.card.fix)
+```
+
 ## Read a function's pseudocode difference
 
 ```python

@@ -20,6 +20,8 @@ _FILE_KEYS = {
     "analysis_timeout_s": "PATCHLENS_ANALYSIS_TIMEOUT_S",
 }
 _CORE_SECTIONS = ("features", "matcher", "differ")
+# Read by patchlens.llm.config, so that model settings never reach Settings.
+LLM_SECTION = "llm"
 _UNSET = object()
 
 
@@ -63,9 +65,11 @@ def resolve_settings(
     Relative paths declared in a TOML file are based on its directory. Other
     relative paths are based on the working directory. All paths expand ``~``.
     """
-    raw, directory = _load_config(config)
+    raw, directory = load_config(config)
     unknown = sorted(
-        repr(key) for key in raw if key not in _FILE_KEYS and key not in _CORE_SECTIONS
+        repr(key)
+        for key in raw
+        if key not in _FILE_KEYS and key not in _CORE_SECTIONS and key != LLM_SECTION
     )
     if unknown:
         raise ConfigError(f"Unknown configuration settings: {', '.join(unknown)}")
@@ -104,9 +108,10 @@ def resolve_settings(
     )
 
 
-def _load_config(
+def load_config(
     config: str | Path | Mapping[str, object] | None,
 ) -> tuple[Mapping[str, object], Path | None]:
+    """Read the selected TOML file or mapping and the directory it came from."""
     if isinstance(config, Mapping):
         return config, None
     if config is None:

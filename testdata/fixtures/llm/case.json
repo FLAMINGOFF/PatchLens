@@ -1,0 +1,37 @@
+{
+  "description": "Pseudocode stored in the patchlens_case view of the added-length-check rule fixture, for model tests.",
+  "rules_fixture": "added-length-check",
+  "function": "patchlens_case",
+  "old": {
+    "status": "ok",
+    "text": "int patchlens_case(unsigned int len)\n{\n  return copy_value(len);\n}\n",
+    "lines": [
+      {
+        "line": 3,
+        "min_rva": 4480,
+        "max_rva": 4480
+      }
+    ]
+  },
+  "new": {
+    "status": "ok",
+    "text": "int patchlens_case(unsigned int len)\n{\n  if (0x20 < len) {\n    return -1;\n  }\n  return copy_value(len);\n}\n",
+    "lines": [
+      {
+        "line": 3,
+        "min_rva": 4480,
+        "max_rva": 4483
+      },
+      {
+        "line": 4,
+        "min_rva": 4496,
+        "max_rva": 4496
+      },
+      {
+        "line": 6,
+        "min_rva": 4485,
+        "max_rva": 4485
+      }
+    ]
+  }
+}

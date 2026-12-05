@@ -133,6 +133,37 @@ for candidate in session.candidates(top=10):
     print(candidate.rank, candidate.score, candidate.new.name, candidate.breakdown)
 ```
 
+## 用模型解释靠前的候选
+
+模型辅助是可选功能，默认关闭。安装可选依赖后，把 PatchLens 指向任何 OpenAI 兼容服务即可，例如本地的 Ollama、vLLM 或 llama.cpp：
+
+```sh
+pip install 'patchlens[llm]'
+```
+
+```toml
+# ~/.config/patchlens/config.toml
+[llm]
+base_url = "http://localhost:11434/v1"
+model = "qwen2.5-coder:14b"
+# api_key_env = "MY_MODEL_KEY"   # 或 api_key = "..."
+# top = 5                        # 解释的候选数
+```
+
+环境变量 `PATCHLENS_LLM_BASE_URL`、`PATCHLENS_LLM_MODEL`、`PATCHLENS_LLM_API_KEY`、`PATCHLENS_LLM_TOP` 和 `PATCHLENS_LLM_TIMEOUT_S` 优先于配置表。
+
+```sh
+patchlens triage comparison.pldb --llm --preview   # 只打印请求，不发送
+patchlens triage comparison.pldb --llm --yes       # 发送并打印假设卡片
+```
+
+每个靠前的候选发一个请求，只含公告摘要、规则命中和带行号的伪代码差异。不加 `--yes` 时先询问再发送，无法询问时拒绝发送。模型返回假设卡片：修复点、根因推测、触发条件、调用路径、置信度和 CWE，每条结论引用地址或差异行。校验器丢弃引用了函数以外地址或请求中没有的行的结论，没有引用的结论标为推测。卡片保存在会话库中，相同的请求不会重复发送。[请求预览格式](schemas/llm-preview-v1.schema.json)
+
+```python
+for card in session.explain().hypotheses:
+    print(card.match_id, card.validated, card.card.fix)
+```
+
 ## 查看函数的伪代码差异
 
 ```python
