@@ -4,7 +4,7 @@ name: Docs
 # and docs, adds the nightly benchmark pages from the bench-results branch
 # under /bench-results/, and deploys the result to GitHub Pages once the
 # repository variable PATCHLENS_DOCS_SITE is "true". Pull requests only build
-# the site, which also checks it for dead links.
+# and test the site, including its links and gallery pages.
 
 on:
   pull_request:
@@ -44,6 +44,7 @@ jobs:
         run: |
           corepack pnpm install --frozen-lockfile
           corepack pnpm build
+          corepack pnpm test
       - name: Add the nightly benchmark results
         run: |
           results=site/.vitepress/dist/bench-results

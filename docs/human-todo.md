@@ -1,5 +1,11 @@
 # 人工待办 / Manual tasks
 
+## V1-03 · 画廊案例抽查 / Gallery spot check
+
+在发布后的文档站任选一个合成变更案例和一个负对照，按页面的命令运行，核对会话与 JSON 报告是否符合页面说明。记录所用版本、案例名与观察结果。
+
+Pick one synthetic change and one negative control on the published documentation site. Run the commands shown and confirm that the session and JSON report agree with the page. Record the version, example names and observations.
+
 ## M0-02 · 项目名称查重 / Project name review
 
 查询 PyPI、npm、crates.io 和相关商标数据库，把日期、结果和证据链接填写到名称决策记录。确认采用 `PatchLens`，或写下备选名称和理由。[查重材料和决策记录](https://github.com/FLAMINGOFF/PatchLens/pull/2)
