@@ -1096,6 +1096,15 @@ M3-04 固件获取约定
 - `fetch.json` 的 `source` 为 `firmware`，记录 unblob 版本，两版镜像的名称、SHA-256、大小和地址，以及是否完整、复制的文件数和跳过数。输出目录的写入与替换规则与其他获取命令相同。镜像不存在或与给定哈希不符时退出码 2，下载失败退出码 4，参数错误退出码 1。
 - 测试镜像由 `testdata/firmware/build.py` 用 mksquashfs 生成并入库：厂商头加 SquashFS 4 文件系统，两版的头长度不同，其中的 ELF 文件只有文件头和元数据节。CI 的 Linux 作业安装固定版本的 unblob 和核对过哈希的 sasquatch，运行 `pytest -m unblob`；其余测试用模拟 unblob 目录结构的替身。
 
+M3-05 目录树对比约定
+
+- `patchlens diff-tree <目录A> <目录B> -o <会话库>` 按相对路径配对两侧的普通文件，不跟随链接。链接、设备等特殊文件和不是 UTF-8 的文件名不参与配对，只计入 `ignored`。路径统一用 `/` 分隔，按字符串排序后依次编号为 `pair.id`。
+- 两侧内容相同的文件记为 `same`，只在一侧出现的记为 `added` 或 `removed`，这三类都不分析。内容不同的记为 `changed`；两侧都是 ELF 或 PE 时才分析并对比，其余变化文件（如文本配置）只记录状态。会话库的 `pair` 表保存全部文件，只有对比过的文件对有 `side` 行和函数关系。
+- 变化的文件对用线程池并行对比，`-j/--jobs` 设定并发数，默认取 CPU 数与 4 的较小值。每对与单文件 `diff` 一样分析、固定 PLX 快照并写一个临时会话库，最后按 `pair.id` 顺序把各库的行并入一个会话库：`pair_id` 换成该文件的编号，函数关系 ID 依次顺延，`noise_summary` 求和合并，`pseudocode_projects` 改用该文件的编号。每对的结果与并发数和完成顺序无关。
+- 任一文件对失败时停止其余对比，不写会话库，按路径顺序报告第一个失败的文件，退出码沿用该失败的退出码。目录不存在或不是目录时退出码 2；会话库位于任一输入目录内、是已有目录或 `--jobs` 小于 1 时退出码 1。`--json` 使用 `schemas/diff-tree-v1.schema.json`，列出变化、新增和删除的文件。
+- 研判对全部文件对统一评分排序，同分时依次比较文件编号、RVA 和关系 ID。候选带上文件的相对路径（`file`），`triage` 的表格和 JSON、HTML 与 Markdown 报告据此显示文件列；单文件会话不显示。SARIF 和 BinDiff 只描述一对文件，会话中对比过的文件对多于一对时拒绝导出。
+- 默认测试用替身后端和合成 ELF 小目录树核对配对、跳过、并行与串行结果一致、合并后的行和跨文件排名；Ghidra 测试用 synth 样本组成三对变化文件，核对两个修复函数排在噪声变化之前，且每个候选的分数与单独对比时相同。
+
 M2-01 本地服务约定
 
 - `patchlens serve [会话库] --port <端口>` 只绑定 IPv4 `127.0.0.1`。默认端口为 `8765`，端口 `0` 由系统分配。命令行输出实际 URL，每次启动生成的访问令牌单独写到标准错误。`--json` 使用 `schemas/serve-v1.schema.json` 输出 URL。
@@ -1134,7 +1143,7 @@ patchlens bench gate <结果...> --baseline <结果...> [--threshold 0.02]	对�
 patchlens serve [<会话库>] [--port <端口>]	启动本地服务 API 和 Web 界面	M2
 patchlens fetch linux --package <二进制包> --old <版本> --new <版本> [--distro debian|ubuntu] [--arch amd64] [--file <文件>] [--cve <编号>] -o <目录>	从 snapshot.debian.org 或 Launchpad 取两版软件包中的 ELF 文件，从 debuginfod 或 -dbgsym 包取调试文件，写出 fetch.json	M3
 patchlens fetch firmware --old <镜像或地址> --new <镜像或地址> [--old-sha256 <哈希>] [--new-sha256 <哈希>] [--unblob <路径>] -o <目录>	用 unblob 解包两版固件，按哈希列出变化的 ELF 文件，写出 fetch.json	M3
-patchlens diff-tree <目录A> <目录B> -o <会话库>	目录树对比	M3
+patchlens diff-tree <目录A> <目录B> -o <会话库> [-j <并发数>]	按相对路径配对两个目录树，只分析内容变化的 ELF 或 PE 文件对，结果写入同一个会话库	M3
 patchlens mcp	以 stdio 方式启动 MCP 服务	M3
 退出码是稳定接口，脚本和 CI 可以依赖：
 

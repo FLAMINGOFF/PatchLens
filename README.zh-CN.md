@@ -102,6 +102,21 @@ patchlens fetch firmware --old router-1.0.bin --new router-1.1.bin -o work/
 
 命令对两个镜像运行 [unblob](https://github.com/onekey-sec/unblob)，把解出的每个普通文件复制到 `work/old/` 和 `work/new/`。请按 unblob 文档安装它和各个解包工具，例如 SquashFS 需要的 sasquatch。命令依次使用 `--unblob`、`PATCHLENS_UNBLOB` 和 `PATH` 上的 `unblob`。unblob 按字节范围命名切出的碎片，而两版的偏移通常不同，所以复制时去掉字节范围，同一文件在两版中得到同一路径。链接和特殊文件会跳过。`work/fetch.json` 按 SHA-256 统计未变、修改、新增和删除的文件数，并列出内容变化或只在一侧出现的 ELF 文件，命令也会打印这些文件。镜像也可以是 https 地址，经缓存下载，`--old-sha256` 和 `--new-sha256` 可校验。unblob 无法运行或失败时退出码为 3；unblob 报错但解出了文件时，该侧记为不完整。[固件获取约定](docs/design/patchlens-design.md)
 
+## 对比两个目录树
+
+```sh
+patchlens diff-tree work/old work/new -o fw.pldb
+patchlens triage fw.pldb --top 10
+```
+
+`diff-tree` 按相对路径配对两个目录中的文件，例如 `fetch firmware` 或 `fetch linux` 写出的两棵目录树。内容相同的文件和只在一侧出现的文件只记录、不分析。每对内容变化的 ELF 或 PE 文件像 `diff` 一样分析和对比，多对同时进行（`-j` 设定并发数，默认最多 4），全部写进同一个会话库。之后研判把所有文件的变化放在一起排序，每个候选都标明所在文件。链接和特殊文件会忽略。某对文件失败时命令停止并报告该文件。[目录对比结果 Schema](schemas/diff-tree-v1.schema.json)
+
+```python
+session = patchlens.diff_tree("work/old", "work/new", out="fw.pldb")
+for candidate in session.candidates(top=5):
+    print(candidate.rank, candidate.file, candidate.new.name)
+```
+
 ## 会话变更排序
 
 ```sh

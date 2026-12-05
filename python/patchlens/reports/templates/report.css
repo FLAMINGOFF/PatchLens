@@ -125,6 +125,8 @@ tbody th, tbody td { overflow-wrap: anywhere; }
 .score-terms div { min-inline-size: 8ch; }
 .score-terms dt, .code-status dt { font-size: .88rem; }
 .score-terms dd { font-weight: 675; }
+.function-file { margin-block-end: 1rem; }
+.function-file code { margin-inline-start: .35rem; }
 .cwe { margin-block-start: .7rem; }
 .cwe code { margin-inline-start: .35rem; }
 .instruction-table td { inline-size: 45%; min-inline-size: 13ch; }

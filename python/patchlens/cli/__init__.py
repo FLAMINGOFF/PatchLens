@@ -514,6 +514,100 @@ def diff(
     _emit(settings, "diff", "session", session.path, summary)
 
 
+@app.command("diff-tree")
+def diff_tree(
+    ctx: typer.Context,
+    old: Annotated[Path, typer.Argument(help="Old directory. 旧版目录。")],
+    new: Annotated[Path, typer.Argument(help="New directory. 新版目录。")],
+    out: Annotated[
+        Path, typer.Option("-o", "--out", help="Session file. 会话库路径。")
+    ],
+    backend: Annotated[
+        str | None, typer.Option("--backend", help="Analysis backend. 分析后端。")
+    ] = None,
+    symbols: Annotated[
+        str | None,
+        typer.Option(
+            "--symbols",
+            help="Auto, none, or a local symbol directory. 自动、不加载或本地符号目录。",
+        ),
+    ] = None,
+    jobs: Annotated[
+        int | None,
+        typer.Option(
+            "-j",
+            "--jobs",
+            min=1,
+            help="File pairs to compare at once, up to 4 by default. "
+            "同时对比的文件对数，默认最多 4。",
+        ),
+    ] = None,
+    json_output: Annotated[
+        bool | None, typer.Option("--json/--no-json", help="Output JSON. 输出 JSON。")
+    ] = None,
+) -> None:
+    """Compare two directory trees and write one session. 对比两个目录树并写入同一个会话库。"""
+    from patchlens.tree import TreeFile, diff_tree_files
+
+    settings = _settings(ctx, backend=backend, symbols=symbols, json_output=json_output)
+    chinese = settings.lang == "zh-CN"
+
+    def progress(item: TreeFile) -> None:
+        if settings.verbosity > 0:
+            label = "已对比" if chinese else "Compared"
+            typer.echo(f"{label} {item.path}", err=True)
+
+    result = _invoke(
+        settings,
+        lambda: diff_tree_files(
+            old, new, settings, out=out, jobs=jobs, progress=progress
+        ),
+    )
+    counts = result.summary()
+    if settings.verbosity >= 0:
+        if chinese:
+            line = (
+                f"变化 {counts['changed']} 个（已对比 {counts['compared']} 个），"
+                f"未变 {counts['same']} 个，新增 {counts['added']} 个，"
+                f"删除 {counts['removed']} 个"
+            )
+            if counts["ignored"]:
+                line += f"，忽略 {counts['ignored']} 个链接或特殊文件"
+        else:
+            line = (
+                f"Changed {counts['changed']} (compared {counts['compared']}), "
+                f"unchanged {counts['same']}, added {counts['added']}, "
+                f"removed {counts['removed']}"
+            )
+            if counts["ignored"]:
+                line += f", ignored {counts['ignored']} links or special files"
+        typer.echo(line, err=True)
+    files = [
+        {
+            "pair_id": item.pair_id,
+            "path": item.path,
+            "status": item.status,
+            "compared": item.compared,
+        }
+        for item in result.files
+        if item.status != "same"
+    ]
+    if settings.verbosity > 0:
+        label = "已写入会话库" if chinese else "Session written"
+        typer.echo(f"{label} {result.session.path}", err=True)
+    if settings.json_output:
+        payload = {
+            "schema": "patchlens.diff-tree/v1",
+            "patchlens_version": _core.version(),
+            "session": str(result.session.path),
+            "summary": counts,
+            "files": files,
+        }
+        typer.echo(json.dumps(payload, sort_keys=True, allow_nan=False))
+    else:
+        typer.echo(str(result.session.path))
+
+
 @app.command()
 def triage(
     ctx: typer.Context,
@@ -552,18 +646,39 @@ def triage(
         return
 
     chinese = settings.lang == "zh-CN"
-    heading = "名次\t分数\t函数\t规则" if chinese else "Rank\tScore\tFunction\tRules"
-    typer.echo(heading)
+    columns = (
+        ["名次", "分数", "函数", "规则"]
+        if chinese
+        else [
+            "Rank",
+            "Score",
+            "Function",
+            "Rules",
+        ]
+    )
+    # Sessions from diff-tree hold several files, so name each candidate's file.
+    files = any(candidate.file is not None for candidate in visible)
+    if files:
+        columns.append("文件" if chinese else "File")
+    typer.echo("\t".join(columns))
     for candidate in visible:
         endpoint = candidate.new if candidate.new.rva is not None else candidate.old
         name = endpoint.name
         if not name:
             name = "?" if endpoint.rva is None else f"0x{endpoint.rva:x}"
-        label = "".join(
-            character if character.isprintable() else " " for character in name
-        )
-        rules = ", ".join(hit.rule_id for hit in candidate.rules)
-        typer.echo(f"{candidate.rank}\t{candidate.score:.4f}\t{label}\t{rules}")
+        cells = [
+            str(candidate.rank),
+            f"{candidate.score:.4f}",
+            _printable(name),
+            ", ".join(hit.rule_id for hit in candidate.rules),
+        ]
+        if files:
+            cells.append(_printable(candidate.file or "-"))
+        typer.echo("\t".join(cells))
+
+
+def _printable(text: str) -> str:
+    return "".join(character if character.isprintable() else " " for character in text)
 
 
 @app.command()

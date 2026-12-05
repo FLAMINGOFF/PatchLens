@@ -115,10 +115,14 @@ def write_bindiff(path: Path, target: Path, *, cache_dir: Path) -> Path:
     files, which must still describe the functions and blocks in the session.
     """
     with _read_database(path) as db:
-        pairs = db.execute("SELECT id FROM pair ORDER BY id").fetchall()
+        # A diff-tree session also lists files that were not compared.
+        pairs = db.execute(
+            "SELECT DISTINCT pair_id FROM side ORDER BY pair_id"
+        ).fetchall()
         if len(pairs) != 1:
             raise PatchLensError(
-                "A BinDiff results database holds exactly one file pair", exit_code=1
+                "A BinDiff results database holds exactly one compared file pair",
+                exit_code=1,
             )
         (pair_id,) = pairs[0]
         (created_at,) = db.execute(

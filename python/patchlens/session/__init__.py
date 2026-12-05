@@ -65,7 +65,10 @@ class CandidateEndpoint:
 
 @dataclass(frozen=True, slots=True)
 class Candidate:
-    """A ranked function relation with persisted rule evidence and score terms."""
+    """A ranked function relation with persisted rule evidence and score terms.
+
+    `file` is the relative path of the file pair in a directory comparison.
+    """
 
     rank: int
     score: float
@@ -76,6 +79,7 @@ class Candidate:
     cwe: tuple[str, ...]
     breakdown: dict[str, float]
     noise_ratio: float | None = None
+    file: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

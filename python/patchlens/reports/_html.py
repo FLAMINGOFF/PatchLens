@@ -54,6 +54,7 @@ _MESSAGES = {
         "function": "Function match",
         "unnamed": "Unnamed function",
         "rank": "Rank",
+        "file": "File",
         "score": "Score",
         "rules": "Rules",
         "cwe": "CWE",
@@ -129,6 +130,7 @@ _MESSAGES = {
         "function": "函数配对",
         "unnamed": "未命名函数",
         "rank": "名次",
+        "file": "文件",
         "score": "分数",
         "rules": "规则",
         "cwe": "CWE",
@@ -256,6 +258,10 @@ def render_html(
         session_noise=summary.get("noise_ratio") if summary is not None else None,
         candidate_noise=any(
             candidate is not None and candidate.noise_ratio is not None
+            for candidate, _ in entries
+        ),
+        candidate_files=any(
+            candidate is not None and candidate.file is not None
             for candidate, _ in entries
         ),
         noise_percent=_noise_percent,
