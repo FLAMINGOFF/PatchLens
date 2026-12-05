@@ -84,6 +84,16 @@ On a machine with IDA Pro or Binary Ninja and its BinExport plugin, build the sy
 6. In a pull request, set the version in `pyproject.toml` to `0.1.0a1` and the workspace version in `Cargo.toml` to `0.1.0-alpha.1` (run `cargo update --workspace` to update `Cargo.lock`, then `uv lock`). After it merges, tag `v0.1.0a1` on `main` and push the tag. The workflow checks the versions, publishes to PyPI and creates a GitHub release marked as a pre-release.
 7. In clean environments on Linux x86_64, Linux aarch64, macOS arm64 and Windows x64, run `pip install --pre patchlens` and `patchlens --version` to confirm the install. [Release conventions](design/patchlens-design.md)
 
+## M3-03 · Linux 软件包真实下载 / Real Linux package download
+
+1. 在能访问 `snapshot.debian.org`、`api.launchpad.net`、`launchpad.net` 与 `launchpadlibrarian.net`、`debuginfod.debian.net`、`debuginfod.ubuntu.com` 和 `services.nvd.nist.gov` 的机器上运行 `uv run pytest -m network tests/test_fetch_linux.py`。测试用 CVE-2023-38545 的 libcurl4：Debian bookworm 的 `7.88.1-10` 与修复版 `7.88.1-10+deb12u4`，Ubuntu 22.04 的 `7.81.0-1ubuntu1.13` 与修复版 `7.81.0-1ubuntu1.14`。某个版本已从源上删除时，换成相邻的版本并改测试。
+2. 手动运行 `patchlens fetch linux --package libcurl4 --old 7.88.1-10 --new 7.88.1-10+deb12u4 --cve CVE-2023-38545 -o work/`，确认 `work/fetch.json` 里两版 `libcurl.so.4.8.0` 的 `dwarf` 都是 `separate`，断开网络后再次运行同一命令仍能完成。
+3. 运行 `patchlens diff work/old/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 work/new/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 -o curl.pldb`，再运行 `patchlens triage curl.pldb --advisory work/fetch.json`，确认分析用上了调试文件里的函数名，修复所在的 `lib/socks.c` SOCKS5 握手函数（`do_SOCKS5`）进入候选。开发环境的代理拦截了以上站点，因此这一步只能在本机完成。[Linux 获取约定](design/patchlens-design.md)
+
+1. On a machine that can reach `snapshot.debian.org`, `api.launchpad.net`, `launchpad.net` and `launchpadlibrarian.net`, `debuginfod.debian.net`, `debuginfod.ubuntu.com` and `services.nvd.nist.gov`, run `uv run pytest -m network tests/test_fetch_linux.py`. The test uses libcurl4 for CVE-2023-38545: Debian bookworm `7.88.1-10` and the fixed `7.88.1-10+deb12u4`, and Ubuntu 22.04 `7.81.0-1ubuntu1.13` and the fixed `7.81.0-1ubuntu1.14`. If an archive has removed one of these versions, use a neighboring version and update the test.
+2. Run `patchlens fetch linux --package libcurl4 --old 7.88.1-10 --new 7.88.1-10+deb12u4 --cve CVE-2023-38545 -o work/` by hand. Confirm that `work/fetch.json` lists `dwarf` as `separate` for both `libcurl.so.4.8.0` files, and that the same command still completes with the network disconnected.
+3. Run `patchlens diff work/old/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 work/new/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 -o curl.pldb`, then `patchlens triage curl.pldb --advisory work/fetch.json`. Confirm that the analysis uses the function names from the debug files and that the SOCKS5 handshake function in `lib/socks.c` (`do_SOCKS5`), where the fix lands, is among the candidates. The development proxy blocks these sites, so this step needs a local machine. [Linux fetch conventions](design/patchlens-design.md)
+
 ## M1-17 · PatchBench 对比表复核 / PatchBench comparison review
 
 准备可在本机复核的 PatchBench v0 清单与真值标签。当前 `bench run` 读取合成清单，真实输入的适配和复跑等清单齐备后验收。复跑时对三种工具使用同一组输入与标签，记录版本、输入哈希、匹配 F1、Top-1/5/25、MRR 和耗时。[合成样本指标口径](bench/README.md)

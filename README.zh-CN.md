@@ -83,6 +83,17 @@ patchlens diff work/old/clfs.sys work/new/clfs.sys -o clfs.pldb
 
 命令从 MSRC CVRF 接口读取 CVE 的标题、影响类型、CWE 和修复更新，再从 Winbindex 选出修复更新首次携带的版本，以及在它之前发布的最近一个不同版本。两版文件和 PDB 都从微软符号服务器下载，并按索引中的 SHA-256、时间戳和映像大小校验。PDB 以文件名命名并与文件放在一起，`diff` 使用默认的 `--symbols auto` 即可找到。`--os` 指定 `11-23H2`、`22H2` 等版本，默认取受影响的最新 Windows 11 版本。`work/fetch.json` 记录路径、哈希、更新编号和公告信息。响应缓存在 `<缓存目录>/fetch/http`，同一请求再次运行不访问网络，`--refresh` 强制重新下载。网络失败时退出码为 4。[fetch.json 结构](schemas/fetch-v1.schema.json)
 
+## 获取 Linux 软件包更新
+
+```sh
+patchlens fetch linux --package libcurl4 --old 7.88.1-10 --new 7.88.1-10+deb12u4 \
+  --cve CVE-2023-38545 -o work/
+patchlens diff work/old/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 \
+  work/new/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 -o curl.pldb
+```
+
+`--package` 填二进制包名（不是源码包名），`--old` 和 `--new` 填完整的包版本号。Debian 软件包从 snapshot.debian.org 下载，加 `--distro ubuntu` 时从 Launchpad 下载，每个软件包都按软件源列出的哈希校验，调试文件按 Build ID 校验。包里的每个 ELF 文件按包内路径保存到 `work/old/` 和 `work/new/`。`--file` 只保留指定的文件；版本后缀变了的共享库仍与对应文件配对。调试文件先从 debuginfod 取，再从同版本的 `-dbgsym` 包取，保存在各 ELF 文件同目录的 `.build-id/` 下，`diff` 使用默认的 `--symbols auto` 即可找到。`--debuginfod` 指定其他服务器，`--no-debuginfod` 不查询服务器。找不到调试信息的文件会列在标准错误中。`--cve` 把 NVD 公告写进 `work/fetch.json`，该文件可作为 `triage --advisory` 的输入。缓存、`--refresh` 和退出码与 Windows 获取相同。[Linux 获取约定](docs/design/patchlens-design.md)
+
 ## 会话变更排序
 
 ```sh

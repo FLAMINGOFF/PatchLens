@@ -29,7 +29,8 @@ def _debuglink(elf: ELFFile) -> tuple[str, int] | None:
     return (name, int(link["checksum"]))
 
 
-def _build_id(elf: ELFFile) -> str | None:
+def elf_build_id(elf: ELFFile) -> str | None:
+    """Return the GNU build ID of an ELF file as lowercase hex, if it has one."""
     notes: list[NoteSection | NoteSegment] = []
     section = elf.get_section_by_name(".note.gnu.build-id")
     if isinstance(section, NoteSection):
@@ -66,7 +67,7 @@ def _matches_build_id(path: Path, expected: str) -> bool:
         if not path.is_file():
             return False
         with path.open("rb") as stream:
-            return _build_id(ELFFile(stream)) == expected
+            return elf_build_id(ELFFile(stream)) == expected
     except (ELFError, OSError):
         return False
 
@@ -82,7 +83,7 @@ def find_local_dwarf(binary: Path, directory: Path) -> DwarfFile | None:
             if elf.has_dwarf_info(strict=True):
                 return None
             link = _debuglink(elf)
-            build_id = _build_id(elf)
+            build_id = elf_build_id(elf)
     except (ELFError, OSError):
         return None
 

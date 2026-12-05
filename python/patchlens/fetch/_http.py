@@ -27,6 +27,10 @@ class NotFound(FetchError):
     """The source answered that the requested resource does not exist."""
 
 
+class CacheMiss(Exception):
+    """An offline client was asked for a URL that is not in the cache."""
+
+
 class Transport(Protocol):
     """Return the body for an HTTP GET or raise FetchError."""
 
@@ -50,6 +54,13 @@ class UrllibTransport:
             raise FetchError(f"HTTP {error.code} from {url}") from error
         except (urllib.error.URLError, OSError, ValueError) as error:
             raise FetchError(f"Could not reach {url}: {error}") from error
+
+
+class OfflineTransport:
+    """Answer no request, so that a client only serves cached responses."""
+
+    def get(self, url: str, headers: Mapping[str, str]) -> bytes:
+        raise CacheMiss(url)
 
 
 class CachedClient:
@@ -77,21 +88,26 @@ class CachedClient:
         *,
         cache: bool = True,
         sha256: str | None = None,
+        sha1: str | None = None,
     ) -> bytes:
-        """Return a response body, verifying an expected digest before caching it."""
+        """Return a response body, verifying expected digests before caching it."""
         if cache:
-            cached = self.cached(url, sha256=sha256)
+            cached = self.cached(url, sha256=sha256, sha1=sha1)
             if cached is not None:
                 return cached
         self.requests += 1
         body = self.transport.get(url, headers or {})
-        if sha256 is not None and hashlib.sha256(body).hexdigest() != sha256:
-            raise FetchError(f"Downloaded file from {url} does not match {sha256}")
+        if not _matches(body, sha256, sha1):
+            raise FetchError(
+                f"Downloaded file from {url} does not match {sha256 or sha1}"
+            )
         if cache:
             _write_atomic(self.path(url), body)
         return body
 
-    def cached(self, url: str, *, sha256: str | None = None) -> bytes | None:
+    def cached(
+        self, url: str, *, sha256: str | None = None, sha1: str | None = None
+    ) -> bytes | None:
         """Return a cached body without network access, or None on a miss."""
         if self.refresh:
             return None
@@ -104,9 +120,13 @@ class CachedClient:
             raise PatchLensError(
                 f"Cannot read fetch cache {path}: {error}", exit_code=2
             ) from error
-        if sha256 is not None and hashlib.sha256(body).hexdigest() != sha256:
-            return None
-        return body
+        return body if _matches(body, sha256, sha1) else None
+
+
+def _matches(body: bytes, sha256: str | None, sha1: str | None) -> bool:
+    if sha256 is not None and hashlib.sha256(body).hexdigest() != sha256.lower():
+        return False
+    return sha1 is None or hashlib.sha1(body).hexdigest() == sha1.lower()
 
 
 def _write_atomic(path: Path, body: bytes) -> None:

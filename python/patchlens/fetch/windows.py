@@ -1,12 +1,7 @@
 """Acquire a Windows file before and after a security update, with its PDBs."""
 
 import hashlib
-import json
-import os
 import re
-import shutil
-import tempfile
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -14,20 +9,18 @@ from patchlens import _core
 from patchlens.errors import PatchLensError
 from patchlens.fetch import msrc, pe, winbindex
 from patchlens.fetch._http import CachedClient, FetchError, NotFound, Transport
+from patchlens.fetch._output import (
+    SCHEMA,
+    FetchResult,
+    publish,
+    staging,
+    write_manifest,
+)
 
-SCHEMA = "patchlens.fetch/v1"
 SYMBOL_SERVER = "https://msdl.microsoft.com/download/symbols"
 ARCHES = tuple(winbindex.MACHINE_TYPES)
 _SYMBOL_HEADERS = {"User-Agent": "Microsoft-Symbol-Server/10.0.0.0"}
 _OS_KEY = re.compile(r"(?:11-)?(?:[0-9]{2}H[12]|[0-9]{4})")
-
-
-@dataclass(frozen=True, slots=True)
-class FetchResult:
-    """The written manifest and its decoded contents."""
-
-    manifest: Path
-    data: dict[str, Any]
 
 
 def fetch_windows(
@@ -65,10 +58,7 @@ def fetch_windows(
 
     out_dir = out_dir.expanduser()
     sides = {}
-    with tempfile.TemporaryDirectory(
-        prefix=".patchlens-fetch-", dir=_parent(out_dir)
-    ) as staging:
-        stage = Path(staging)
+    with staging(out_dir) as stage:
         for name, version in (("old", old), ("new", new)):
             sides[name] = _download_side(client, stage / name, name, file_name, version)
         data: dict[str, Any] = {
@@ -93,10 +83,8 @@ def fetch_windows(
             "old": sides["old"],
             "new": sides["new"],
         }
-        (stage / "fetch.json").write_text(
-            json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-        )
-        _publish(stage, out_dir)
+        write_manifest(stage, data)
+        publish(stage, out_dir)
     return FetchResult(out_dir.resolve() / "fetch.json", data)
 
 
@@ -177,32 +165,3 @@ def _download_side(
             "url": pdb_url,
         }
     return result
-
-
-def _parent(out_dir: Path) -> Path:
-    parent = out_dir.absolute().parent
-    try:
-        parent.mkdir(parents=True, exist_ok=True)
-    except OSError as error:
-        raise PatchLensError(f"Cannot create {parent}: {error}", exit_code=2) from error
-    return parent
-
-
-def _publish(stage: Path, out_dir: Path) -> None:
-    """Move finished files into the output directory, replacing an earlier fetch."""
-    previous = (out_dir / "fetch.json").is_file()
-    try:
-        out_dir.mkdir(exist_ok=True)
-        for name in ("old", "new"):
-            target = out_dir / name
-            if target.exists() or target.is_symlink():
-                if not previous or target.is_symlink() or not target.is_dir():
-                    raise PatchLensError(
-                        f"{target} already exists and was not written by patchlens fetch",
-                        exit_code=1,
-                    )
-                shutil.rmtree(target)
-            os.replace(stage / name, target)
-        os.replace(stage / "fetch.json", out_dir / "fetch.json")
-    except OSError as error:
-        raise PatchLensError(f"Cannot write {out_dir}: {error}", exit_code=2) from error

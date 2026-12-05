@@ -85,6 +85,17 @@ patchlens diff work/old/clfs.sys work/new/clfs.sys -o clfs.pldb
 
 The command reads the CVE title, impact, CWE and fixing updates from the MSRC CVRF API. It then selects the build first shipped in the fixing update and the latest different build released before it from Winbindex. Both files and their PDBs come from the Microsoft symbol server and are checked against the indexed SHA-256, timestamp and image size. Each PDB is saved beside its file under the file's name, so `diff` finds it with the default `--symbols auto`. `--os` selects a release such as `11-23H2` or `22H2`; the default is the newest affected Windows 11 release. `work/fetch.json` records the paths, hashes, updates and advisory. Responses are cached under `<cache-dir>/fetch/http`, so a repeated request makes no network calls. Use `--refresh` to download again. A network failure exits with code 4. [Fetch manifest schema](schemas/fetch-v1.schema.json)
 
+## Fetch a Linux package update
+
+```sh
+patchlens fetch linux --package libcurl4 --old 7.88.1-10 --new 7.88.1-10+deb12u4 \
+  --cve CVE-2023-38545 -o work/
+patchlens diff work/old/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 \
+  work/new/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 -o curl.pldb
+```
+
+`--package` takes a binary package name, not a source package, and `--old` and `--new` take full package versions. Debian packages come from snapshot.debian.org. With `--distro ubuntu`, packages come from Launchpad. Each package is checked against the hash that the archive lists, and each debug file against the build ID. Every ELF file in the package is saved under `work/old/` and `work/new/` at its path inside the package. `--file` keeps only the named files; a shared library whose version suffix changed stays paired with its counterpart. Debug files come from debuginfod, then from the version's `-dbgsym` package. They are saved under `.build-id/` beside each ELF file, so `diff` finds them with the default `--symbols auto`. `--debuginfod` sets other servers and `--no-debuginfod` skips them. Files without debug information are listed on standard error. `--cve` adds the NVD advisory to `work/fetch.json`, which `triage --advisory` accepts. The cache, `--refresh` and exit codes work as for Windows. [Linux fetch conventions](docs/design/patchlens-design.md)
+
 ## Rank changes in a session
 
 ```sh

@@ -1,6 +1,7 @@
 """Load the advisory that a triage run compares changed functions against."""
 
 import json
+import posixpath
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -107,16 +108,26 @@ class Advisory:
         details = data.get("advisory")
         if not isinstance(details, Mapping):
             raise _invalid(label, "the fetch manifest has no advisory")
+        if isinstance(data.get("file"), str):
+            files = [data["file"]]
+        else:
+            # Linux manifests list every fetched ELF file by package path.
+            files = [
+                posixpath.basename(item["path"])
+                for item in data.get("files", [])
+                if isinstance(item, Mapping) and isinstance(item.get("path"), str)
+            ]
         return cls.from_json(
             {
                 "schema": SCHEMA,
                 "id": data.get("cve"),
                 "source": details.get("source", "msrc"),
                 "title": details.get("title"),
+                "description": details.get("description"),
                 "impact": details.get("impact"),
                 "cwe": details.get("cwe", []),
                 "component": details.get("component"),
-                "files": [data["file"]] if isinstance(data.get("file"), str) else [],
+                "files": files,
             },
             label,
         )

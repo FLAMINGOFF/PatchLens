@@ -1077,6 +1077,15 @@ M2-13 发布与文档站约定
 - `.github/workflows/docs.yml`：PR 只构建；`main` 的推送、夜间基准完成和手动触发时构建并部署到 GitHub Pages，同时把 `bench-results` 分支放在 `/bench-results/` 下（分支不存在时放占位页）。仓库变量 `PATCHLENS_DOCS_SITE` 为 `true` 时才上传和部署，避免 Pages 未启用时 `main` 出现失败。
 - PyPI 名称、可信发布者、`pypi` 环境、Pages 来源、100 个 CVE 的 Top-5 验收和打标签发布由人工完成，步骤见 `docs/human-todo.md`。
 
+M3-03 Linux 获取约定
+
+- `patchlens fetch linux --package <二进制包> --old <版本> --new <版本> -o <目录>` 按二进制包名（例如 `libcurl4`，不是源码包名 `curl`）和完整版本号取两版软件包。Debian 走 snapshot.debian.org 的 `/mr/binary/<包>/<版本>/binfiles?fileinfo=1`，再按 SHA-1 从 `/file/<哈希>` 下载并校验，所请求的架构没有构建时退回 `all`。Ubuntu（`--distro ubuntu`）走 Launchpad devel 接口的 `getPublishedBinaries`，精确匹配包名和版本，取该架构最新且仍有文件的发布记录，再用 `binaryFileUrls(include_meta=true)` 取下载地址并按 SHA-256 校验。架构默认 `amd64`。
+- 读取 .deb 或 .ddeb 的 ar 成员 `data.tar`（未压缩、gz、bz2、xz 或 zst），只取以 ELF 魔数开头的普通文件。链接、设备、绝对路径、含 `..` 的路径和 `usr/lib/debug/` 下的文件都跳过。文件按包内路径写到 `old/` 和 `new/`，不设可执行权限。`--file` 按包内路径或文件名选取，可重复；选中一侧的文件时，同时保留与它配对的另一侧文件。
+- 两版文件先按包内路径配对。剩下的共享库在同一目录、去掉 `.so` 后的版本号相同且两侧都唯一时配对（例如 `libfoo.so.1.0.0` 与 `libfoo.so.1.0.1`），其余文件只出现在一侧。
+- 自带 DWARF 的文件不再找调试文件。其余带 GNU Build ID 的文件先查 debuginfod 的 `/buildid/<ID>/debuginfo`（Debian 默认 `https://debuginfod.debian.net`，Ubuntu 默认 `https://debuginfod.ubuntu.com`；`--debuginfod` 可重复，替换默认服务器；`--no-debuginfod` 跳过），回应须是同一 Build ID 的 ELF。剩下的再查同版本 `<包名>-dbgsym` 包里的 `usr/lib/debug/.build-id/<前两位>/<其余>.debug`，Debian 的调试包同样来自 snapshot.debian.org，Ubuntu 的 .ddeb 来自 Launchpad。调试文件写到该 ELF 同目录的 `.build-id/<前两位>/<其余>.debug`，`diff --symbols auto` 可直接找到。哪里都没有调试文件时，清单记为 `none`，命令在标准错误提示，不算失败。
+- 查找调试文件时先只用缓存依次查各来源，任一来源已有缓存时不访问网络，缓存不全时再联网。`--cve` 从 NVD 读取描述、影响类型、CWE 和组件写进清单，清单可直接作为 `triage --advisory` 的输入，公告的文件名取清单里全部 ELF 的文件名。
+- `fetch.json` 仍为 `patchlens.fetch/v1`，`source` 为 `linux`，记录发行版、包名、架构、CVE 与公告、两版的软件包和调试包（名称、SHA-256、地址），以及逐对文件的路径、SHA-256、Build ID、DWARF 来源（`embedded`、`separate` 或 `none`）和调试文件。输出目录的写入与替换规则与 Windows 获取相同。网络或来源错误退出码 4；参数错误、两版都没有 ELF 文件或 `--file` 找不到文件时退出码 1。
+
 M2-01 本地服务约定
 
 - `patchlens serve [会话库] --port <端口>` 只绑定 IPv4 `127.0.0.1`。默认端口为 `8765`，端口 `0` 由系统分配。命令行输出实际 URL，每次启动生成的访问令牌单独写到标准错误。`--json` 使用 `schemas/serve-v1.schema.json` 输出 URL。
@@ -1113,7 +1122,8 @@ patchlens bench fetch <清单>、patchlens bench run <清单> --tool <工具>	�
 patchlens bench compare <报告...> -o <路径>	将同一组输入的三份 JSON 结果写成 Markdown 指标表	M1
 patchlens bench gate <结果...> --baseline <结果...> [--threshold 0.02]	对比 PatchLens 基准结果与基线，任一汇总指标降幅超过阈值时退出码 5	M2
 patchlens serve [<会话库>] [--port <端口>]	启动本地服务 API 和 Web 界面	M2
-patchlens fetch linux、patchlens fetch firmware	Linux 包与固件获取	M3
+patchlens fetch linux --package <二进制包> --old <版本> --new <版本> [--distro debian|ubuntu] [--arch amd64] [--file <文件>] [--cve <编号>] -o <目录>	从 snapshot.debian.org 或 Launchpad 取两版软件包中的 ELF 文件，从 debuginfod 或 -dbgsym 包取调试文件，写出 fetch.json	M3
+patchlens fetch firmware	固件获取与解包	M3
 patchlens diff-tree <目录A> <目录B> -o <会话库>	目录树对比	M3
 patchlens mcp	以 stdio 方式启动 MCP 服务	M3
 退出码是稳定接口，脚本和 CI 可以依赖：

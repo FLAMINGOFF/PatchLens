@@ -18,8 +18,11 @@ from patchlens.bench.metrics import Match
 _UINT64_MASK = (1 << 64) - 1
 
 
-def _run_tool(command: list[str], name: str, cwd: Path, deadline: float) -> None:
-    remaining = deadline - monotonic()
+def _run_tool(
+    command: list[str], name: str, cwd: Path, deadline: float, timeout_s: float
+) -> None:
+    # On a coarse clock, deadline - monotonic() can round slightly above the budget.
+    remaining = min(deadline - monotonic(), timeout_s)
     if remaining <= 0:
         raise BackendError(f"Timed out before starting {name}")
     try:
@@ -117,6 +120,7 @@ def run_bindiff(
             "Ghidra BinExport",
             scratch,
             deadline,
+            timeout_s,
         )
         old_base, new_base = _read_bases(scratch / "image-bases.json")
         results = scratch / "results"
@@ -135,6 +139,7 @@ def run_bindiff(
             "BinDiff",
             scratch,
             deadline,
+            timeout_s,
         )
         files = list(results.glob("*.BinDiff"))
         if len(files) != 1:

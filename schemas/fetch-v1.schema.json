@@ -1,48 +1,105 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "PatchLens fetch manifest v1",
-  "description": "fetch.json written by `patchlens fetch windows`. With --json, the command prints the same object with the absolute manifest path.",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "schema", "patchlens_version", "source", "cve", "advisory", "file", "arch", "os",
-    "product", "kb", "old", "new"
-  ],
-  "properties": {
-    "schema": { "const": "patchlens.fetch/v1" },
-    "patchlens_version": { "type": "string", "minLength": 1 },
-    "manifest": { "type": "string", "minLength": 1 },
-    "source": { "const": "windows" },
-    "cve": { "type": "string", "pattern": "^CVE-[0-9]{4}-[0-9]{4,}$" },
-    "advisory": {
+  "description": "fetch.json written by `patchlens fetch windows` or `patchlens fetch linux`. With --json, the command prints the same object with the absolute manifest path.",
+  "oneOf": [{ "$ref": "#/$defs/windows" }, { "$ref": "#/$defs/linux" }],
+  "$defs": {
+    "windows": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["source", "document", "title", "impact", "impact_label", "cwe", "component"],
+      "required": [
+        "schema", "patchlens_version", "source", "cve", "advisory", "file", "arch", "os",
+        "product", "kb", "old", "new"
+      ],
       "properties": {
-        "source": { "const": "msrc" },
-        "document": { "type": "string", "minLength": 1 },
-        "title": { "$ref": "#/$defs/optionalText" },
-        "impact": {
-          "enum": ["rce", "eop", "info_disclosure", "dos", "bypass", "spoofing", "tampering", null]
+        "schema": { "const": "patchlens.fetch/v1" },
+        "patchlens_version": { "type": "string", "minLength": 1 },
+        "manifest": { "type": "string", "minLength": 1 },
+        "source": { "const": "windows" },
+        "cve": { "$ref": "#/$defs/cve" },
+        "advisory": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "document", "title", "impact", "impact_label", "cwe", "component"],
+          "properties": {
+            "source": { "const": "msrc" },
+            "document": { "type": "string", "minLength": 1 },
+            "title": { "$ref": "#/$defs/optionalText" },
+            "impact": { "$ref": "#/$defs/impact" },
+            "impact_label": { "$ref": "#/$defs/optionalText" },
+            "cwe": { "$ref": "#/$defs/cwe" },
+            "component": { "$ref": "#/$defs/optionalText" }
+          }
         },
-        "impact_label": { "$ref": "#/$defs/optionalText" },
-        "cwe": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "^CWE-[1-9][0-9]*$" }
-        },
-        "component": { "$ref": "#/$defs/optionalText" }
+        "file": { "type": "string", "minLength": 1 },
+        "arch": { "enum": ["x64", "arm64", "x86"] },
+        "os": { "type": "string", "pattern": "^(11-)?([0-9]{2}H[12]|[0-9]{4})$" },
+        "product": { "type": "string", "minLength": 1 },
+        "kb": { "$ref": "#/$defs/kb" },
+        "old": { "$ref": "#/$defs/side" },
+        "new": { "$ref": "#/$defs/side" }
       }
     },
-    "file": { "type": "string", "minLength": 1 },
-    "arch": { "enum": ["x64", "arm64", "x86"] },
-    "os": { "type": "string", "pattern": "^(11-)?([0-9]{2}H[12]|[0-9]{4})$" },
-    "product": { "type": "string", "minLength": 1 },
-    "kb": { "$ref": "#/$defs/kb" },
-    "old": { "$ref": "#/$defs/side" },
-    "new": { "$ref": "#/$defs/side" }
-  },
-  "$defs": {
+    "linux": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema", "patchlens_version", "source", "distro", "package", "arch", "cve",
+        "advisory", "old", "new", "files"
+      ],
+      "properties": {
+        "schema": { "const": "patchlens.fetch/v1" },
+        "patchlens_version": { "type": "string", "minLength": 1 },
+        "manifest": { "type": "string", "minLength": 1 },
+        "source": { "const": "linux" },
+        "distro": { "enum": ["debian", "ubuntu"] },
+        "package": { "type": "string", "pattern": "^[a-z0-9][a-z0-9+.-]+$" },
+        "arch": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+        "cve": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/cve" }] },
+        "advisory": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["source", "description", "impact", "cwe", "component"],
+              "properties": {
+                "source": { "const": "nvd" },
+                "description": { "$ref": "#/$defs/optionalText" },
+                "impact": { "$ref": "#/$defs/impact" },
+                "cwe": { "$ref": "#/$defs/cwe" },
+                "component": { "$ref": "#/$defs/optionalText" }
+              }
+            }
+          ]
+        },
+        "old": { "$ref": "#/$defs/package" },
+        "new": { "$ref": "#/$defs/package" },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "old", "new"],
+            "properties": {
+              "path": { "$ref": "#/$defs/packagePath" },
+              "old": { "$ref": "#/$defs/elf" },
+              "new": { "$ref": "#/$defs/elf" }
+            }
+          }
+        }
+      }
+    },
+    "cve": { "type": "string", "pattern": "^CVE-[0-9]{4}-[0-9]{4,}$" },
+    "impact": {
+      "enum": ["rce", "eop", "info_disclosure", "dos", "bypass", "spoofing", "tampering", null]
+    },
+    "cwe": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^CWE-[1-9][0-9]*$" }
+    },
     "optionalText": { "type": ["string", "null"], "minLength": 1 },
     "kb": { "type": "string", "pattern": "^(KB[0-9]+|BASE)$" },
     "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
@@ -80,6 +137,68 @@
           ]
         }
       }
+    },
+    "packagePath": {
+      "description": "A relative path inside the package, with no . or .. segments.",
+      "type": "string",
+      "pattern": "^(?!\\.\\.?(/|$))[^/\\\\]+(/(?!\\.\\.?(/|$))[^/\\\\]+)*$"
+    },
+    "outputPath": {
+      "description": "A path under old/ or new/ in the output directory.",
+      "type": "string",
+      "pattern": "^(old|new)(/(?!\\.\\.?(/|$))[^/\\\\]+)+$"
+    },
+    "download": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "sha256", "url"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "url": { "type": "string", "pattern": "^https://" }
+      }
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "package", "debug_package"],
+      "properties": {
+        "version": { "type": "string", "minLength": 1 },
+        "package": { "$ref": "#/$defs/download" },
+        "debug_package": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/download" }] }
+      }
+    },
+    "elf": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "sha256", "build_id", "dwarf", "debug"],
+          "properties": {
+            "path": { "$ref": "#/$defs/outputPath" },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "build_id": { "type": ["string", "null"], "pattern": "^[0-9a-f]{4,}$" },
+            "dwarf": { "enum": ["embedded", "separate", "none"] },
+            "debug": {
+              "oneOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["path", "sha256", "source", "url"],
+                  "properties": {
+                    "path": { "$ref": "#/$defs/outputPath" },
+                    "sha256": { "$ref": "#/$defs/sha256" },
+                    "source": { "enum": ["debuginfod", "package"] },
+                    "url": { "type": "string", "pattern": "^https?://" }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
     }
   }
 }
