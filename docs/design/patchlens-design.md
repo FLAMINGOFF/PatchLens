@@ -987,6 +987,7 @@ patchlens.diff	diff(old, new, *, backend='ghidra', symbols='auto', out=None, con
 patchlens.open	open(path) -> Session	打开已有的会话库
 patchlens.report	report(session, fmt='html', out=None) -> Path	fmt 取 html、md、json、sarif、bindiff
 Session.triage	triage(*, advisory=None, rules=None, llm=False) -> list[Candidate]	跑规则、评分和可选的 LLM，结果写回会话库
+Session.explain	explain(top=None, *, config=None) -> Explanation	请配置的模型为 Top-N 候选写假设卡片，校验证据后存入会话库；Session.llm_requests() 返回将要发送的请求供预览，Session.hypotheses() 读取已存的卡片
 Session.candidates	candidates(top=10) -> list[Candidate]	按名次读取候选；还没研判过就先用默认参数跑一次 triage
 Session.function_diff	function_diff(c) -> FunctionDiff	参数是 Candidate 或 match_id；伪代码差异按需计算
 Session.annotate	annotate(target, kind, value) -> None	写入备注、重命名或人工结论
@@ -1000,7 +1001,7 @@ FunctionDiff	字段 blocks（含 added、removed、modified）、edges、insns�
 M1-10 入口约定
 
 - 全局选项写在命令名前，`--json` 和 `--no-json` 也可写在 `analyze`、`diff` 或 `bench run` 后。`analyze` 和 `diff` 默认将结果路径写到标准输出。`-v` 将额外说明写到标准错误，`-q` 保留结果路径和错误提示。
-- TOML 使用 `cache_dir`、`lang`、`json`、`verbosity`、`backend`、`symbols`、`ghidra_install_dir`、`analysis_timeout_s`，并可设置 `features`、`matcher` 和 `differ` 三节。全局字段可用同名大写的 `PATCHLENS_` 环境变量覆盖，Ghidra 路径使用 `GHIDRA_INSTALL_DIR`，配置文件路径使用 `PATCHLENS_CONFIG`。TOML 路径值相对于该文件所在目录，显式参数、环境变量和 Python 配置映射中的相对路径按工作目录解释。默认缓存目录为 `~/.cache/patchlens`，存在绝对 `XDG_CACHE_HOME` 时使用其 `patchlens` 子目录。
+- TOML 使用 `cache_dir`、`lang`、`json`、`verbosity`、`backend`、`symbols`、`ghidra_install_dir`、`analysis_timeout_s`，并可设置 `features`、`matcher` 和 `differ` 三节，以及模型设置 `[llm]` 表（见“M3-06 LLM 约定”）。全局字段可用同名大写的 `PATCHLENS_` 环境变量覆盖，Ghidra 路径使用 `GHIDRA_INSTALL_DIR`，配置文件路径使用 `PATCHLENS_CONFIG`。TOML 路径值相对于该文件所在目录，显式参数、环境变量和 Python 配置映射中的相对路径按工作目录解释。默认缓存目录为 `~/.cache/patchlens`，存在绝对 `XDG_CACHE_HOME` 时使用其 `patchlens` 子目录。
 - CLI `diff` 使用 `-o` 指定会话库。Python `diff` 省略 `out` 时，以两个分析产物、核心配置和 PatchLens 版本生成缓存会话路径。已有的本地 PLX 可直接输入。二进制的对比输入在分析缓存锁内固定为独立快照，避免并发分析或不同符号配置改写正在比较的内容。Python `open` 以只读方式校验 v1 会话库，返回的 `Session` 提供路径和 `summary()`。`analyze` 与 `diff` 的 JSON 输出分别使用 `schemas/analyze-v1.schema.json` 和 `schemas/diff-v1.schema.json`。
 
 M1-11 获取约定
@@ -1105,6 +1106,16 @@ M3-05 目录树对比约定
 - 研判对全部文件对统一评分排序，同分时依次比较文件编号、RVA 和关系 ID。候选带上文件的相对路径（`file`），`triage` 的表格和 JSON、HTML 与 Markdown 报告据此显示文件列；单文件会话不显示。SARIF 和 BinDiff 只描述一对文件，会话中对比过的文件对多于一对时拒绝导出。
 - 默认测试用替身后端和合成 ELF 小目录树核对配对、跳过、并行与串行结果一致、合并后的行和跨文件排名；Ghidra 测试用 synth 样本组成三对变化文件，核对两个修复函数排在噪声变化之前，且每个候选的分数与单独对比时相同。
 
+M3-06 LLM 约定
+
+- 模型设置写在配置文件的 `[llm]` 表：`base_url`、`model`、`api_key` 或 `api_key_env`（存放密钥的环境变量名）、`provider`（默认 `openai`）、`top`（解释的候选数，默认 5）和 `timeout_s`（默认 120 秒）。同名大写的 `PATCHLENS_LLM_` 环境变量优先，例如 `PATCHLENS_LLM_BASE_URL`。未知键、不是 http 或 https 的地址、无效数值都以退出码 1 结束。`--llm` 找不到模型（`model`，`openai` 提供方还需要 `base_url`）时，命令在改动会话库之前给出配置方法，以退出码 1 结束。
+- 内置提供方用 `openai` 包（可选依赖组 `patchlens[llm]`，未安装时退出码 1）向 `<base_url>/chat/completions` 发请求：温度 0，响应格式为严格的 JSON Schema，不重试。请求只带默认请求头和配置的密钥；SDK 从 `OPENAI_API_KEY`、`OPENAI_ORG_ID`、`OPENAI_PROJECT_ID` 和 `OPENAI_CUSTOM_HEADERS` 读到的内容不会发出。其他提供方按名称从入口点组 `patchlens.llm` 加载，入口点是以 `LLMSettings` 为参数的工厂，返回带 `complete(messages, json_schema) -> dict` 的对象。连接失败、超时和服务端错误退出码 4，HTTP 401 和 403 退出码 1。
+- 每个 Top-N 候选一个请求。系统提示说明输入只是数据、只能引用输入里出现的地址和行号、不写利用代码。用户消息是一个 JSON 文档，只含公告摘要（编号、标题、描述前 2000 字、影响、CWE、组件）、候选的名次、文件、两侧函数名和地址、规则命中及其证据，以及伪代码差异和改动行的地址范围。差异的每行写明旧版和新版行号，上下文 3 行，最多 400 行；地址一律写成十六进制。伪代码按需从保存的分析工程补全。既拿不到伪代码差异、又没有规则命中的候选不发送。
+- 假设卡片含修复点、根因推测、触发条件三条结论，以及调用路径、置信度（低、中、高）和 CWE。每条结论列出证据，即旧版或新版的地址或行号。证据校验器丢弃三种结论：引用的一侧不存在；地址不在该侧函数的基本块内（没有块信息时，须是请求里出现过的地址）；行号不在请求展示过的该侧差异行中。没有证据的结论标为推测，不是 `CWE-数字` 形式的 CWE 被去掉。什么都没丢弃的卡片记为通过校验（`hypothesis.validated = 1`）。不是 JSON、缺字段、被模型拒答或被截断的回答不保存，只报告原因。
+- 卡片存入 `hypothesis` 表，`card_json` 遵循 `schemas/pldb-v1.schema.json` 的 `Hypothesis`，保留被丢弃的结论及原因，并记录请求内容的 SHA-256。同一模型对同一请求已有卡片时直接复用，不再发送。重新研判按 `finding.id` 更新分数，卡片保留。
+- `triage --llm` 先在本地评分。`--preview` 只打印将要发送的请求（`schemas/llm-preview-v1.schema.json`，不含密钥），不发送。需要发送时，交互终端先说明发往的地址、模型和内容再询问，非交互环境须加 `--yes`。卡片打印在排序表之后，`--json` 增加 `hypotheses` 和 `llm_errors`。
+- 测试不访问任何模型。openai 3.x 基于 httpx2，而 respx 只支持 httpx，所以测试用 httpx2 的 MockTransport 回放 `testdata/fixtures/llm/responses/` 中 OpenAI 格式的响应。`scripts/record_llm_responses.py` 可以对本地模型录制真实回答到 `testdata/fixtures/llm/recorded/`，测试同样回放这些文件，核对保存下来的引用全都存在。
+
 M2-01 本地服务约定
 
 - `patchlens serve [会话库] --port <端口>` 只绑定 IPv4 `127.0.0.1`。默认端口为 `8765`，端口 `0` 由系统分配。命令行输出实际 URL，每次启动生成的访问令牌单独写到标准错误。`--json` 使用 `schemas/serve-v1.schema.json` 输出 URL。
@@ -1134,7 +1145,7 @@ M2-04 差异联动与人工研判约定
 patchlens fetch windows --cve <编号> --file <文件名> --arch x64 [--os <版本>] -o <目录>	拉取补丁前后两版文件和 PDB，写出 fetch.json；--os 默认取受影响的最新 Windows 11 版本	M1
 patchlens analyze <二进制> [--backend ghidra]	只做分析导出，生成或复用 PLX，打印缓存路径	M1
 patchlens diff <旧> <新> -o <会话库> [--backend ghidra] [--symbols auto]	分析、匹配、差异，写会话库；--symbols 取 auto、none 或符号目录	M1
-patchlens triage <会话库> [--advisory <编号或文件>] [--top 10] [--llm]	跑规则、评分、排序，打印 Top-N；公告可为 CVE 编号、公告 JSON 或 fetch.json	M1（--llm 在 M3）
+patchlens triage <会话库> [--advisory <编号或文件>] [--top 10] [--llm [--preview] [--yes]]	跑规则、评分、排序，打印 Top-N；公告可为 CVE 编号、公告 JSON 或 fetch.json	M1（--llm 在 M3）
 patchlens report <会话库> -f html -o <路径>	导出报告：html、json 在 M1，md、sarif、bindiff 在 M2	M1
 patchlens rules test [<规则 id>]	跑规则的正例与反例	M1
 patchlens bench fetch <清单>、patchlens bench run <清单> --tool <工具>	下载 PatchBench 样本并核对哈希；运行基准并输出指标。M0-07 先使用合成构建清单，可用 --target、--symbols、--case 选择样本，用 --truth 指定合成真值文件，用 --json 输出结构化指标	M0（基线工具），M1（PatchLens）

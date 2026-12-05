@@ -2,19 +2,22 @@
 
 import json
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from functools import cache
 from os import PathLike
 from pathlib import Path
-from typing import NotRequired, TypedDict
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from patchlens.advisory import Advisory
 from patchlens.errors import PatchLensError
 from patchlens.rules.model import Rule, RuleHit
 from patchlens.session._annotations import Annotation, AnnotationKind
 from patchlens.session.function_diff import FunctionDiff
+
+if TYPE_CHECKING:
+    from patchlens.llm import Explanation, Hypothesis, LLMRequest, Provider
 
 __all__ = [
     "Annotation",
@@ -116,16 +119,73 @@ class Session:
 
         `advisory` is a CVE ID, an advisory JSON file, a fetch.json manifest or an
         `Advisory`. Without one, the advisory saved by an earlier run is reused.
+        With `llm`, the configured model then explains the top candidates; read
+        the cards with `hypotheses()`. Answers that are not cards raise warnings.
         """
         from patchlens.session.triage import triage_session
 
-        return triage_session(
-            self.path,
-            advisory=advisory,
-            rules=rules,
-            llm=llm,
-            cache_dir=self.cache_dir,
+        if llm:
+            from patchlens.llm import make_provider, resolve_llm_settings
+
+            # Check the model settings before anything is written.
+            settings = resolve_llm_settings()
+            provider = make_provider(settings)
+        candidates = triage_session(
+            self.path, advisory=advisory, rules=rules, cache_dir=self.cache_dir
         )
+        if llm:
+            import warnings
+
+            from patchlens.llm import explain
+
+            for failure in explain(self, settings, provider=provider).failures:
+                warnings.warn(
+                    f"No hypothesis for match {failure.match_id}: {failure.reason}",
+                    stacklevel=2,
+                )
+        return candidates
+
+    def llm_requests(
+        self,
+        top: int | None = None,
+        *,
+        config: str | Path | Mapping[str, object] | None = None,
+    ) -> "list[LLMRequest]":
+        """Return the hypothesis requests for the top candidates without sending them.
+
+        This is the preview of what `explain` sends, apart from the API key.
+        """
+        from patchlens.llm import plan_requests, resolve_llm_settings
+
+        return plan_requests(self, resolve_llm_settings(config), top=top)
+
+    def explain(
+        self,
+        top: int | None = None,
+        *,
+        config: str | Path | Mapping[str, object] | None = None,
+        provider: "Provider | None" = None,
+    ) -> "Explanation":
+        """Ask the configured model for hypothesis cards on the top candidates.
+
+        Cards are validated and saved. A request answered by an earlier run with
+        the same model and content is not sent again.
+        """
+        from patchlens.llm import explain, plan_requests, resolve_llm_settings
+
+        settings = resolve_llm_settings(config)
+        return explain(
+            self,
+            settings,
+            requests=plan_requests(self, settings, top=top),
+            provider=provider,
+        )
+
+    def hypotheses(self, match_id: int | None = None) -> "list[Hypothesis]":
+        """Read saved hypothesis cards in ID order."""
+        from patchlens.llm import read_hypotheses
+
+        return read_hypotheses(self.path, match_id)
 
     def candidates(self, top: int = 10) -> list[Candidate]:
         """Read saved rankings, running default triage before the first query."""

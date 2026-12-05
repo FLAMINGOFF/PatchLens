@@ -69,7 +69,6 @@ def triage_session(
     *,
     advisory: str | PathLike[str] | Advisory | None = None,
     rules: _Rules = None,
-    llm: bool = False,
     limit: int = -1,
     cache_dir: Path | None = None,
     scoring: Mapping[str, float] | None = None,
@@ -78,8 +77,6 @@ def triage_session(
 
     Without an advisory, the advisory saved by an earlier triage run is reused.
     """
-    if llm:
-        raise PatchLensError("LLM triage is not available yet", exit_code=1)
     selected = _choose_rules(rules)
     chosen = (
         load_advisory(advisory, cache_dir=cache_dir) if advisory is not None else None

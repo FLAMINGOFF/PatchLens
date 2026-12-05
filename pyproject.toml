@@ -21,6 +21,9 @@ dependencies = [
     "zstandard>=0.25",
 ]
 
+[project.optional-dependencies]
+llm = ["openai>=3.63,<4"]
+
 [project.scripts]
 patchlens = "patchlens.cli:app"
 
@@ -29,6 +32,7 @@ dev = [
     "httpx2>=2,<3",
     "jsonschema>=4.26.0",
     "mypy",
+    "openai>=3.63,<4",
     "playwright>=1.57,<2",
     "pytest",
     "ruff",

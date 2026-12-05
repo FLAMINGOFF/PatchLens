@@ -94,6 +94,14 @@ On a machine with IDA Pro or Binary Ninja and its BinExport plugin, build the sy
 2. Run `patchlens fetch linux --package libcurl4 --old 7.88.1-10 --new 7.88.1-10+deb12u4 --cve CVE-2023-38545 -o work/` by hand. Confirm that `work/fetch.json` lists `dwarf` as `separate` for both `libcurl.so.4.8.0` files, and that the same command still completes with the network disconnected.
 3. Run `patchlens diff work/old/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 work/new/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 -o curl.pldb`, then `patchlens triage curl.pldb --advisory work/fetch.json`. Confirm that the analysis uses the function names from the debug files and that the SOCKS5 handshake function in `lib/socks.c` (`do_SOCKS5`), where the fix lands, is among the candidates. The development proxy blocks these sites, so this step needs a local machine. [Linux fetch conventions](design/patchlens-design.md)
 
+## M3-06 · 用本地模型录制回答 / Record answers from a local model
+
+1. 在一台机器上启动 OpenAI 兼容的本地模型服务，例如 `ollama serve` 后 `ollama pull qwen2.5-coder:14b`。在仓库里设置 `PATCHLENS_LLM_BASE_URL=http://localhost:11434/v1` 和 `PATCHLENS_LLM_MODEL=qwen2.5-coder:14b`，运行 `uv run python scripts/record_llm_responses.py testdata/fixtures/llm/recorded`。脚本用测试中的合成会话发出请求，把原始回答写成 JSON 文件。
+2. 运行 `uv run pytest tests/test_llm.py`，回放新录制的回答。检查卡片是否通过校验、哪些结论被丢弃，再把文件提交到仓库。录制文件只含模型对合成样本的回答，不含密钥。如果模型服务不支持 `json_schema` 响应格式，记下服务和版本。[LLM 约定](design/patchlens-design.md)
+
+1. Start an OpenAI-compatible local model server, for example `ollama serve` and then `ollama pull qwen2.5-coder:14b`. In the repository, set `PATCHLENS_LLM_BASE_URL=http://localhost:11434/v1` and `PATCHLENS_LLM_MODEL=qwen2.5-coder:14b`, then run `uv run python scripts/record_llm_responses.py testdata/fixtures/llm/recorded`. The script sends the requests of the synthetic test session and writes each raw answer as a JSON file.
+2. Run `uv run pytest tests/test_llm.py` to replay the new recordings. Check whether the cards pass validation and which claims were discarded, then commit the files. Recordings hold only the model's answers about synthetic samples and no keys. If the server does not support the `json_schema` response format, note the server and its version. [LLM conventions](design/patchlens-design.md)
+
 ## M3-05 · 真实固件的目录树对比 / Directory comparison of a real firmware update
 
 1. 选一个公开的路由器或摄像头固件更新（两个相邻版本，修复了一个已公开的 CVE），在装好 unblob 与 Ghidra 的机器上运行 `patchlens fetch firmware --old <旧镜像> --new <新镜像> -o fw/`，再运行 `patchlens -v diff-tree fw/old fw/new -o fw.pldb`。记录对比的文件对数、总耗时和峰值内存；内存不够时用 `-j 1` 或 `-j 2` 重试，并记下哪个值可用。

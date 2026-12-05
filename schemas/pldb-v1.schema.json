@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "PatchLens session JSON payloads v1",
-  "description": "FunctionView describes decoded function_view.view_zst. Use Config for meta.config_json, PseudocodeProjects for meta.pseudocode_projects, NoiseSummary for meta.noise_summary, Program for side.program_json, Evidence for function_match.evidence, NameList for diff_summary.calls_added and calls_removed, and NoiseTags for diff_summary.noise_tags.",
+  "description": "FunctionView describes decoded function_view.view_zst. Use Config for meta.config_json, PseudocodeProjects for meta.pseudocode_projects, NoiseSummary for meta.noise_summary, Program for side.program_json, Evidence for function_match.evidence, NameList for diff_summary.calls_added and calls_removed, NoiseTags for diff_summary.noise_tags, and Hypothesis for hypothesis.card_json.",
   "$ref": "#/$defs/FunctionView",
   "$defs": {
     "Id": {"type": "integer", "minimum": 1},
@@ -15,6 +15,63 @@
     "UnitNumber": {"type": "number", "minimum": 0, "maximum": 1},
     "NameList": {"type": "array", "items": {"type": "string"}},
     "NoiseTags": {"$ref": "#/$defs/NameList", "uniqueItems": true},
+    "Hypothesis": {
+      "description": "A model's hypothesis card after evidence validation. request_sha256 identifies the request it answers.",
+      "type": "object",
+      "required": ["schema", "request_sha256", "fix", "root_cause", "trigger", "call_path", "confidence", "cwe", "discarded"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "patchlens.hypothesis/v1"},
+        "request_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "fix": {"$ref": "#/$defs/HypothesisClaim"},
+        "root_cause": {"$ref": "#/$defs/HypothesisClaim"},
+        "trigger": {"$ref": "#/$defs/HypothesisClaim"},
+        "call_path": {"$ref": "#/$defs/NameList"},
+        "confidence": {"enum": ["low", "medium", "high"]},
+        "cwe": {"type": "array", "items": {"type": "string", "pattern": "^CWE-[1-9][0-9]*$"}, "uniqueItems": true},
+        "discarded": {
+          "description": "Claims and values the validator removed, with the reason.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["field", "text", "reason"],
+            "additionalProperties": false,
+            "properties": {
+              "field": {"enum": ["fix", "root_cause", "trigger", "cwe"]},
+              "text": {"type": "string"},
+              "reason": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      }
+    },
+    "HypothesisClaim": {
+      "description": "A claim whose citations all exist. Without evidence it is speculative. Null when the model made no such claim or the claim was discarded.",
+      "type": ["object", "null"],
+      "required": ["text", "speculative", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "text": {"type": "string", "minLength": 1},
+        "speculative": {"type": "boolean"},
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["side", "rva", "line"],
+            "additionalProperties": false,
+            "anyOf": [
+              {"properties": {"rva": {"type": "integer"}}},
+              {"properties": {"line": {"type": "integer"}}}
+            ],
+            "properties": {
+              "side": {"enum": ["old", "new"]},
+              "rva": {"type": ["integer", "null"], "minimum": 0},
+              "line": {"type": ["integer", "null"], "minimum": 1}
+            }
+          }
+        }
+      }
+    },
     "NoiseSummary": {
       "type": "object",
       "required": ["covered", "total"],

@@ -1,0 +1,23 @@
+{
+  "id": "chatcmpl-fixture-refusal",
+  "object": "chat.completion",
+  "created": 1764892800,
+  "model": "fixture-model",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "refusal": "I can't help with that."
+      },
+      "logprobs": null
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 900,
+    "completion_tokens": 180,
+    "total_tokens": 1080
+  }
+}

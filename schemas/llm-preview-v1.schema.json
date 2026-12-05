@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens model request preview v1",
+  "description": "Printed by `patchlens triage --llm --preview`. Each request is sent as a chat completion with temperature 0 and response_schema as its strict JSON schema response format. The API key never appears here.",
+  "type": "object",
+  "required": ["schema", "provider", "base_url", "model", "reused", "requests"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "patchlens.llm-preview/v1"},
+    "provider": {"type": "string", "minLength": 1},
+    "base_url": {"type": ["string", "null"], "description": "Null for a provider plugin without a base URL."},
+    "model": {"type": "string", "minLength": 1},
+    "reused": {"type": "integer", "minimum": 0, "description": "Top candidates whose identical request an earlier run already answered. They are not sent again."},
+    "requests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["match_id", "rank", "model", "messages", "response_schema"],
+        "additionalProperties": false,
+        "properties": {
+          "match_id": {"type": "integer", "minimum": 1},
+          "rank": {"type": "integer", "minimum": 1},
+          "model": {"type": "string", "minLength": 1},
+          "messages": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "type": "object",
+              "required": ["role", "content"],
+              "additionalProperties": false,
+              "properties": {
+                "role": {"enum": ["system", "user"]},
+                "content": {"type": "string", "minLength": 1}
+              }
+            }
+          },
+          "response_schema": {"type": "object"}
+        }
+      }
+    }
+  }
+}

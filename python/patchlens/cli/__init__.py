@@ -627,7 +627,28 @@ def triage(
         ),
     ] = None,
     llm: Annotated[
-        bool, typer.Option("--llm", help="Model assistance (M3). 模型辅助（M3）。")
+        bool,
+        typer.Option(
+            "--llm",
+            help="Explain the top candidates with the configured model. "
+            "用配置的模型解释排名靠前的候选。",
+        ),
+    ] = False,
+    preview: Annotated[
+        bool,
+        typer.Option(
+            "--preview",
+            help="With --llm, print the model requests and send nothing. "
+            "与 --llm 同用：只打印将发给模型的内容，不发送。",
+        ),
+    ] = False,
+    yes: Annotated[
+        bool,
+        typer.Option(
+            "--yes",
+            "-y",
+            help="With --llm, send without asking. 与 --llm 同用：不再询问，直接发送。",
+        ),
     ] = False,
     json_output: Annotated[
         bool | None, typer.Option("--json/--no-json", help="Output JSON. 输出 JSON。")
@@ -635,17 +656,74 @@ def triage(
 ) -> None:
     """Rank structural changes in a session. 对会话里的结构变化评分排序。"""
     settings = _settings(ctx, json_output=json_output)
+    chinese = settings.lang == "zh-CN"
+    if (preview or yes) and not llm:
+        _error(
+            1,
+            settings.lang,
+            "--preview and --yes need --llm / --preview 和 --yes 需要与 --llm 同用",
+        )
+        raise typer.Exit(1)
+    model = None
+    if llm:
+        from patchlens.cli import _llm
+        from patchlens.llm import (
+            explain,
+            make_provider,
+            pending_requests,
+            plan_requests,
+        )
+
+        # Check the model settings before the session changes.
+        options = ctx.find_root().obj
+        config = options.config if isinstance(options, GlobalOptions) else None
+        model = _invoke(settings, lambda: _llm.llm_settings(config, chinese))
+        provider = None if preview else _invoke(settings, lambda: make_provider(model))
     session = _invoke(
-        settings, lambda: open_session(session_path, cache_dir=settings.cache_dir)
+        settings,
+        lambda: open_session(
+            session_path,
+            cache_dir=settings.cache_dir,
+            install_dir=settings.ghidra_install_dir,
+        ),
     )
-    candidates = _invoke(settings, lambda: session.triage(advisory=advisory, llm=llm))
+    candidates = _invoke(settings, lambda: session.triage(advisory=advisory))
     visible = candidates[:top]
+    explanation = None
+    if model is not None:
+        requests = _invoke(settings, lambda: plan_requests(session, model))
+        unsent = _invoke(settings, lambda: pending_requests(session, requests))
+        if preview:
+            _llm.preview(
+                model,
+                unsent,
+                len(requests) - len(unsent),
+                json_output=settings.json_output,
+            )
+            return
+        if unsent and not yes:
+            _invoke(settings, lambda: _llm.confirm(model, unsent, chinese=chinese))
+        explanation = _invoke(
+            settings,
+            lambda: explain(
+                session,
+                model,
+                requests=requests,
+                provider=provider,
+                progress=(lambda request: _llm.progress(request, chinese))
+                if settings.verbosity > 0
+                else None,
+            ),
+        )
+        _llm.report_failures(explanation, chinese=chinese)
     if settings.json_output:
         payload = triage_payload(session, visible)
+        if explanation is not None:
+            ranks = {request.match_id: request.rank for request in requests}
+            payload.update(_llm.json_fields(explanation, ranks))
         typer.echo(json.dumps(payload, allow_nan=False, sort_keys=True))
         return
 
-    chinese = settings.lang == "zh-CN"
     columns = (
         ["名次", "分数", "函数", "规则"]
         if chinese
@@ -675,6 +753,12 @@ def triage(
         if files:
             cells.append(_printable(candidate.file or "-"))
         typer.echo("\t".join(cells))
+    if explanation is not None:
+        _llm.print_cards(
+            explanation,
+            {candidate.match_id: candidate for candidate in candidates},
+            chinese=chinese,
+        )
 
 
 def _printable(text: str) -> str:

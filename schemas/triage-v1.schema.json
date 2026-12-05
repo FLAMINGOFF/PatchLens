@@ -11,6 +11,25 @@
     "candidates": { "type": "array", "items": { "$ref": "#/$defs/candidate" } },
     "summary": { "$ref": "#/$defs/summary" },
     "advisory": { "type": "string" },
+    "hypotheses": {
+      "description": "Hypothesis cards from `triage --llm`, in rank order.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/hypothesis" }
+    },
+    "llm_errors": {
+      "description": "Candidates whose model answer was not a usable card. Nothing was saved for them.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["match_id", "rank", "reason"],
+        "properties": {
+          "match_id": { "type": "integer", "minimum": 1 },
+          "rank": { "type": "integer", "minimum": 1 },
+          "reason": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "annotations": {
       "type": "array",
       "items": {
@@ -27,6 +46,60 @@
   },
   "$defs": {
     "count": { "type": "integer", "minimum": 0 },
+    "hypothesis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "match_id", "rank", "model", "created_at", "validated", "fix", "root_cause", "trigger", "call_path", "confidence", "cwe", "discarded"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "match_id": { "type": "integer", "minimum": 1 },
+        "rank": { "type": "integer", "minimum": 1 },
+        "model": { "type": "string", "minLength": 1 },
+        "created_at": { "type": "string", "minLength": 1 },
+        "validated": { "type": "boolean", "description": "True when the validator discarded nothing." },
+        "fix": { "$ref": "#/$defs/claim" },
+        "root_cause": { "$ref": "#/$defs/claim" },
+        "trigger": { "$ref": "#/$defs/claim" },
+        "call_path": { "type": "array", "items": { "type": "string" } },
+        "confidence": { "enum": ["low", "medium", "high"] },
+        "cwe": { "type": "array", "items": { "type": "string", "pattern": "^CWE-[1-9][0-9]*$" }, "uniqueItems": true },
+        "discarded": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["field", "text", "reason"],
+            "properties": {
+              "field": { "enum": ["fix", "root_cause", "trigger", "cwe"] },
+              "text": { "type": "string" },
+              "reason": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "claim": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["text", "speculative", "evidence"],
+      "properties": {
+        "text": { "type": "string", "minLength": 1 },
+        "speculative": { "type": "boolean", "description": "True when the claim cites no evidence." },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["side", "rva", "line"],
+            "properties": {
+              "side": { "enum": ["old", "new"] },
+              "rva": { "type": ["integer", "null"], "minimum": 0 },
+              "line": { "type": ["integer", "null"], "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
     "noise_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
     "summary": {
       "type": "object",

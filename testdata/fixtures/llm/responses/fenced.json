@@ -1,0 +1,22 @@
+{
+  "id": "chatcmpl-fixture-fenced",
+  "object": "chat.completion",
+  "created": 1764892800,
+  "model": "fixture-model",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {
+        "role": "assistant",
+        "content": "```json\n{\n  \"fix\": {\n    \"text\": \"The new version returns -1 when len is greater than 0x20, before it copies the value.\",\n    \"evidence\": [\n      {\n        \"side\": \"new\",\n        \"rva\": \"0x1183\",\n        \"line\": 3\n      },\n      {\n        \"side\": \"new\",\n        \"rva\": \"0x1190\",\n        \"line\": 4\n      }\n    ]\n  },\n  \"root_cause\": {\n    \"text\": \"The old version passes len to copy_value without an upper bound.\",\n    \"evidence\": [\n      {\n        \"side\": \"old\",\n        \"rva\": \"0x1180\",\n        \"line\": 3\n      }\n    ]\n  },\n  \"trigger\": {\n    \"text\": \"A caller passes a length greater than 32.\",\n    \"evidence\": []\n  },\n  \"call_path\": [],\n  \"confidence\": \"medium\",\n  \"cwe\": [\n    \"CWE-787\"\n  ]\n}\n```"
+      },
+      "logprobs": null
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 900,
+    "completion_tokens": 180,
+    "total_tokens": 1080
+  }
+}

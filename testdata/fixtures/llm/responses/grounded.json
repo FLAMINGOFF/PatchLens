@@ -1,0 +1,22 @@
+{
+  "id": "chatcmpl-fixture-grounded",
+  "object": "chat.completion",
+  "created": 1764892800,
+  "model": "fixture-model",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {
+        "role": "assistant",
+        "content": "{\"fix\": {\"text\": \"The new version returns -1 when len is greater than 0x20, before it copies the value.\", \"evidence\": [{\"side\": \"new\", \"rva\": \"0x1183\", \"line\": 3}, {\"side\": \"new\", \"rva\": \"0x1190\", \"line\": 4}]}, \"root_cause\": {\"text\": \"The old version passes len to copy_value without an upper bound.\", \"evidence\": [{\"side\": \"old\", \"rva\": \"0x1180\", \"line\": 3}]}, \"trigger\": {\"text\": \"A caller passes a length greater than 32.\", \"evidence\": []}, \"call_path\": [], \"confidence\": \"medium\", \"cwe\": [\"CWE-787\"]}"
+      },
+      "logprobs": null
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 900,
+    "completion_tokens": 180,
+    "total_tokens": 1080
+  }
+}
