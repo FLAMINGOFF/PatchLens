@@ -1,0 +1,33 @@
+# Fictional entries for offline validator tests.
+schema_version: 0
+samples:
+  - id: CVE-2099-0001
+    platform: windows
+    component: fixture.sys
+    arch: x64
+    os: Synthetic Windows
+    old:
+      kb: KB0000001
+      version: "1.0"
+      sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+    new:
+      kb: KB0000002
+      version: "1.1"
+      sha256: FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+    truth:
+      fixed_functions: [fixture_work]
+      sources: ["https://example.invalid/fixture"]
+      labeled_by: [Review A, Review B]
+    negative: false
+  - id: control-fixture
+    platform: linux
+    component: fixture
+    arch: aarch64
+    old:
+      version: "1.0"
+      sha256: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+    new:
+      version: "1.1"
+      sha256: dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    truth: null
+    negative: true

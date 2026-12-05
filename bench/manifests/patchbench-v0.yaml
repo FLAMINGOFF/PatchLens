@@ -1,0 +1,708 @@
+# PatchBench v0 manifest — DRAFT (Claude, 2026-12-04). Ground truth NOT yet reviewed by humans.
+# PatchBench v0 清单草稿。真值尚未经人工复核：labeled_by 里的 draft:claude 和 pending:human-reviewer 是占位，
+# 两名标注人核对后必须替换成真实姓名，才算完成标注（bench run 需加 --allow-unreviewed 才会使用未复核的条目）。
+# old/new 的 KB、版本、SHA-256 取自 Winbindex 数据（x64，machineType 0x8664）；下载地址写在每条注释里。
+# 旧版取修复月份之前最近一次累积更新（多为上月第四周的非安全预览版），新版取修复当天的安全更新。
+schema_version: 0
+samples:
+  # CVE-2020-0601 | 漏洞类型: CryptoAPI 证书链校验绕过（ECC 参数伪造） | 置信度: 高
+  # 依据: Trend Micro 用 BinDiff 对比 crypt32.dll 10.0.18362.476 与 .592，版本与本条完全一致；ChainComparePublicKeyParametersAndBytes 是补丁新增函数，匹配时会落在 added 集合。
+  # old 下载: https://msdl.microsoft.com/download/symbols/crypt32.dll/080D7530149000/crypt32.dll  (2019-12-10)
+  # new 下载: https://msdl.microsoft.com/download/symbols/crypt32.dll/0E128CC8149000/crypt32.dll  (2020-01-14)
+  - id: CVE-2020-0601
+    platform: windows
+    component: crypt32.dll
+    arch: x64
+    os: "Windows 10 1903 (build 18362)"
+    old:
+      kb: KB4530684
+      version: "10.0.18362.476"
+      sha256: 1e66821f8e587f75d0f1b44c0c82ec2ba764ceb074ab8497e9a9a1b83b314b63
+    new:
+      kb: KB4528760
+      version: "10.0.18362.592"
+      sha256: e832e3a58b542e15a169b1545ce82451ace19bd361fd81764383048528f9b540
+    truth:
+      fixed_functions: ["ChainGetSubjectStatus", "ChainComparePublicKeyParametersAndBytes"]
+      sources:
+        - https://www.trendmicro.com/en/research/20/b/an-in-depth-technical-analysis-of-curveball-cve-2020-0601.html
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2020-0796 | 漏洞类型: 整数溢出导致堆溢出（SMBv3 压缩） | 置信度: 高
+  # 依据: 带外更新 KB4551762（2020-03-12）。文章指出补丁版在该函数里改用 RtlULongAdd 做加法检查。
+  # old 下载: https://msdl.microsoft.com/download/symbols/srv2.sys/BD56ACC9c5000/srv2.sys  (2020-03-10)
+  # new 下载: https://msdl.microsoft.com/download/symbols/srv2.sys/E6CC385Cc5000/srv2.sys  (2020-03-12)
+  - id: CVE-2020-0796
+    platform: windows
+    component: srv2.sys
+    arch: x64
+    os: "Windows 10 1903 (build 18362)"
+    old:
+      kb: KB4540673
+      version: "10.0.18362.719"
+      sha256: ade10ad5a53aed032d69a0cbeffa2935f6899e947350c0e4b0c2eb343d7e2a7f
+    new:
+      kb: KB4551762
+      version: "10.0.18362.720"
+      sha256: 6d61c45d0db43917bc521e0fa459d97f0dbb7f73ead2c4eb5f7ecd23e9e21735
+    truth:
+      fixed_functions: ["Srv2DecompressData"]
+      sources:
+        - https://www.mcafee.com/blogs/other-blogs/mcafee-labs/smbghost-analysis-of-cve-2020-0796/
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2020-17087 | 漏洞类型: 16 位整数截断导致池溢出 | 置信度: 中
+  # 依据: Project Zero RCA 写明漏洞在该函数，Patch analysis 一栏为 N/A；修复位置按漏洞函数推定，需人工 diff 确认。
+  # old 下载: https://msdl.microsoft.com/download/symbols/cng.sys/2482C10Cb7000/cng.sys  (2020-10-29)
+  # new 下载: https://msdl.microsoft.com/download/symbols/cng.sys/DE0297C1b7000/cng.sys  (2020-11-10)
+  - id: CVE-2020-17087
+    platform: windows
+    component: cng.sys
+    arch: x64
+    os: "Windows 10 2004 (build 19041)"
+    old:
+      kb: KB4580364
+      version: "10.0.19041.264"
+      sha256: 1e04297ccd58eae1b154e0c1c70bc679a6a6fb2d4af4e584be1a4fcd9709bbdc
+    new:
+      kb: KB4586781
+      version: "10.0.19041.630"
+      sha256: 4a03afbf6f9a81fbff61d2ac0058ebba6397dbea9af585048026210b211ddb1e
+    truth:
+      fixed_functions: ["CfgAdtpFormatPropertyBlock"]
+      sources:
+        - https://googleprojectzero.github.io/0days-in-the-wild/0day-RCAs/2020/CVE-2020-17087.md
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2021-1732 | 漏洞类型: 回调期间窗口标志不同步（类型混淆） | 置信度: 中
+  # 依据: RCA 描述 xxxCreateWindowEx 在 xxxClientAllocWindowClassExtraBytes 回调后未复核标志；补丁位置未在 RCA 写明，按漏洞函数推定。
+  # old 下载: https://msdl.microsoft.com/download/symbols/win32kfull.sys/27E17E133b5000/win32kfull.sys  (2021-02-02)
+  # new 下载: https://msdl.microsoft.com/download/symbols/win32kfull.sys/925B54A03b5000/win32kfull.sys  (2021-02-09)
+  - id: CVE-2021-1732
+    platform: windows
+    component: win32kfull.sys
+    arch: x64
+    os: "Windows 10 2004 (build 19041)"
+    old:
+      kb: KB4598291
+      version: "10.0.19041.789"
+      sha256: add3ff4f2bafc8dc500dfaaf0978bd4c05031c69c3f44cf5da692995d264ed06
+    new:
+      kb: KB4601319
+      version: "10.0.19041.804"
+      sha256: bf284dc7ab101a33bf85a410e99a138d42dd9c4d157223f03faec278861fa43d
+    truth:
+      fixed_functions: ["xxxCreateWindowEx"]
+      sources:
+        - https://googleprojectzero.github.io/0days-in-the-wild/0day-RCAs/2021/CVE-2021-1732.md
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2021-24086 | 漏洞类型: 整数截断导致空指针解引用（IPv6 分片重组） | 置信度: 高
+  # 依据: 同月 tcpip.sys 还修了 CVE-2021-24074 和 CVE-2021-24094，diff 中会有其他安全改动。
+  # old 下载: https://msdl.microsoft.com/download/symbols/tcpip.sys/9503E2DE2eb000/tcpip.sys  (2021-02-02)
+  # new 下载: https://msdl.microsoft.com/download/symbols/tcpip.sys/8CA873CB2eb000/tcpip.sys  (2021-02-09)
+  - id: CVE-2021-24086
+    platform: windows
+    component: tcpip.sys
+    arch: x64
+    os: "Windows 10 2004 (build 19041)"
+    old:
+      kb: KB4598291
+      version: "10.0.19041.662"
+      sha256: 0a3d964e321ad75c3b2e6fa3fdbc752b93d58815d80d12879499732056b671ef
+    new:
+      kb: KB4601319
+      version: "10.0.19041.804"
+      sha256: ec821f62c9ca0fc9d8dff8a6af8ff9dbc7bbc6b496f436c1d642742d7ffd012c
+    truth:
+      fixed_functions: ["Ipv6pReassembleDatagram"]
+      sources:
+        - https://doar-e.github.io/blog/2021/04/15/reverse-engineering-tcpipsys-mechanics-of-a-packet-of-the-death-cve-2021-24086
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2021-31166 | 漏洞类型: 释放后使用（Accept-Encoding 解析） | 置信度: 中
+  # 依据: 公开资料只写漏洞函数，修复位置按漏洞函数推定。
+  # old 下载: https://msdl.microsoft.com/download/symbols/http.sys/6AA12203188000/http.sys  (2021-04-28)
+  # new 下载: https://msdl.microsoft.com/download/symbols/http.sys/102555E2188000/http.sys  (2021-05-11)
+  - id: CVE-2021-31166
+    platform: windows
+    component: http.sys
+    arch: x64
+    os: "Windows 10 2004 (build 19041)"
+    old:
+      kb: KB5001391
+      version: "10.0.19041.964"
+      sha256: 9b9e47cdcd970b12c140493d4053cfae596e108da323918f38619302a9e8b7ee
+    new:
+      kb: KB5003173
+      version: "10.0.19041.985"
+      sha256: 5d3bfd551033cd2d72cb77600e4e1e265a8955cb3d9018e4df9b41a91c398cb1
+    truth:
+      fixed_functions: ["UlpParseContentCoding"]
+      sources:
+        - https://github.com/0vercl0k/CVE-2021-31166
+        - https://thezdi.com/blog/2021/5/17/cve-2021-31166-a-wormable-code-execution-bug-in-httpsys
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2021-31956 | 漏洞类型: 整数下溢导致分页池溢出（NTFS 扩展属性） | 置信度: 中
+  # 依据: NCC 文章只写漏洞函数，没有补丁 diff；修复位置按漏洞函数推定。
+  # old 下载: https://msdl.microsoft.com/download/symbols/ntfs.sys/C2DF7DB32d9000/ntfs.sys  (2021-05-25)
+  # new 下载: https://msdl.microsoft.com/download/symbols/ntfs.sys/A94820BA2d9000/ntfs.sys  (2021-06-08)
+  - id: CVE-2021-31956
+    platform: windows
+    component: ntfs.sys
+    arch: x64
+    os: "Windows 10 2004 (build 19041)"
+    old:
+      kb: KB5003214
+      version: "10.0.19041.1023"
+      sha256: 811e695eb7d42e650add3219e47b781c5e4be582e7d72364e97d8cfadccf66ac
+    new:
+      kb: KB5003637
+      version: "10.0.19041.1052"
+      sha256: d4d470cf9e02893bedbe0636b796a3d51499b8f937690c9a75c5bd71e34748a0
+    truth:
+      fixed_functions: ["NtfsQueryEaUserEaList"]
+      sources:
+        - https://www.nccgroup.com/research/cve-2021-31956-exploiting-the-windows-kernel-ntfs-with-wnf-part-1/
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2021-33742 | 漏洞类型: 越界写（MSHTML 文本树） | 置信度: 高
+  # 依据: RCA 的 Patch analysis 写明补丁在该函数加了 release assert。注意 mshtml.dll 很大（约 20MB+）。
+  # old 下载: https://msdl.microsoft.com/download/symbols/mshtml.dll/D85875581677000/mshtml.dll  (2021-05-25)
+  # new 下载: https://msdl.microsoft.com/download/symbols/mshtml.dll/E4B21E821677000/mshtml.dll  (2021-06-08)
+  - id: CVE-2021-33742
+    platform: windows
+    component: mshtml.dll
+    arch: x64
+    os: "Windows 10 2004 (build 19041)"
+    old:
+      kb: KB5003214
+      version: "11.00.19041.1023"
+      sha256: 9c7ae6d1f2f61dffce343d57c6e383fd87ce5a53c1a5363d3511a1e009e809f9
+    new:
+      kb: KB5003637
+      version: "11.00.19041.1052"
+      sha256: 17b1cecb6366773ce7521c003d3d4d710c345cc26cadaa1c0872256519c22d60
+    truth:
+      fixed_functions: ["Tree::TreeWriter::NewTextPosInternal"]
+      sources:
+        - https://googleprojectzero.github.io/0days-in-the-wild/0day-RCAs/2021/CVE-2021-33742.md
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2022-21882 | 漏洞类型: win32k 对象类型混淆 | 置信度: 高
+  # 依据: RCA 的 Patch analysis 写明补丁在该函数结束前检查 ConsoleWindow 标志。
+  # old 下载: https://msdl.microsoft.com/download/symbols/win32kfull.sys/9944AF703b2000/win32kfull.sys  (2021-12-14)
+  # new 下载: https://msdl.microsoft.com/download/symbols/win32kfull.sys/74271A113b2000/win32kfull.sys  (2022-01-11)
+  - id: CVE-2022-21882
+    platform: windows
+    component: win32kfull.sys
+    arch: x64
+    os: "Windows 11 21H2 (build 22000)"
+    old:
+      kb: KB5008215
+      version: "10.0.22000.348"
+      sha256: e53b1a9c2d427bff31b7a13c1decdd7145f66eb4ab6e0a5c68df6fc1d5aea7a4
+    new:
+      kb: KB5009566
+      version: "10.0.22000.434"
+      sha256: dcea543517d0af043f94260cddc3a245dff2d1074b43a2c1cdb8ad3801f28b7e
+    truth:
+      fixed_functions: ["xxxClientAllocWindowClassExtraBytes"]
+      sources:
+        - https://googleprojectzero.github.io/0days-in-the-wild/0day-RCAs/2022/CVE-2022-21882.md
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2022-24521 | 漏洞类型: 逻辑错误（缺少间接调用校验）导致越界写 | 置信度: 高
+  # 依据: RCA 写明 8 个函数改动、2 个新增，安全逻辑加在 LoadContainerQ。
+  # old 下载: https://msdl.microsoft.com/download/symbols/clfs.sys/A830EE166c000/clfs.sys  (2022-03-28)
+  # new 下载: https://msdl.microsoft.com/download/symbols/clfs.sys/74E098006c000/clfs.sys  (2022-04-12)
+  - id: CVE-2022-24521
+    platform: windows
+    component: clfs.sys
+    arch: x64
+    os: "Windows 11 21H2 (build 22000)"
+    old:
+      kb: KB5011563
+      version: "10.0.22000.556"
+      sha256: 50eacccfd8a892300cc233498c0bb9eed6c812bc82063ff61d129282e10d3335
+    new:
+      kb: KB5012592
+      version: "10.0.22000.613"
+      sha256: f496bd93ad102744ad7c10e85596c69a67abf6d18714615a90638ef59c080924
+    truth:
+      fixed_functions: ["CClfsBaseFilePersisted::LoadContainerQ"]
+      sources:
+        - https://googleprojectzero.github.io/0days-in-the-wild/0day-RCAs/2022/CVE-2022-24521.md
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2022-26809 | 漏洞类型: 整数溢出导致堆溢出（RPC 运行时） | 置信度: 中
+  # 依据: 该分析认定主修复在 ProcessBindAckOrNak（整数下溢），另两处是整数溢出检查；它比较的是 19041 与 22000 两个不同系统版本，不是同版本补丁 diff。后两个函数的类名前缀是按惯例补的，需用 PDB 核对。
+  # old 下载: https://msdl.microsoft.com/download/symbols/rpcrt4.dll/7FF0EC4A120000/rpcrt4.dll  (2022-03-28)
+  # new 下载: https://msdl.microsoft.com/download/symbols/rpcrt4.dll/E2E7587B120000/rpcrt4.dll  (2022-04-12)
+  - id: CVE-2022-26809
+    platform: windows
+    component: rpcrt4.dll
+    arch: x64
+    os: "Windows 11 21H2 (build 22000)"
+    old:
+      kb: KB5011563
+      version: "10.0.22000.434"
+      sha256: dbfe89e7ccffe480b5b857ab8aea288055f6b0f7b4726dacadcbd38b110b9de2
+    new:
+      kb: KB5012592
+      version: "10.0.22000.613"
+      sha256: fef5e24bdbb7f897fda4b049e09107ab09f50bb11544adce6ac29ad84303ec32
+    truth:
+      fixed_functions: ["OSF_CASSOCIATION::ProcessBindAckOrNak", "OSF_CCALL::ProcessReceivedPDU", "OSF_SCALL::GetCoalescedBuffer"]
+      sources:
+        - https://fuzzy-octo-invention.pages.dev/cve-2022-26809
+        - https://akamai.com/blog/security/critical-remote-code-execution-vulnerabilities-windows-rpc-runtime
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2022-34718 | 漏洞类型: 越界写（IPsec ESP + IPv6 分片，EvilESP） | 置信度: 高
+  # 依据: X-Force BinDiff 结论：补丁只改了这两个函数。
+  # old 下载: https://msdl.microsoft.com/download/symbols/tcpip.sys/3FBDD4D3316000/tcpip.sys  (2022-08-25)
+  # new 下载: https://msdl.microsoft.com/download/symbols/tcpip.sys/413972C5316000/tcpip.sys  (2022-09-13)
+  - id: CVE-2022-34718
+    platform: windows
+    component: tcpip.sys
+    arch: x64
+    os: "Windows 11 21H2 (build 22000)"
+    old:
+      kb: KB5016691
+      version: "10.0.22000.918"
+      sha256: 0f94dfd6496dbbd2a9712a68a8a7c67153cc90a588a80b5978b3bf1fb973da49
+    new:
+      kb: KB5017328
+      version: "10.0.22000.978"
+      sha256: 0bf237f4f99142cb3e794ce9620fde75f0f333a6cedb4e2c7369b6044168208c
+    truth:
+      fixed_functions: ["IppReceiveEsp", "Ipv6pReassembleDatagram"]
+      sources:
+        - https://www.ibm.com/think/x-force/dissecting-exploiting-tcp-ip-rce-vulnerability-evilesp
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2022-37969 | 漏洞类型: 越界写（BLF 符号区 cbSymbolZone 校验缺失） | 置信度: 低
+  # 依据: Zscaler 第一部分只指出漏洞在 AllocSymbol 一带（SignaturesOffset / cbSymbolZone 缺少严格边界检查），没写补丁落在哪个函数；调试环境 clfs.sys 10.0.22000.918 与本条旧版一致。必须人工 diff 定真值。
+  # old 下载: https://msdl.microsoft.com/download/symbols/clfs.sys/173044FC6c000/clfs.sys  (2022-08-25)
+  # new 下载: https://msdl.microsoft.com/download/symbols/clfs.sys/FD40E0C76d000/clfs.sys  (2022-09-13)
+  - id: CVE-2022-37969
+    platform: windows
+    component: clfs.sys
+    arch: x64
+    os: "Windows 11 21H2 (build 22000)"
+    old:
+      kb: KB5016691
+      version: "10.0.22000.918"
+      sha256: 5d712d3fad791bdc67502ed7c6586ca39d12ae26c7b245c36effec92e3cda08e
+    new:
+      kb: KB5017328
+      version: "10.0.22000.978"
+      sha256: 3e527d1ad310cb3c4946965ea991915c5fa7c03ab7a0f56da4ae83ca579d4c9f
+    truth:
+      fixed_functions: ["CClfsBaseFilePersisted::AllocSymbol"]
+      sources:
+        - https://www.zscaler.com/blogs/security-research/technical-analysis-zero-day-vulnerability-cve-2022-37969-part-1-root-cause
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2023-21768 | 漏洞类型: 缺少 PreviousMode 检查导致任意写 | 置信度: 高
+  # 依据: X-Force BinDiff 10.0.22621.608 对 .1105，与本条版本完全一致：只有一个函数改动。
+  # old 下载: https://msdl.microsoft.com/download/symbols/afd.sys/0C5C6994a8000/afd.sys  (2022-12-13)
+  # new 下载: https://msdl.microsoft.com/download/symbols/afd.sys/DE5438E9a8000/afd.sys  (2023-01-10)
+  - id: CVE-2023-21768
+    platform: windows
+    component: afd.sys
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5021255
+      version: "10.0.22621.608"
+      sha256: 95fd266cc454177901cb58f4d30417c4a7caf29be62bb8649e5b8fca58823600
+    new:
+      kb: KB5022303
+      version: "10.0.22621.1105"
+      sha256: ebf6be42d39fd5d9361afa43479f883ff8eba97d72f313ece289f78cb51c22f2
+    truth:
+      fixed_functions: ["AfdNotifyRemoveIoCompletion"]
+      sources:
+        - https://www.ibm.com/think/x-force/patch-tuesday-exploit-wednesday-pwning-windows-ancillary-function-driver-winsock
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2023-28252 | 漏洞类型: 越界读写（BLF 元数据校验） | 置信度: 高
+  # 依据: RCA 写明在这两个函数加了 BLF 格式校验。
+  # old 下载: https://msdl.microsoft.com/download/symbols/clfs.sys/6C587D426e000/clfs.sys  (2023-03-28)
+  # new 下载: https://msdl.microsoft.com/download/symbols/clfs.sys/3C6BEA4C6f000/clfs.sys  (2023-04-11)
+  - id: CVE-2023-28252
+    platform: windows
+    component: clfs.sys
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5023778
+      version: "10.0.22621.1265"
+      sha256: 825d52fc2a09eca754ae20949cf9bca96a68d034219a8fdc2814c117cb17ca55
+    new:
+      kb: KB5025239
+      version: "10.0.22621.1555"
+      sha256: 17212f6c01ee639d1f457cc1f522c5f51ac7c38cee37d39c396c533eaab6ab3b
+    truth:
+      fixed_functions: ["CClfsBaseFilePersisted::WriteMetadataBlock", "CClfsBaseFile::GetControlRecord"]
+      sources:
+        - https://googleprojectzero.github.io/0days-in-the-wild/0day-RCAs/2023/CVE-2023-28252.md
+        - https://securelist.com/windows-clfs-exploits-ransomware-cve-2023-28252/111601/
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2023-29360 | 漏洞类型: 逻辑漏洞：MDL 用 KernelMode 探测用户地址 | 置信度: 高
+  # 依据: 文章 diff 结论：只有 FsAllocAndLockMdl 改动（MmProbeAndLockPages 的 AccessMode 改为 UserMode）。
+  # old 下载: https://msdl.microsoft.com/download/symbols/mskssrv.sys/3052DF0810000/mskssrv.sys  (2023-05-23)
+  # new 下载: https://msdl.microsoft.com/download/symbols/mskssrv.sys/B5FF283810000/mskssrv.sys  (2023-06-13)
+  - id: CVE-2023-29360
+    platform: windows
+    component: mskssrv.sys
+    arch: x64
+    os: "Windows 11 21H2 (build 22000)"
+    old:
+      kb: KB5026436
+      version: "10.0.22000.1042"
+      sha256: 7d2592937002c6060369ec5d6e0919b7a65467641938fdf124a51a2331ba09cb
+    new:
+      kb: KB5027223
+      version: "10.0.22000.2057"
+      sha256: 8ceaff8201fa365273319e4e23e5e9968082a083bd15ace2bf240afc9300b51c
+    truth:
+      fixed_functions: ["FsAllocAndLockMdl"]
+      sources:
+        - https://big5-sec.github.io/posts/CVE-2023-29360-analysis
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2023-36802 | 漏洞类型: 类型混淆（FSRendezvousServer 对象类型未校验） | 置信度: 高
+  # 依据: 补丁版把该函数改名为 FSRendezvousServer::FindStreamObject。真值写旧名；评测时应按匹配对认定，新旧名都算命中。
+  # old 下载: https://msdl.microsoft.com/download/symbols/mskssrv.sys/FDF373D112000/mskssrv.sys  (2023-08-22)
+  # new 下载: https://msdl.microsoft.com/download/symbols/mskssrv.sys/A7C0150E12000/mskssrv.sys  (2023-09-12)
+  - id: CVE-2023-36802
+    platform: windows
+    component: mskssrv.sys
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5029351
+      version: "10.0.22621.1848"
+      sha256: 2c5a39b54c16d1ff52b728a77d9dbe9f3c126e854b3299d2b106f0b2fffddfac
+    new:
+      kb: KB5030219
+      version: "10.0.22621.2283"
+      sha256: 7fb900b0ce4c326cf4c8fad4b08b0b2a7cc309509db435b9a70ad3827f4313cf
+    truth:
+      fixed_functions: ["FSRendezvousServer::FindObject"]
+      sources:
+        - https://googleprojectzero.github.io/0days-in-the-wild/0day-RCAs/2023/CVE-2023-36802.md
+        - https://www.ibm.com/think/x-force/critically-close-to-zero-day-exploiting-microsoft-kernel-streaming-service
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2024-21338 | 漏洞类型: IOCTL 缺少调用者模式检查（不可信回调指针） | 置信度: 中
+  # 依据: Gen Digital（Avast）写明补丁给 IOCTL 0x22A018 的处理函数加了 ExGetPreviousMode 检查，但没给函数名；AipSmartHashImageFile 来自二手资料，需用 PDB 核对该 IOCTL 的处理函数名。
+  # old 下载: https://msdl.microsoft.com/download/symbols/appid.sys/3A1540623a000/appid.sys  (2024-01-23)
+  # new 下载: https://msdl.microsoft.com/download/symbols/appid.sys/57ADA8423a000/appid.sys  (2024-02-13)
+  - id: CVE-2024-21338
+    platform: windows
+    component: appid.sys
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5034204
+      version: "10.0.22621.2506"
+      sha256: c9582ff7c6e3496a65b1c16d84992a3069b152e36b9a262414b5e2d046d172f8
+    new:
+      kb: KB5034765
+      version: "10.0.22621.3155"
+      sha256: c67935c6845c87f94bbca218da5c3930074a3142c81d006453bf0d64ce7cbe19
+    truth:
+      fixed_functions: ["AipSmartHashImageFile"]
+      sources:
+        - https://www.gendigital.com/blog/insights/research/lazarus-and-the-fudmodule-rootkit-beyond-byovd-with-an-admin-to-kernel-zero-day
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2024-30051 | 漏洞类型: 堆溢出（大小计算不一致） | 置信度: 高
+  # 依据: Core 的 BinDiff 用 10.0.22621.3447 对 .3593；本条旧版取 4 月预览版 .3527，新版一致。
+  # old 下载: https://msdl.microsoft.com/download/symbols/dwmcore.dll/B172F7BD410000/dwmcore.dll  (2024-04-23)
+  # new 下载: https://msdl.microsoft.com/download/symbols/dwmcore.dll/EBEAB23C415000/dwmcore.dll  (2024-05-14)
+  - id: CVE-2024-30051
+    platform: windows
+    component: dwmcore.dll
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5036980
+      version: "10.0.22621.3527"
+      sha256: 185c580813d23513858530d79a1e88435b882e8db0daae77518910a8c6f05d7a
+    new:
+      kb: KB5037771
+      version: "10.0.22621.3593"
+      sha256: e4f3333a592560b0b1131e25c7505eb8bd7bb6a7012ce698d901056bb389574d
+    truth:
+      fixed_functions: ["CCommandBuffer::Initialize"]
+      sources:
+        - https://www.coresecurity.com/core-labs/articles/windows-dwm-core-library-elevation-privilege-vulnerability-cve-2024-30051
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2024-30085 | 漏洞类型: 分页池堆溢出（缺少长度上限检查） | 置信度: 高
+  # 依据: STAR Labs diff 结论：该函数新增 memcpy 长度 <= 0x1000 的检查。
+  # old 下载: https://msdl.microsoft.com/download/symbols/cldflt.sys/39CA8EB98c000/cldflt.sys  (2024-05-29)
+  # new 下载: https://msdl.microsoft.com/download/symbols/cldflt.sys/5B556DF88c000/cldflt.sys  (2024-06-11)
+  - id: CVE-2024-30085
+    platform: windows
+    component: cldflt.sys
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5037853
+      version: "10.0.22621.3672"
+      sha256: fff42100bfe8870c3988f572d35c1f4d3f194a35e2e6673bdd26cbc5da78e828
+    new:
+      kb: KB5039212
+      version: "10.0.22621.3733"
+      sha256: 0b495138e1ce25decdd3a940fd584288bd219131a35b57a977aefb214503ca88
+    truth:
+      fixed_functions: ["HsmIBitmapNORMALOpen"]
+      sources:
+        - https://starlabs.sg/blog/2024/12-all-i-want-for-christmas-is-a-cve-2024-30085-exploit/
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2024-30088 | 漏洞类型: TOCTOU 双重读取导致任意写 | 置信度: 中
+  # 依据: 公开分析只写漏洞函数，补丁位置按漏洞函数推定；ntoskrnl.exe 体量大，可作性能样本。
+  # old 下载: https://msdl.microsoft.com/download/symbols/ntoskrnl.exe/CE6B5AD21047000/ntoskrnl.exe  (2024-05-29)
+  # new 下载: https://msdl.microsoft.com/download/symbols/ntoskrnl.exe/3F260E721047000/ntoskrnl.exe  (2024-06-11)
+  - id: CVE-2024-30088
+    platform: windows
+    component: ntoskrnl.exe
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5037853
+      version: "10.0.22621.3672"
+      sha256: abf6854325023ec00811fb44f6abc7a00d2af5e17171ad9a7339ca3e8d75f81d
+    new:
+      kb: KB5039212
+      version: "10.0.22621.3733"
+      sha256: d2c63f71382ab464c9b243e4f19f123fb4b44917468ddb6928a57f90fe94664a
+    truth:
+      fixed_functions: ["AuthzBasepCopyoutInternalSecurityAttributes"]
+      sources:
+        - https://openexploitresearch.blogspot.com/2024/06/battle-through-time-in-depth-analysis.html
+        - https://www.rapid7.com/db/modules/exploit/windows/local/cve_2024_30088_authz_basep/
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2024-38063 | 漏洞类型: 整数下溢导致内核内存越界（IPv6 扩展头） | 置信度: 高
+  # 依据: MalwareTech BinDiff：整个驱动只改了这一个函数（IppSendErrorList 改为 IppSendError）。
+  # old 下载: https://msdl.microsoft.com/download/symbols/tcpip.sys/7E06620032d000/tcpip.sys  (2024-07-25)
+  # new 下载: https://msdl.microsoft.com/download/symbols/tcpip.sys/B6A10FE732d000/tcpip.sys  (2024-08-13)
+  - id: CVE-2024-38063
+    platform: windows
+    component: tcpip.sys
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5040527
+      version: "10.0.22621.3958"
+      sha256: 7cfb330c436cf064755961a3ed4f304148a2af19d325ef30a91f217958de55e7
+    new:
+      kb: KB5041585
+      version: "10.0.22621.4036"
+      sha256: a97b657e0a6c89e8f49dbc59f99fa66242b6b3e20b2c90c2800b9fe33823675e
+    truth:
+      fixed_functions: ["Ipv6pProcessOptions"]
+      sources:
+        - https://www.malwaretech.com/2024/08/exploiting-CVE-2024-38063.html
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2024-38193 | 漏洞类型: 释放后使用（RIO 缓冲区引用计数竞争） | 置信度: 低
+  # 依据: 唯一来源是自动生成的 RCA（另一自动来源 KernelSight 给出不同函数），补丁还新增了 AfdRioReferenceBuffer。必须人工 diff 后再定。
+  # old 下载: https://msdl.microsoft.com/download/symbols/afd.sys/813CEDB0a8000/afd.sys  (2024-07-25)
+  # new 下载: https://msdl.microsoft.com/download/symbols/afd.sys/574B1B90a8000/afd.sys  (2024-08-13)
+  - id: CVE-2024-38193
+    platform: windows
+    component: afd.sys
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5040527
+      version: "10.0.22621.3672"
+      sha256: bbf0ea57e4a55f6a9b62ceb85dc009c9075967ed65f79a99b2989f42bca018c1
+    new:
+      kb: KB5041585
+      version: "10.0.22621.4036"
+      sha256: 7068d087fe4b0c3178659fd51ca4ce677370ce6807c148aebab7f2f7508c6eb1
+    truth:
+      fixed_functions: ["AfdRioDereferenceBuffer", "AfdRioGetAndCacheBuffer"]
+      sources:
+        - https://onlyfm252.starlabs.sg/data/patch_diffs/rca-cve-2024-38193.md
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2025-21333 | 漏洞类型: 整数溢出导致池溢出（Hyper-V VSP） | 置信度: 中
+  # 依据: 文章写明漏洞函数，补丁位置按漏洞函数推定。vkrnlintvsp.sys 只在启用 Hyper-V 的系统上加载，但文件随累积更新分发。
+  # old 下载: https://msdl.microsoft.com/download/symbols/vkrnlintvsp.sys/E544ED6E11000/vkrnlintvsp.sys  (2024-12-10)
+  # new 下载: https://msdl.microsoft.com/download/symbols/vkrnlintvsp.sys/FAD57D9212000/vkrnlintvsp.sys  (2025-01-14)
+  - id: CVE-2025-21333
+    platform: windows
+    component: vkrnlintvsp.sys
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5048685
+      version: "10.0.22621.2506"
+      sha256: 015dd1211569b6f85cc0041269f249ba5935a3da89b615b502df59ead5354bb8
+    new:
+      kb: KB5050021
+      version: "10.0.22621.4751"
+      sha256: 1a7e5cecf5d05bc9851aa9e5f1e5979617c19399e8be48d552b71d721ac38a95
+    truth:
+      fixed_functions: ["VkiRootAdjustSecurityDescriptorForVmwp"]
+      sources:
+        - https://infosecwriteups.com/cve-2025-21333-windows-heap-based-buffer-overflow-analysis-d1b597ae4bae
+        - https://www.coresecurity.com/core-labs/exploits/windows-hyper-v-nt-kernel-integration-vsp-privilege-escalation-exploit-cve-2025
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # CVE-2025-29824 | 漏洞类型: 释放后使用（CClfsLogCcb 生命周期） | 置信度: 高
+  # 依据: STAR Labs 的 ghidriff 用的正是 10.0.26100.3624 对 .3775，与本条一致；新逻辑受 WIL 特性开关控制。
+  # old 下载: https://msdl.microsoft.com/download/symbols/clfs.sys/B199B0AF86000/clfs.sys  (2025-03-27)
+  # new 下载: https://msdl.microsoft.com/download/symbols/clfs.sys/931DCBBD86000/clfs.sys  (2025-04-08)
+  - id: CVE-2025-29824
+    platform: windows
+    component: clfs.sys
+    arch: x64
+    os: "Windows 11 24H2 (build 26100)"
+    old:
+      kb: KB5053656
+      version: "10.0.26100.3624"
+      sha256: 3f6d52194ba69ac5b72aa94c81e7aafb00dc643edced2347d1420f58af98411f
+    new:
+      kb: KB5055523
+      version: "10.0.26100.3775"
+      sha256: 1236ade15a1d9549947821aec37e5d016ce10e0a88f9546ccd7b4e5dc42f53e7
+    truth:
+      fixed_functions: ["CClfsLogCcb::Cleanup", "CClfsRequest::Close"]
+      sources:
+        - https://www.starlabs.sg/blog/2025/07-my-blind-date-with-cve-2025-29824/
+        - https://onlyfm252.starlabs.sg/data/patch_diffs/clfs_sys-cve-2025-29824-ghidriff.md
+      labeled_by: ["draft:claude", "pending:human-reviewer"]
+    negative: false
+
+  # 负对照：同月 B 安全更新 KB5037771（2024-05-14）对 D 非安全预览版 KB5037853（2024-05-29）。
+  # old 下载: https://msdl.microsoft.com/download/symbols/clfs.sys/201D47EC6f000/clfs.sys
+  # new 下载: https://msdl.microsoft.com/download/symbols/clfs.sys/3BF2CEC76f000/clfs.sys
+  - id: control-clfs-kb5037853
+    platform: windows
+    component: clfs.sys
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5037771
+      version: "10.0.22621.3593"
+      sha256: e4f0de0441bfd06172889e9db8a82016993661ba02f87cf9f4bfd702a6172519
+    new:
+      kb: KB5037853
+      version: "10.0.22621.3672"
+      sha256: f9530cd2f3d2e426ae5223092a0b16cab977fcca46c6980c76932a3b5eb86be9
+    truth: null
+    negative: true
+
+  # 负对照：同月 B 安全更新 KB5029263（2023-08-08）对 D 非安全预览版 KB5029351（2023-08-22）。
+  # old 下载: https://msdl.microsoft.com/download/symbols/tcpip.sys/A855A28D32f000/tcpip.sys
+  # new 下载: https://msdl.microsoft.com/download/symbols/tcpip.sys/10FD142B32f000/tcpip.sys
+  - id: control-tcpip-kb5029351
+    platform: windows
+    component: tcpip.sys
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5029263
+      version: "10.0.22621.2070"
+      sha256: 355ab5c912093e8ea03b94eaa3de108824d892102d561aeec7611a90a01e0c87
+    new:
+      kb: KB5029351
+      version: "10.0.22621.2215"
+      sha256: d3f69bb176b00f288791ab2c6ba755e8d2ffae57a882f47dfa8707f6d476b171
+    truth: null
+    negative: true
+
+  # 负对照：同月 B 安全更新 KB5031354（2023-10-10）对 D 非安全预览版 KB5031455（2023-10-31）。
+  # old 下载: https://msdl.microsoft.com/download/symbols/afd.sys/21F6167Ba8000/afd.sys
+  # new 下载: https://msdl.microsoft.com/download/symbols/afd.sys/3E047898a8000/afd.sys
+  - id: control-afd-kb5031455
+    platform: windows
+    component: afd.sys
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5031354
+      version: "10.0.22621.2215"
+      sha256: c90347f2bb0a42612d6d107f49127dc9739f0e5730e6e53211679a3257684e79
+    new:
+      kb: KB5031455
+      version: "10.0.22621.2506"
+      sha256: 53a2bbdff961aa29957e7407b08960c656f1f52f6b6e5d2b06229f899798bd7c
+    truth: null
+    negative: true
+
+  # 负对照：同月 B 安全更新 KB5030219（2023-09-12）对 D 非安全预览版 KB5030310（2023-09-26）。
+  # old 下载: https://msdl.microsoft.com/download/symbols/ntfs.sys/AA3B1CEE336000/ntfs.sys
+  # new 下载: https://msdl.microsoft.com/download/symbols/ntfs.sys/CC774E47334000/ntfs.sys
+  - id: control-ntfs-kb5030310
+    platform: windows
+    component: ntfs.sys
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5030219
+      version: "10.0.22621.2215"
+      sha256: 06966d1cb7406e6901f11ce3b389aa78e7bef95ee5345813b42b0b9b20b67a31
+    new:
+      kb: KB5030310
+      version: "10.0.22621.2361"
+      sha256: dd3ed3aebb66e77512bb311a240c44724ade990d39c841785355ec89b0b77332
+    truth: null
+    negative: true
+
+  # 负对照：同月 B 安全更新 KB5034765（2024-02-13）对 D 非安全预览版 KB5034848（2024-02-29）。
+  # old 下载: https://msdl.microsoft.com/download/symbols/cldflt.sys/0FD750428c000/cldflt.sys
+  # new 下载: https://msdl.microsoft.com/download/symbols/cldflt.sys/629CCEE98c000/cldflt.sys
+  - id: control-cldflt-kb5034848
+    platform: windows
+    component: cldflt.sys
+    arch: x64
+    os: "Windows 11 22H2/23H2 (build 22621/22631)"
+    old:
+      kb: KB5034765
+      version: "10.0.22621.3085"
+      sha256: 57f7d74265608f66fa0b5a43420b70078dc0b2e219daa4fe5b75088112e2401e
+    new:
+      kb: KB5034848
+      version: "10.0.22621.3235"
+      sha256: a0f970ff69f39613daf23b373481cd79c48951d8ea9fdd158352a3cdfd9066f8
+    truth: null
+    negative: true

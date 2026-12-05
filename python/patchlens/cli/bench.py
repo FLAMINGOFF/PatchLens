@@ -11,6 +11,7 @@ from typing import Annotated, Any
 import typer
 
 from patchlens import _core
+from patchlens.bench import patchbench
 from patchlens.bench.comparison import compare_reports
 from patchlens.bench.gate import (
     DEFAULT_THRESHOLD,
@@ -116,8 +117,9 @@ def run(
     manifest: Annotated[
         Path,
         typer.Argument(
-            help="Synthetic manifest, or old cached PLX with --performance. "
-            "合成样本清单，或性能测试的旧版 PLX。"
+            help="Synthetic manifest (JSON), PatchBench manifest (YAML), or old "
+            "cached PLX with --performance. 合成样本清单（JSON）、PatchBench 清单"
+            "（YAML），或性能测试的旧版 PLX。"
         ),
     ],
     tool: Annotated[BenchmarkTool, typer.Option(help="Comparison tool. 比较工具。")],
@@ -167,8 +169,20 @@ def run(
             help="New cached PLX for a performance run. 性能测试的新版 PLX。",
         ),
     ] = None,
+    allow_unreviewed: Annotated[
+        bool,
+        typer.Option(
+            "--allow-unreviewed",
+            help="Measure PatchBench samples whose ground truth still has draft "
+            "reviewers. 允许使用真值尚未经两人复核的 PatchBench 样本。",
+        ),
+    ] = False,
 ) -> None:
-    """Compare generated synthetic pairs. 比较生成的合成样本对。"""
+    """Compare synthetic or PatchBench pairs. 比较合成样本或 PatchBench 样本对。
+
+    A PatchBench manifest reads the files that `bench fetch` placed in the cache.
+    使用 PatchBench 清单时，读取 bench fetch 放进缓存的文件。
+    """
     options = ctx.find_root().ensure_object(GlobalOptions)
     try:
         settings = options.resolve(json_output=json_output)
@@ -247,11 +261,18 @@ def run(
             raise typer.Exit(1) from error
         usage = LLMUsage()
     try:
-        pairs = load_synthetic_pairs(
-            manifest, truth, target=target, symbols=symbols, cases=case
-        )
+        if patchbench.is_patchbench(manifest):
+            pairs = patchbench.load_pairs(
+                patchbench.select(patchbench.load_manifest(manifest), case),
+                settings.cache_dir,
+                allow_unreviewed=allow_unreviewed,
+            )
+        else:
+            pairs = load_synthetic_pairs(
+                manifest, truth, target=target, symbols=symbols, cases=case
+            )
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        _error("Invalid synthetic inputs", "合成样本输入无效", error)
+        _error("Invalid benchmark inputs", "基准样本输入无效", error)
         raise typer.Exit(2) from error
     failure = (
         ("PatchLens benchmark failed", "PatchLens 基准测试失败")
@@ -328,6 +349,87 @@ def run(
                 f"Model {model.model}\tServed {served}\t"
                 f"Requests {usage.calls}\tRerank failed {failed}",
             )
+
+
+@bench.command("fetch")
+def fetch(
+    ctx: typer.Context,
+    manifest: Annotated[
+        Path,
+        typer.Argument(help="PatchBench manifest (YAML). PatchBench 清单（YAML）。"),
+    ],
+    case: Annotated[
+        list[str] | None, typer.Option(help="Fetch selected samples. 仅下载指定样本。")
+    ] = None,
+    refresh: Annotated[
+        bool,
+        typer.Option(
+            "--refresh", help="Download again even when cached. 忽略缓存重新下载。"
+        ),
+    ] = False,
+    json_output: Annotated[
+        bool | None,
+        typer.Option("--json/--no-json", help="Emit JSON. 输出 JSON。"),
+    ] = None,
+) -> None:
+    """Download PatchBench samples and check their hashes. 下载 PatchBench 样本并核对哈希。
+
+    Files stay in the local cache (--cache-dir) and are never committed.
+    文件只保存在本地缓存（--cache-dir），不入库。Exit code 4 means a download failed.
+    """
+    options = ctx.find_root().ensure_object(GlobalOptions)
+    try:
+        settings = options.resolve(json_output=json_output)
+    except ConfigError as error:
+        _error("Invalid configuration", "配置无效", error)
+        raise typer.Exit(1) from error
+    try:
+        samples = patchbench.select(patchbench.load_manifest(manifest), case)
+    except (OSError, ValueError) as error:
+        _error("Invalid PatchBench manifest", "PatchBench 清单无效", error)
+        raise typer.Exit(2) from error
+    try:
+        outcomes = patchbench.fetch_samples(
+            samples, settings.cache_dir, refresh=refresh
+        )
+    except PatchLensError as error:
+        _error("PatchBench download failed", "PatchBench 下载失败", error)
+        raise typer.Exit(error.exit_code) from error
+    root = patchbench.store_root(settings.cache_dir)
+    failed = [outcome for outcome in outcomes if outcome.status == "failed"]
+    unreviewed = [sample.id for sample in samples if not sample.reviewed]
+    if settings.json_output:
+        typer.echo(
+            json.dumps(
+                {
+                    "schema": "patchlens.bench-fetch-summary/v1",
+                    "patchlens_version": _core.version(),
+                    "cache": str(root),
+                    "samples": [asdict(outcome) for outcome in outcomes],
+                    "unreviewed": unreviewed,
+                },
+                sort_keys=True,
+            )
+        )
+    else:
+        _echo("Sample/样本\tStatus/状态\tDetail/说明", "Sample\tStatus\tDetail")
+        for outcome in outcomes:
+            typer.echo(f"{outcome.id}\t{outcome.status}\t{outcome.detail or '-'}")
+        counts = {
+            status: sum(outcome.status == status for outcome in outcomes)
+            for status in ("fetched", "cached", "skipped", "failed")
+        }
+        summary = ", ".join(f"{key}={value}" for key, value in counts.items())
+        _echo(f"Cache/缓存 {root}\t{summary}", f"Cache {root}\t{summary}")
+        if unreviewed:
+            _echo(
+                f"{len(unreviewed)} samples still have draft reviewers / "
+                f"{len(unreviewed)} 个样本的真值尚未经两人复核",
+                f"{len(unreviewed)} samples still have draft reviewers",
+                err=True,
+            )
+    if failed:
+        raise typer.Exit(4)
 
 
 @bench.command("compare")
