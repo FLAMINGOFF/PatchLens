@@ -17,7 +17,13 @@ from patchlens.session._annotations import Annotation, AnnotationKind
 from patchlens.session.function_diff import FunctionDiff
 
 if TYPE_CHECKING:
-    from patchlens.llm import Explanation, Hypothesis, LLMRequest, Provider
+    from patchlens.llm import (
+        Explanation,
+        Hypothesis,
+        LLMRequest,
+        Provider,
+        Reranking,
+    )
 
 __all__ = [
     "Annotation",
@@ -71,6 +77,8 @@ class Candidate:
     """A ranked function relation with persisted rule evidence and score terms.
 
     `file` is the relative path of the file pair in a directory comparison.
+    `llm_rank` is the position a model gave the candidate when it reranked the
+    top candidates; `rank` keeps the deterministic position.
     """
 
     rank: int
@@ -83,6 +91,7 @@ class Candidate:
     breakdown: dict[str, float]
     noise_ratio: float | None = None
     file: str | None = None
+    llm_rank: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,8 +128,9 @@ class Session:
 
         `advisory` is a CVE ID, an advisory JSON file, a fetch.json manifest or an
         `Advisory`. Without one, the advisory saved by an earlier run is reused.
-        With `llm`, the configured model then explains the top candidates; read
-        the cards with `hypotheses()`. Answers that are not cards raise warnings.
+        With `llm`, the configured model then reranks the top candidates into
+        `Candidate.llm_rank` and explains the new top; read the cards with
+        `hypotheses()`. Unusable answers raise warnings.
         """
         from patchlens.session.triage import triage_session
 
@@ -136,14 +146,36 @@ class Session:
         if llm:
             import warnings
 
-            from patchlens.llm import explain
+            from patchlens.llm import InvalidResponse, explain, llm_order, rerank
 
+            if settings.rerank_top > 1:
+                try:
+                    rerank(self, settings, provider=provider)
+                except InvalidResponse as error:
+                    warnings.warn(f"No model ranking: {error}", stacklevel=2)
             for failure in explain(self, settings, provider=provider).failures:
                 warnings.warn(
                     f"No hypothesis for match {failure.match_id}: {failure.reason}",
                     stacklevel=2,
                 )
+            if candidates:
+                candidates = sorted(self.candidates(len(candidates)), key=llm_order)
         return candidates
+
+    def rerank(
+        self,
+        *,
+        config: str | Path | Mapping[str, object] | None = None,
+        provider: "Provider | None" = None,
+    ) -> "Reranking":
+        """Let the configured model reorder the top candidates into `llm_rank`.
+
+        The deterministic `rank` stays. Raises `InvalidResponse` when the model
+        cannot order a batch.
+        """
+        from patchlens.llm import rerank, resolve_llm_settings
+
+        return rerank(self, resolve_llm_settings(config), provider=provider)
 
     def llm_requests(
         self,

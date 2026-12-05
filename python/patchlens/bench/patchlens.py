@@ -8,7 +8,7 @@ import sqlite3
 import subprocess
 import sys
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -21,6 +21,7 @@ from patchlens.bench.runner import BenchmarkResult
 from patchlens.bench.synth import SyntheticPair
 from patchlens.config import Settings, resolve_settings
 from patchlens.errors import PatchLensError
+from patchlens.llm.config import LLMSettings
 from patchlens.session import _read_database
 from patchlens.weights import SCORING_KEYS, STAGES
 
@@ -30,6 +31,16 @@ class _Observation:
     matches: list[Match]
     ranking: list[tuple[int | None, int | None]]
     features: dict[str, list[dict[str, Any]]] | None = None
+    llm: dict[str, Any] | None = None
+
+
+@dataclass
+class LLMUsage:
+    """What a benchmark run with model reranking sent and which model answered."""
+
+    calls: int = 0
+    served_models: set[str] = field(default_factory=set)
+    failed_cases: list[str] = field(default_factory=list)
 
 
 def run_patchlens(
@@ -38,11 +49,16 @@ def run_patchlens(
     timeout_s: float,
     settings: Settings | None = None,
     features: list[dict[str, Any]] | None = None,
+    llm: LLMSettings | None = None,
+    usage: LLMUsage | None = None,
 ) -> list[BenchmarkResult]:
     """Run comparison and triage with a per-pair wall deadline and a shared export cache.
 
     With `features`, append labeled rows for weight fitting: the unweighted score
     terms of each candidate and the confidence inputs of each match in scope.
+    With `llm`, the model reranks each case's top candidates and the Top-k
+    metrics use its order; `usage` collects the calls and the model names.
+    A case whose reranking fails keeps the deterministic order.
     """
     if not math.isfinite(timeout_s) or timeout_s <= 0:
         raise ValueError("Benchmark timeout must be finite and positive")
@@ -67,6 +83,7 @@ def run_patchlens(
                     case_settings,
                     timeout_s,
                     features=features is not None,
+                    llm=llm,
                 )
             except BackendError as error:
                 raise BackendError(
@@ -74,6 +91,11 @@ def run_patchlens(
                     exit_code=error.exit_code,
                 ) from error
             elapsed = perf_counter() - start
+            if usage is not None and observation.llm is not None:
+                usage.calls += observation.llm.get("calls", 0)
+                usage.served_models.update(observation.llm.get("served_models", ()))
+                if "failed" in observation.llm:
+                    usage.failed_cases.append(pair.case_id)
             if features is not None:
                 features.extend(_labeled_features(pair, observation))
             metrics = measure(
@@ -178,6 +200,7 @@ def _run(
     timeout_s: float,
     *,
     features: bool = False,
+    llm: LLMSettings | None = None,
 ) -> _Observation:
     deadline = perf_counter() + timeout_s
     command = [
@@ -189,7 +212,12 @@ def _run(
         str(output),
         *(["--features"] if features else []),
     ]
-    config = json.dumps(asdict(settings), default=os.fspath, allow_nan=False)
+    # The worker reads the settings, including any model key, from its stdin.
+    config = json.dumps(
+        {**asdict(settings), "llm": None if llm is None else asdict(llm)},
+        default=os.fspath,
+        allow_nan=False,
+    )
     with subprocess.Popen(
         command,
         stdin=subprocess.PIPE,
@@ -280,7 +308,15 @@ def _decode(stdout: str) -> _Observation:
         )
     ):
         raise ValueError("Invalid PatchLens benchmark features")
-    return _Observation(matches, ranking, features)
+    llm = response.get("llm")
+    if llm is not None and not (
+        isinstance(llm, dict)
+        and type(llm.get("calls", 0)) is int
+        and isinstance(llm.get("served_models", []), list)
+        and all(isinstance(name, str) for name in llm.get("served_models", []))
+    ):
+        raise ValueError("Invalid PatchLens benchmark model usage")
+    return _Observation(matches, ranking, features, llm)
 
 
 def _rva(value: object) -> int | None:
@@ -299,6 +335,7 @@ def _worker() -> int:
             arguments = arguments[:3]
         old, new, output = (Path(argument) for argument in arguments)
         config = json.load(sys.stdin)
+        llm = config.pop("llm", None)
         for key in ("cache_dir", "ghidra_install_dir"):
             if config[key] is not None:
                 config[key] = Path(config[key])
@@ -307,6 +344,9 @@ def _worker() -> int:
         session, _ = diff_files(old, new, Settings(**config), out=output)
         features = _features(session.path) if collect else None
         candidates = session.triage()
+        usage = None
+        if llm is not None:
+            candidates, usage = _rerank(session, LLMSettings(**llm), candidates)
         with _read_database(session.path) as db:
             matches = db.execute(
                 """SELECT old_rva, new_rva, similarity FROM function_match
@@ -324,8 +364,27 @@ def _worker() -> int:
     }
     if features is not None:
         response["features"] = features
+    if usage is not None:
+        response["llm"] = usage
     print(json.dumps(response, allow_nan=False))
     return 0
+
+
+def _rerank(
+    session: Any, settings: LLMSettings, candidates: list[Any]
+) -> tuple[list[Any], dict[str, Any]]:
+    """Rerank with the model and return the candidates in its order."""
+    from patchlens.llm import InvalidResponse, llm_order, make_provider, rerank
+
+    provider = make_provider(settings)
+    try:
+        done = rerank(session, settings, provider=provider)
+    except InvalidResponse as error:
+        served = sorted(getattr(provider, "served_models", ()))
+        return candidates, {"failed": str(error), "served_models": served}
+    ordered = sorted(session.candidates(len(candidates)), key=llm_order)
+    usage = {"calls": done.calls, "served_models": list(done.served_models)}
+    return (ordered if candidates else candidates), usage
 
 
 def _features(path: Path) -> dict[str, list[dict[str, Any]]]:

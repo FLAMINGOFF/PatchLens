@@ -35,6 +35,8 @@ def triage_payload(
             row.pop("noise_ratio")
         if row["file"] is None:
             row.pop("file")
+        if row["llm_rank"] is None:
+            row.pop("llm_rank")
     if diffs is not None:
         for row, diff in zip(rows, diffs, strict=True):
             row["blocks"] = {

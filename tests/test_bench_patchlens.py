@@ -43,9 +43,10 @@ def test_patchlens_uses_triage_order_and_shared_label_scope(
         timeout_s: float,
         *,
         features: bool = False,
+        llm: object = None,
     ) -> benchmark._Observation:
         assert (old, new) == (pair.old, pair.new)
-        assert not features
+        assert not features and llm is None
         assert settings.cache_dir == cache
         assert settings.symbols == "none"
         assert settings.analysis_timeout_s == 2

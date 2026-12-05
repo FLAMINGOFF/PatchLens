@@ -119,3 +119,9 @@ PatchLens recorded 387.008 seconds on the first run and 3.079 seconds with cache
 真实 PatchBench v0 的对比由维护者在样本清单和真值齐备后验收。[人工待办](../human-todo.md)
 
 The maintainer reviews the PatchBench v0 comparison after the sample manifest and reference labels are ready. [Manual tasks](../human-todo.md)
+
+## 模型重排 / Model reranking
+
+`bench run --tool patchlens --llm` 在每个样本研判之后，用配置文件 `[llm]` 表里的模型重排前 `rerank_top` 个候选，Top-K 和 MRR 按模型次序计算，匹配 F1 不变。JSON 结果的 `llm` 记录配置的模型、服务端回报的模型名和版本（`served_models`）、请求数、重排失败的样本和重排参数。重排失败的样本沿用研判次序。每次运行都使用新的临时会话库，因此每个样本都会重新询问模型。[LLM 重排约定](../design/patchlens-design.md)
+
+`bench run --tool patchlens --llm` lets the model from the `[llm]` config table rerank the top `rerank_top` candidates of each case after triage. Top-K and MRR use the model order; match F1 does not change. The `llm` object of the JSON result records the configured model, the model names and versions the service reports (`served_models`), the number of requests, the cases whose reranking failed and the reranking settings. A case whose reranking fails keeps the triage order. Each run writes new temporary sessions, so every case asks the model again. [LLM reranking conventions](../design/patchlens-design.md)

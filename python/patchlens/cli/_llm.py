@@ -3,6 +3,7 @@
 import json
 import sys
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import typer
@@ -12,13 +13,22 @@ from patchlens.llm import (
     Claim,
     Explanation,
     Hypothesis,
+    InvalidResponse,
     LLMNotConfigured,
     LLMRequest,
     LLMSettings,
+    Provider,
+    RerankRequest,
+    explain,
+    pending_requests,
+    plan_requests,
+    rerank,
+    rerank_requests,
     resolve_llm_settings,
 )
+from patchlens.llm._rerank import _read_cache
 from patchlens.llm.config import NOT_CONFIGURED_ZH
-from patchlens.session import Candidate
+from patchlens.session import Candidate, Session
 
 _CLAIMS = (
     ("fix", "Fix", "修复点"),
@@ -44,7 +54,9 @@ def _where(settings: LLMSettings) -> str:
 
 def preview(
     settings: LLMSettings,
-    requests: Sequence[LLMRequest],
+    reranking: Sequence[RerankRequest],
+    calls: int,
+    explaining: Sequence[LLMRequest],
     reused: int,
     *,
     json_output: bool,
@@ -55,29 +67,34 @@ def preview(
         "provider": settings.provider,
         "base_url": settings.base_url,
         "model": settings.model,
+        "explain_top": settings.top,
+        "rerank_calls": calls,
         "reused": reused,
-        "requests": [request.preview() for request in requests],
+        "requests": [
+            *(request.preview() for request in reranking),
+            *(request.preview() for request in explaining),
+        ],
     }
     typer.echo(_safe_json(payload, indent=None if json_output else 2))
 
 
 def confirm(
-    settings: LLMSettings, requests: Sequence[LLMRequest], *, chinese: bool
+    settings: LLMSettings, candidates: int, calls: int, *, chinese: bool
 ) -> None:
     """Ask before sending, or refuse when there is nobody to ask."""
-    count = len(requests)
     where = _printable(_where(settings))
     model = _printable(settings.model)
     if chinese:
         notice = (
-            f"--llm 会把 {count} 个候选的伪代码差异、规则命中和公告摘要发给 "
-            f"{where} 上的模型 {model}。加 --preview 可以先查看完整内容。"
+            f"--llm 会把 {candidates} 个候选的伪代码差异、规则命中和公告摘要发给 "
+            f"{where} 上的模型 {model}，约 {calls} 个请求。加 --preview 可以先查看完整内容。"
         )
     else:
         notice = (
             f"--llm sends the pseudocode diffs, rule hits and advisory summary of "
-            f"{count} candidate{'' if count == 1 else 's'} to the model {model} at "
-            f"{where}. Run with --preview to see the full requests."
+            f"{candidates} candidate{'' if candidates == 1 else 's'} to the model "
+            f"{model} at {where}, in about {calls} request{'' if calls == 1 else 's'}. "
+            f"Run with --preview to see the full requests."
         )
     if not _interactive():
         raise PatchLensError(
@@ -98,6 +115,143 @@ def confirm(
         raise PatchLensError(
             "未发送任何内容。" if chinese else "Nothing was sent.", exit_code=1
         )
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What `triage --llm` produced."""
+
+    explanation: Explanation
+    ranks: Mapping[int, int]
+    errors: tuple[dict[str, object], ...] = ()
+
+    def json_fields(self) -> dict[str, object]:
+        """The `hypotheses` and `llm_errors` members of the triage JSON."""
+        fields: dict[str, object] = {
+            "hypotheses": [
+                {**hypothesis.to_json(), "rank": self.ranks[hypothesis.match_id]}
+                for hypothesis in self.explanation.hypotheses
+            ]
+        }
+        errors = [
+            *self.errors,
+            *(
+                {
+                    "stage": "explain",
+                    "match_id": item.match_id,
+                    "rank": item.rank,
+                    "reason": item.reason,
+                }
+                for item in self.explanation.failures
+            ),
+        ]
+        if errors:
+            fields["llm_errors"] = errors
+        return fields
+
+
+def run(
+    session: Session,
+    settings: LLMSettings,
+    provider: Provider | None,
+    *,
+    preview_only: bool,
+    yes: bool,
+    json_output: bool,
+    verbose: bool,
+    chinese: bool,
+) -> Outcome | None:
+    """Rerank, then explain the new top. Returns None after a preview."""
+    reranking: list[RerankRequest] = []
+    calls = 0
+    if settings.rerank_top > 1:
+        reranking, calls = rerank_requests(session, settings)
+        cached = _read_cache(session)
+        if all(request.digest in cached for request in reranking):
+            reranking, calls = [], 0
+    current = plan_requests(session, settings)
+    unsent = pending_requests(session, current)
+    if preview_only:
+        # Reranking can move any reranked candidate to the top, so show all of them.
+        everything = (
+            plan_requests(session, settings, top=max(settings.top, settings.rerank_top))
+            if reranking
+            else current
+        )
+        waiting = pending_requests(session, everything)
+        preview(
+            settings,
+            reranking,
+            calls,
+            waiting,
+            len(everything) - len(waiting),
+            json_output=json_output,
+        )
+        return None
+    if (reranking or unsent) and not yes:
+        candidates = len(
+            {match for request in reranking for match in request.match_ids}
+        )
+        confirm(
+            settings,
+            max(candidates, len(unsent)),
+            calls + len(unsent) if not reranking else calls + settings.top,
+            chinese=chinese,
+        )
+    errors: list[dict[str, object]] = []
+    if settings.rerank_top > 1:
+        try:
+            done = rerank(
+                session,
+                settings,
+                provider=provider,
+                progress=(lambda number: _rerank_progress(number, calls, chinese))
+                if verbose
+                else None,
+            )
+        except InvalidResponse as error:
+            errors.append({"stage": "rerank", "reason": str(error)})
+            reason = _printable(str(error))
+            typer.echo(
+                f"模型重排失败，保留原有名次：{reason}"
+                if chinese
+                else "The model reranking failed, so the ranks stay as they were: "
+                + reason,
+                err=True,
+            )
+        else:
+            if verbose:
+                typer.echo(
+                    f"已保存前 {len(done.order)} 个候选的模型名次"
+                    f"（发送 {done.calls} 个请求，复用 {done.reused} 个）"
+                    if chinese
+                    else f"Saved the model order of the top {len(done.order)} "
+                    f"candidates ({done.calls} requests sent, {done.reused} reused)",
+                    err=True,
+                )
+    requests = plan_requests(session, settings)
+    explanation = explain(
+        session,
+        settings,
+        requests=requests,
+        provider=provider,
+        progress=(lambda request: progress(request, chinese)) if verbose else None,
+    )
+    report_failures(explanation, chinese=chinese)
+    return Outcome(
+        explanation,
+        {request.match_id: request.rank for request in requests},
+        tuple(errors),
+    )
+
+
+def _rerank_progress(number: int, calls: int, chinese: bool) -> None:
+    typer.echo(
+        f"模型重排：第 {number} 个请求（约 {calls} 个）"
+        if chinese
+        else f"Reranking: request {number} of about {calls}",
+        err=True,
+    )
 
 
 def _interactive() -> bool:
@@ -122,24 +276,6 @@ def report_failures(explanation: Explanation, *, chinese: bool) -> None:
             else f"No usable hypothesis card for rank {failure.rank}: {reason}",
             err=True,
         )
-
-
-def json_fields(
-    explanation: Explanation, ranks: Mapping[int, int]
-) -> dict[str, object]:
-    """The `hypotheses` and `llm_errors` members of the triage JSON."""
-    fields: dict[str, object] = {
-        "hypotheses": [
-            {**hypothesis.to_json(), "rank": ranks[hypothesis.match_id]}
-            for hypothesis in explanation.hypotheses
-        ]
-    }
-    if explanation.failures:
-        fields["llm_errors"] = [
-            {"match_id": item.match_id, "rank": item.rank, "reason": item.reason}
-            for item in explanation.failures
-        ]
-    return fields
 
 
 def print_cards(
@@ -186,6 +322,12 @@ def _heading(hypothesis: Hypothesis, candidate: Candidate, chinese: bool) -> str
     parts = [f"#{candidate.rank} {_printable(name)}"]
     if candidate.file is not None:
         parts[0] += f" ({_printable(candidate.file)})"
+    if candidate.llm_rank is not None:
+        parts.append(
+            f"模型名次 {candidate.llm_rank}"
+            if chinese
+            else f"model rank {candidate.llm_rank}"
+        )
     card = hypothesis.card
     if chinese:
         parts.append(f"置信度 {_CONFIDENCE[card.confidence]}")

@@ -4,6 +4,7 @@ import json
 import math
 import sqlite3
 from collections.abc import Iterable, Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from itertools import chain, groupby
 from os import PathLike
@@ -113,6 +114,7 @@ def triage_session(
     except (OSError, ValueError) as error:
         raise _invalid(path, f"could not update scores: {error}") from error
 
+    _drop_stale_llm_rank(path)
     try:
         with _read_database(path) as db:
             if _identity(db, path) != identity or not _has_scores(db, path):
@@ -122,6 +124,46 @@ def triage_session(
         if error.exit_code == 2:
             raise _invalid(path, "session became unavailable during triage") from error
         raise
+
+
+def _drop_stale_llm_rank(path: Path) -> None:
+    """Clear a model order whose candidates are no longer the top in that order."""
+    from patchlens.llm._rerank import META_KEY
+
+    with _read_database(path) as db:
+        row = db.execute("SELECT value FROM meta WHERE key = ?", (META_KEY,)).fetchone()
+        if row is None:
+            if (
+                db.execute(
+                    "SELECT 1 FROM finding WHERE llm_rank IS NOT NULL LIMIT 1"
+                ).fetchone()
+                is None
+            ):
+                return
+            basis = None
+        else:
+            try:
+                record = json.loads(row[0])
+                basis = record["basis"] if isinstance(record, dict) else None
+            except (TypeError, ValueError, KeyError, RecursionError):
+                basis = None
+        if isinstance(basis, list):
+            current = [
+                match_id
+                for (match_id,) in db.execute(
+                    "SELECT match_id FROM finding ORDER BY rank, match_id LIMIT ?",
+                    (len(basis),),
+                )
+            ]
+            if current == basis:
+                return
+    try:
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=rw", uri=True)) as db, db:
+            db.execute("PRAGMA trusted_schema = OFF")
+            db.execute("UPDATE finding SET llm_rank = NULL WHERE llm_rank IS NOT NULL")
+            db.execute("DELETE FROM meta WHERE key = ?", (META_KEY,))
+    except sqlite3.Error as error:
+        raise _invalid(path, f"could not clear the model ranking: {error}") from error
 
 
 def read_candidates(path: Path, top: int) -> list[Candidate]:
@@ -470,7 +512,7 @@ def _candidate_rows(
     db.row_factory = sqlite3.Row
     rows = db.execute(
         """WITH ranked AS (
-               SELECT f.id, f.rank, f.score, f.match_id, f.breakdown, f.cwe,
+               SELECT f.id, f.rank, f.score, f.match_id, f.breakdown, f.cwe, f.llm_rank,
                       fm.old_name, fm.old_rva, fm.new_name, fm.new_rva, ds.noise_ratio,
                       p.path AS pair_path
                FROM finding AS f JOIN function_match AS fm ON fm.id = f.match_id
@@ -509,6 +551,9 @@ def _candidate_rows(
             file = first["pair_path"]
             if file is not None and not isinstance(file, str):
                 raise ValueError("invalid file pair path")
+            llm_rank = first["llm_rank"]
+            if llm_rank is not None and (type(llm_rank) is not int or llm_rank < 1):
+                raise ValueError("invalid model rank")
             candidates.append(
                 Candidate(
                     rank=first["rank"],
@@ -523,6 +568,7 @@ def _candidate_rows(
                     },
                     noise_ratio=noise_ratio,
                     file=file,
+                    llm_rank=llm_rank,
                 )
             )
     except (TypeError, ValueError, OverflowError, RecursionError) as error:

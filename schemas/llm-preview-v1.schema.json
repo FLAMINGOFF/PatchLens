@@ -1,41 +1,145 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "PatchLens model request preview v1",
-  "description": "Printed by `patchlens triage --llm --preview`. Each request is sent as a chat completion with temperature 0 and response_schema as its strict JSON schema response format. The API key never appears here.",
+  "description": "Printed by `patchlens triage --llm --preview`. Each request is sent as a chat completion with temperature 0 and response_schema as its strict JSON schema response format. The API key never appears here. Rerank requests are the first round of comparisons; later rounds send excerpts of the same candidates again in other batches. Reranking can move any reranked candidate to the top, so explain requests are listed for all of them, and only the explain_top candidates of the new order are sent.",
   "type": "object",
-  "required": ["schema", "provider", "base_url", "model", "reused", "requests"],
+  "required": [
+    "schema",
+    "provider",
+    "base_url",
+    "model",
+    "explain_top",
+    "rerank_calls",
+    "reused",
+    "requests"
+  ],
   "additionalProperties": false,
   "properties": {
-    "schema": {"const": "patchlens.llm-preview/v1"},
-    "provider": {"type": "string", "minLength": 1},
-    "base_url": {"type": ["string", "null"], "description": "Null for a provider plugin without a base URL."},
-    "model": {"type": "string", "minLength": 1},
-    "reused": {"type": "integer", "minimum": 0, "description": "Top candidates whose identical request an earlier run already answered. They are not sent again."},
+    "schema": {
+      "const": "patchlens.llm-preview/v1"
+    },
+    "provider": {
+      "type": "string",
+      "minLength": 1
+    },
+    "base_url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Null for a provider plugin without a base URL."
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "explain_top": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Candidates that get hypothesis cards."
+    },
+    "rerank_calls": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Model calls the reranking makes without retries, or 0 when it is off or its answers are saved."
+    },
+    "reused": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Explain requests that an earlier run already answered. They are not sent again."
+    },
     "requests": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["match_id", "rank", "model", "messages", "response_schema"],
+        "required": [
+          "kind",
+          "model",
+          "messages",
+          "response_schema"
+        ],
         "additionalProperties": false,
         "properties": {
-          "match_id": {"type": "integer", "minimum": 1},
-          "rank": {"type": "integer", "minimum": 1},
-          "model": {"type": "string", "minLength": 1},
+          "kind": {
+            "enum": [
+              "rerank",
+              "explain"
+            ]
+          },
+          "match_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The explained candidate."
+          },
+          "rank": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The explained candidate's rank."
+          },
+          "match_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "minItems": 2,
+            "description": "The compared candidates, in the order sent."
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
           "messages": {
             "type": "array",
             "minItems": 2,
             "items": {
               "type": "object",
-              "required": ["role", "content"],
+              "required": [
+                "role",
+                "content"
+              ],
               "additionalProperties": false,
               "properties": {
-                "role": {"enum": ["system", "user"]},
-                "content": {"type": "string", "minLength": 1}
+                "role": {
+                  "enum": [
+                    "system",
+                    "user"
+                  ]
+                },
+                "content": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             }
           },
-          "response_schema": {"type": "object"}
-        }
+          "response_schema": {
+            "type": "object"
+          }
+        },
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "const": "explain"
+              }
+            },
+            "required": [
+              "match_id",
+              "rank"
+            ]
+          },
+          {
+            "properties": {
+              "kind": {
+                "const": "rerank"
+              }
+            },
+            "required": [
+              "match_ids"
+            ]
+          }
+        ]
       }
     }
   }

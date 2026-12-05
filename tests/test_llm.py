@@ -42,6 +42,11 @@ _ENV = {
     "PATCHLENS_LLM_API_KEY": "test-key",
     "PATCHLENS_LLM_TOP": None,
     "PATCHLENS_LLM_TIMEOUT_S": None,
+    # These tests cover hypothesis cards; tests/test_llm_rerank.py covers reranking.
+    "PATCHLENS_LLM_RERANK_TOP": "0",
+    "PATCHLENS_LLM_BATCH_SIZE": None,
+    "PATCHLENS_LLM_PASSES": None,
+    "PATCHLENS_LLM_REFINE_RATIO": None,
 }
 
 
@@ -196,7 +201,11 @@ def test_requests_hold_only_the_top_candidates_evidence(
             "json_schema": {
                 "name": "patchlens_hypothesis",
                 "strict": True,
-                "schema": request.json_schema,
+                "schema": {
+                    key: value
+                    for key, value in request.json_schema.items()
+                    if key != "title"
+                },
             },
         },
     }
@@ -543,7 +552,12 @@ def test_cli_json_lists_cards_and_unusable_answers(
     Draft202012Validator(_schema("triage-v1.schema.json")).validate(payload)
     assert payload["hypotheses"] == []
     assert payload["llm_errors"] == [
-        {"match_id": card["match_id"], "rank": 1, "reason": "the answer is not JSON"}
+        {
+            "stage": "explain",
+            "match_id": card["match_id"],
+            "rank": 1,
+            "reason": "the answer is not JSON",
+        }
     ]
     assert "No usable hypothesis card for rank 1" in failed.stderr
 

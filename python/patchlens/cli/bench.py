@@ -146,6 +146,17 @@ def run(
             "写出用于拟合权重的带标签特征（JSON Lines，仅限 PatchLens）。",
         ),
     ] = None,
+    llm: Annotated[
+        bool,
+        typer.Option(
+            "--llm",
+            help="Rerank each case's top candidates with the configured model "
+            "before measuring (PatchLens only); this sends their pseudocode diffs, "
+            "rule hits and advisory summary to the model. "
+            "测量前用配置的模型重排每个样本靠前的候选（仅限 PatchLens），"
+            "会把它们的伪代码差异、规则命中和公告摘要发给模型。",
+        ),
+    ] = False,
 ) -> None:
     """Compare generated synthetic pairs. 比较生成的合成样本对。"""
     options = ctx.find_root().ensure_object(GlobalOptions)
@@ -159,6 +170,23 @@ def run(
             "Features come from PatchLens runs only. 仅 PatchLens 运行可导出特征。",
             param_hint="--features",
         )
+    if llm and tool is not BenchmarkTool.PATCHLENS:
+        raise typer.BadParameter(
+            "Model reranking applies to PatchLens runs only. 仅 PatchLens 运行可用模型重排。",
+            param_hint="--llm",
+        )
+    model = None
+    usage = None
+    if llm:
+        from patchlens.bench.patchlens import LLMUsage
+        from patchlens.cli._llm import llm_settings
+
+        try:
+            model = llm_settings(options.config, settings.lang == "zh-CN")
+        except PatchLensError as error:
+            _error("Invalid configuration", "配置无效", error)
+            raise typer.Exit(1) from error
+        usage = LLMUsage()
     if not math.isfinite(timeout):
         raise typer.BadParameter(
             "Use a finite timeout. 超时必须为有限值。", param_hint="--timeout"
@@ -180,8 +208,16 @@ def run(
             collected: list[dict[str, Any]] | None = (
                 [] if features is not None else None
             )
+            # Only a model run passes the model, so the plain call stays as before.
+            extra: dict[str, Any] = (
+                {} if model is None else {"llm": model, "usage": usage}
+            )
             rows = run_patchlens(
-                pairs, timeout_s=timeout, settings=settings, features=collected
+                pairs,
+                timeout_s=timeout,
+                settings=settings,
+                features=collected,
+                **extra,
             )
             if features is not None and collected is not None:
                 write_report_text(
@@ -212,9 +248,31 @@ def run(
             "rows": [asdict(row) for row in rows],
             "summary": asdict(totals),
         }
+        if model is not None and usage is not None:
+            result["llm"] = {
+                "provider": model.provider,
+                "base_url": model.base_url,
+                "model": model.model,
+                "served_models": sorted(usage.served_models),
+                "calls": usage.calls,
+                "failed_cases": usage.failed_cases,
+                "rerank_top": model.rerank_top,
+                "batch_size": model.batch_size,
+                "passes": model.passes,
+                "refine_ratio": model.refine_ratio,
+            }
         typer.echo(json.dumps(result, sort_keys=True, allow_nan=False))
     else:
         _print_table(tool, rows, totals)
+        if model is not None and usage is not None:
+            served = ", ".join(sorted(usage.served_models)) or "-"
+            failed = ", ".join(usage.failed_cases) or "-"
+            _echo(
+                f"Model/模型 {model.model}\tServed/服务端 {served}\t"
+                f"Requests/请求 {usage.calls}\tRerank failed/重排失败 {failed}",
+                f"Model {model.model}\tServed {served}\t"
+                f"Requests {usage.calls}\tRerank failed {failed}",
+            )
 
 
 @bench.command("compare")

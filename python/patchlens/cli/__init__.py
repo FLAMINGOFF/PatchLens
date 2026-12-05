@@ -667,12 +667,7 @@ def triage(
     model = None
     if llm:
         from patchlens.cli import _llm
-        from patchlens.llm import (
-            explain,
-            make_provider,
-            pending_requests,
-            plan_requests,
-        )
+        from patchlens.llm import llm_order, make_provider
 
         # Check the model settings before the session changes.
         options = ctx.find_root().obj
@@ -688,39 +683,32 @@ def triage(
         ),
     )
     candidates = _invoke(settings, lambda: session.triage(advisory=advisory))
-    visible = candidates[:top]
-    explanation = None
+    outcome = None
     if model is not None:
-        requests = _invoke(settings, lambda: plan_requests(session, model))
-        unsent = _invoke(settings, lambda: pending_requests(session, requests))
-        if preview:
-            _llm.preview(
-                model,
-                unsent,
-                len(requests) - len(unsent),
-                json_output=settings.json_output,
-            )
-            return
-        if unsent and not yes:
-            _invoke(settings, lambda: _llm.confirm(model, unsent, chinese=chinese))
-        explanation = _invoke(
+        outcome = _invoke(
             settings,
-            lambda: explain(
+            lambda: _llm.run(
                 session,
                 model,
-                requests=requests,
-                provider=provider,
-                progress=(lambda request: _llm.progress(request, chinese))
-                if settings.verbosity > 0
-                else None,
+                provider,
+                preview_only=preview,
+                yes=yes,
+                json_output=settings.json_output,
+                verbose=settings.verbosity > 0,
+                chinese=chinese,
             ),
         )
-        _llm.report_failures(explanation, chinese=chinese)
+        if outcome is None:
+            return
+        if candidates:
+            count = len(candidates)
+            candidates = _invoke(settings, lambda: session.candidates(count))
+        candidates.sort(key=llm_order)
+    visible = candidates[:top]
     if settings.json_output:
         payload = triage_payload(session, visible)
-        if explanation is not None:
-            ranks = {request.match_id: request.rank for request in requests}
-            payload.update(_llm.json_fields(explanation, ranks))
+        if outcome is not None:
+            payload.update(outcome.json_fields())
         typer.echo(json.dumps(payload, allow_nan=False, sort_keys=True))
         return
 
@@ -734,6 +722,10 @@ def triage(
             "Rules",
         ]
     )
+    # A model order comes first when the model reranked the candidates.
+    reranked = any(candidate.llm_rank is not None for candidate in visible)
+    if reranked:
+        columns.insert(0, "模型名次" if chinese else "LLM")
     # Sessions from diff-tree hold several files, so name each candidate's file.
     files = any(candidate.file is not None for candidate in visible)
     if files:
@@ -750,12 +742,16 @@ def triage(
             _printable(name),
             ", ".join(hit.rule_id for hit in candidate.rules),
         ]
+        if reranked:
+            cells.insert(
+                0, "-" if candidate.llm_rank is None else str(candidate.llm_rank)
+            )
         if files:
             cells.append(_printable(candidate.file or "-"))
         typer.echo("\t".join(cells))
-    if explanation is not None:
+    if outcome is not None:
         _llm.print_cards(
-            explanation,
+            outcome.explanation,
             {candidate.match_id: candidate for candidate in candidates},
             chinese=chinese,
         )

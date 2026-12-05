@@ -148,9 +148,10 @@ base_url = "http://localhost:11434/v1"
 model = "qwen2.5-coder:14b"
 # api_key_env = "MY_MODEL_KEY"   # 或 api_key = "..."
 # top = 5                        # 解释的候选数
+# rerank_top = 20                # 重排的候选数；0 表示不重排
 ```
 
-环境变量 `PATCHLENS_LLM_BASE_URL`、`PATCHLENS_LLM_MODEL`、`PATCHLENS_LLM_API_KEY`、`PATCHLENS_LLM_TOP` 和 `PATCHLENS_LLM_TIMEOUT_S` 优先于配置表。
+环境变量 `PATCHLENS_LLM_BASE_URL`、`PATCHLENS_LLM_MODEL`、`PATCHLENS_LLM_API_KEY`、`PATCHLENS_LLM_TOP`、`PATCHLENS_LLM_RERANK_TOP` 和 `PATCHLENS_LLM_TIMEOUT_S` 优先于配置表。
 
 ```sh
 patchlens triage comparison.pldb --llm --preview   # 只打印请求，不发送
@@ -159,7 +160,10 @@ patchlens triage comparison.pldb --llm --yes       # 发送并打印假设卡片
 
 每个靠前的候选发一个请求，只含公告摘要、规则命中和带行号的伪代码差异。不加 `--yes` 时先询问再发送，无法询问时拒绝发送。模型返回假设卡片：修复点、根因推测、触发条件、调用路径、置信度和 CWE，每条结论引用地址或差异行。校验器丢弃引用了函数以外地址或请求中没有的行的结论，没有引用的结论标为推测。卡片保存在会话库中，相同的请求不会重复发送。[请求预览格式](schemas/llm-preview-v1.schema.json)
 
+写卡片之前，模型先借鉴 [raink](https://bishopfox.com/blog/raink-llms-document-ranking) 的方法重排前 20 个候选：打乱后分成每批 10 个，由模型给每批排序，做多遍后取平均位置，再对靠前的一半重复同样的过程，直到只剩一个。模型次序存为 `llm_rank`，确定性的 `rank` 保留，排序表增加模型名次一列，卡片写给模型排在前面的候选。某一批问三次都排不好时，研判保留确定性次序并给出提示。`batch_size`、`passes` 和 `refine_ratio` 可调整方法。`patchlens bench run --tool patchlens --llm` 按模型次序计算指标，并记录服务端回报的模型名。
+
 ```python
+session.rerank()
 for card in session.explain().hypotheses:
     print(card.match_id, card.validated, card.card.fix)
 ```

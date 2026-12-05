@@ -45,6 +45,7 @@ _REQUIRED = (*CLAIMS, "call_path", "confidence", "cwe")
 # Sent as the response format. Strict structured output needs every property
 # to be required, so an unknown claim has empty text instead of being absent.
 RESPONSE_SCHEMA: dict[str, object] = {
+    "title": "patchlens_hypothesis",
     "type": "object",
     "additionalProperties": False,
     "required": list(_REQUIRED),

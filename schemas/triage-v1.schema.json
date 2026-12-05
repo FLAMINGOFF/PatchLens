@@ -17,15 +17,16 @@
       "items": { "$ref": "#/$defs/hypothesis" }
     },
     "llm_errors": {
-      "description": "Candidates whose model answer was not a usable card. Nothing was saved for them.",
+      "description": "Model answers that were not usable: a failed reranking, which leaves llm_rank unchanged, or a candidate without a card. Nothing was saved for them.",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["match_id", "rank", "reason"],
+        "required": ["stage", "reason"],
         "properties": {
-          "match_id": { "type": "integer", "minimum": 1 },
-          "rank": { "type": "integer", "minimum": 1 },
+          "stage": { "enum": ["rerank", "explain"] },
+          "match_id": { "type": "integer", "minimum": 1, "description": "Set for the explain stage." },
+          "rank": { "type": "integer", "minimum": 1, "description": "Set for the explain stage." },
           "reason": { "type": "string", "minLength": 1 }
         }
       }
@@ -183,6 +184,11 @@
         "breakdown": { "$ref": "#/$defs/breakdown" },
         "noise_ratio": { "$ref": "#/$defs/noise_ratio" },
         "blocks": { "$ref": "#/$defs/blocks" },
+        "llm_rank": {
+          "description": "Position from the model reranking of the top candidates. rank keeps the deterministic position.",
+          "type": "integer",
+          "minimum": 1
+        },
         "file": {
           "description": "Relative path of the file pair in a diff-tree session.",
           "type": "string",

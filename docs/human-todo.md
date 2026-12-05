@@ -94,6 +94,14 @@ On a machine with IDA Pro or Binary Ninja and its BinExport plugin, build the sy
 2. Run `patchlens fetch linux --package libcurl4 --old 7.88.1-10 --new 7.88.1-10+deb12u4 --cve CVE-2023-38545 -o work/` by hand. Confirm that `work/fetch.json` lists `dwarf` as `separate` for both `libcurl.so.4.8.0` files, and that the same command still completes with the network disconnected.
 3. Run `patchlens diff work/old/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 work/new/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 -o curl.pldb`, then `patchlens triage curl.pldb --advisory work/fetch.json`. Confirm that the analysis uses the function names from the debug files and that the SOCKS5 handshake function in `lib/socks.c` (`do_SOCKS5`), where the fix lands, is among the candidates. The development proxy blocks these sites, so this step needs a local machine. [Linux fetch conventions](design/patchlens-design.md)
 
+## M3-07 · 带模型的 PatchBench 基准 / PatchBench run with the model
+
+1. 等 M1-17 的 PatchBench v0 清单和真实输入的 `bench run` 适配齐备后，在能访问所选模型服务的机器上配置 `[llm]`（`base_url`、`model`、`api_key_env`），保持默认的 `rerank_top = 20`、`batch_size = 10`、`passes = 5`、`refine_ratio = 0.5`。先运行一次不带 `--llm` 的 `patchlens bench run <清单> --tool patchlens --json > plain.json`，再运行 `patchlens bench run <清单> --tool patchlens --llm --json > llm.json`。
+2. 验收标准：`llm.json` 的 `summary.top_5` 不低于 0.75（Top-5 不低于 75%）。把两份结果的 Top-1、Top-5、Top-25 和 MRR，`llm.model` 与 `llm.served_models`（服务端回报的模型名和版本）、`llm.calls`、`llm.failed_cases` 以及运行日期写进 `docs/bench/`。`failed_cases` 不为空时，记下这些样本和失败原因。自动测试只回放录制的回答，因此这一步需要真实模型。[LLM 重排约定](design/patchlens-design.md)
+
+1. Once the M1-17 PatchBench v0 manifest and the real-input `bench run` adapter are ready, configure `[llm]` (`base_url`, `model`, `api_key_env`) on a machine that can reach the chosen model service. Keep the defaults `rerank_top = 20`, `batch_size = 10`, `passes = 5` and `refine_ratio = 0.5`. Run `patchlens bench run <manifest> --tool patchlens --json > plain.json` once without the model, then `patchlens bench run <manifest> --tool patchlens --llm --json > llm.json`.
+2. Acceptance: `summary.top_5` in `llm.json` is at least 0.75 (Top-5 of at least 75%). Record Top-1, Top-5, Top-25 and MRR of both results, `llm.model` and `llm.served_models` (the model names and versions the service reports), `llm.calls`, `llm.failed_cases` and the date of the run in `docs/bench/`. If `failed_cases` is not empty, note those cases and the reasons. The automated tests only replay recorded answers, so this step needs a real model. [LLM reranking conventions](design/patchlens-design.md)
+
 ## M3-06 · 用本地模型录制回答 / Record answers from a local model
 
 1. 在一台机器上启动 OpenAI 兼容的本地模型服务，例如 `ollama serve` 后 `ollama pull qwen2.5-coder:14b`。在仓库里设置 `PATCHLENS_LLM_BASE_URL=http://localhost:11434/v1` 和 `PATCHLENS_LLM_MODEL=qwen2.5-coder:14b`，运行 `uv run python scripts/record_llm_responses.py testdata/fixtures/llm/recorded`。脚本用测试中的合成会话发出请求，把原始回答写成 JSON 文件。
