@@ -1,0 +1,402 @@
+[
+  {
+    "id": "constant-update",
+    "title": {
+      "en": "Update a return constant",
+      "zh-CN": "更新返回常量"
+    },
+    "description": {
+      "en": "Change the displayed sample count from 4 to 5. One matched function becomes a review candidate.",
+      "zh-CN": "把显示的样例数量从 4 改为 5。一个已匹配函数进入待审查列表。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "arithmetic-update",
+    "title": {
+      "en": "Replace an arithmetic operation",
+      "zh-CN": "替换算术操作"
+    },
+    "description": {
+      "en": "Subtract two instead of adding two to a sample value. One matched function changes without adding functions.",
+      "zh-CN": "将样例值加二改为减二。一个已匹配函数发生变化，函数总数不变。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "instruction-insertion",
+    "title": {
+      "en": "Insert an instruction",
+      "zh-CN": "插入指令"
+    },
+    "description": {
+      "en": "Insert an addition before the return. One existing function becomes a review candidate.",
+      "zh-CN": "在返回之前插入一条加法指令。一个现有函数进入待审查列表。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "instruction-removal",
+    "title": {
+      "en": "Remove an instruction",
+      "zh-CN": "删除指令"
+    },
+    "description": {
+      "en": "Remove the addition preceding the return. The existing function is still matched and changes.",
+      "zh-CN": "删除返回前的加法指令。现有函数仍然匹配，并被标记为已变更。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "operand-update",
+    "title": {
+      "en": "Change a register operand",
+      "zh-CN": "修改寄存器操作数"
+    },
+    "description": {
+      "en": "Copy a sample value into EDX instead of ECX. The changed move is detected in the same function.",
+      "zh-CN": "将样例值复制到 EDX，而不是 ECX。工具在同一函数内检测到这条指令的变化。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "add-helper",
+    "title": {
+      "en": "Add a color helper",
+      "zh-CN": "新增颜色辅助函数"
+    },
+    "description": {
+      "en": "Add an independent blue-value helper. The helper is the only review candidate, while the original function remains unchanged.",
+      "zh-CN": "新增一个独立的蓝色取值函数。只有新函数进入待审查列表，原有函数保持不变。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 2,
+      "matched": 1,
+      "changed": 1,
+      "added": 1,
+      "removed": 0,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "remove-helper",
+    "title": {
+      "en": "Remove a color helper",
+      "zh-CN": "删除颜色辅助函数"
+    },
+    "description": {
+      "en": "Remove the independent blue-value helper. The removed function is the only review candidate, while the original match remains unchanged.",
+      "zh-CN": "删除独立的蓝色取值函数。只有删除的函数进入待审查列表，原有匹配保持不变。"
+    },
+    "expected": {
+      "old_functions": 2,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 1,
+      "added": 0,
+      "removed": 1,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "rename-helper",
+    "title": {
+      "en": "Rename a helper",
+      "zh-CN": "重命名辅助函数"
+    },
+    "description": {
+      "en": "Rename blue_value to accent_value while preserving its instructions. The function remains matched and produces no review candidate.",
+      "zh-CN": "将 blue_value 改名为 accent_value，保留原有指令。该函数仍然匹配，待审查列表为空。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 0,
+      "added": 0,
+      "removed": 0,
+      "candidates": 0
+    }
+  },
+  {
+    "id": "move-entry",
+    "title": {
+      "en": "Move a function entry",
+      "zh-CN": "移动函数入口"
+    },
+    "description": {
+      "en": "Move the sample-value function from RVA 0x100 to 0x180 with identical instructions. Its match remains unchanged.",
+      "zh-CN": "将样例取值函数的入口 RVA 从 0x100 移至 0x180，保持指令相同。匹配结果标记为未变更。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 0,
+      "added": 0,
+      "removed": 0,
+      "candidates": 0
+    }
+  },
+  {
+    "id": "reorder-functions",
+    "title": {
+      "en": "Reorder two functions",
+      "zh-CN": "调整两个函数的顺序"
+    },
+    "description": {
+      "en": "Swap the locations of the sample and blue-value functions. Both still match, and the review list is empty.",
+      "zh-CN": "交换样例取值函数和蓝色取值函数的位置。两个函数仍然匹配，待审查列表为空。"
+    },
+    "expected": {
+      "old_functions": 2,
+      "new_functions": 2,
+      "matched": 2,
+      "changed": 0,
+      "added": 0,
+      "removed": 0,
+      "candidates": 0
+    }
+  },
+  {
+    "id": "add-local-call",
+    "title": {
+      "en": "Add a local function call",
+      "zh-CN": "新增本地函数调用"
+    },
+    "description": {
+      "en": "Use the existing blue-value helper instead of an inline constant. The caller changes while the callee remains matched and unchanged.",
+      "zh-CN": "改用现有蓝色取值函数提供数值。调用方发生变化，被调用的函数仍然匹配且未变更。"
+    },
+    "expected": {
+      "old_functions": 2,
+      "new_functions": 2,
+      "matched": 2,
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "remove-local-call",
+    "title": {
+      "en": "Remove a local function call",
+      "zh-CN": "删除本地函数调用"
+    },
+    "description": {
+      "en": "Use a constant instead of calling the blue-value helper, which remains present. Only the caller changes.",
+      "zh-CN": "改用常量，将仍然存在的蓝色取值函数移出调用路径。只有调用方发生变化。"
+    },
+    "expected": {
+      "old_functions": 2,
+      "new_functions": 2,
+      "matched": 2,
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "retarget-local-call",
+    "title": {
+      "en": "Retarget a local function call",
+      "zh-CN": "调整本地调用目标"
+    },
+    "description": {
+      "en": "Call green_value instead of blue_value. All three functions match, and only the caller changes.",
+      "zh-CN": "将调用目标从 blue_value 改为 green_value。三个函数都匹配，只有调用方发生变化。"
+    },
+    "expected": {
+      "old_functions": 3,
+      "new_functions": 3,
+      "matched": 3,
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "introduce-branch",
+    "title": {
+      "en": "Introduce a conditional branch",
+      "zh-CN": "引入条件分支"
+    },
+    "description": {
+      "en": "Select which color adjustment to apply using a conditional branch. The existing function changes and becomes a review candidate.",
+      "zh-CN": "用条件分支选择要应用的颜色调整。现有函数发生变化，并进入待审查列表。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "remove-branch",
+    "title": {
+      "en": "Remove a conditional branch",
+      "zh-CN": "移除条件分支"
+    },
+    "description": {
+      "en": "Replace the conditional color adjustment with one arithmetic operation. The function stays matched and is marked changed.",
+      "zh-CN": "用一条算术指令替代有条件的颜色调整。函数仍然匹配，并被标记为已变更。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "branch-retarget",
+    "title": {
+      "en": "Change a branch destination",
+      "zh-CN": "修改分支目标"
+    },
+    "description": {
+      "en": "Send the zero-result branch directly to the shared return instead of applying a final color adjustment. One matched function changes.",
+      "zh-CN": "将零值分支直接指向共享的返回块，跳过最后一步颜色调整。一个已匹配函数发生变化。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "add-fallthrough-block",
+    "title": {
+      "en": "Add a fallthrough block",
+      "zh-CN": "新增顺序执行的基本块"
+    },
+    "description": {
+      "en": "Put the addition and return in a new following block. The blocks change within a single matched function.",
+      "zh-CN": "将加法与返回放入一个新建的后继块。结构变化位于同一个已匹配函数中。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "string-update",
+    "title": {
+      "en": "Update a referenced string",
+      "zh-CN": "更新引用字符串"
+    },
+    "description": {
+      "en": "Rename a string from swatch-blue to swatch-green while preserving its reference address. The changed string reference keeps the function in the review list.",
+      "zh-CN": "在保留引用地址的同时，将字符串从 swatch-blue 改为 swatch-green。引用变化使函数进入待审查列表。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 1,
+      "added": 0,
+      "removed": 0,
+      "candidates": 1
+    }
+  },
+  {
+    "id": "metadata-only",
+    "title": {
+      "en": "Change program metadata",
+      "zh-CN": "修改程序元数据"
+    },
+    "description": {
+      "en": "Update the recorded program version from 1.0 to 1.1 with identical instructions. The review list remains empty.",
+      "zh-CN": "将记录的程序版本从 1.0 改为 1.1，保留相同指令。待审查列表仍然为空。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 0,
+      "added": 0,
+      "removed": 0,
+      "candidates": 0
+    }
+  },
+  {
+    "id": "unchanged",
+    "title": {
+      "en": "Compare identical snapshots",
+      "zh-CN": "比较相同快照"
+    },
+    "description": {
+      "en": "Replay two identical snapshots. The single function matches and produces no review candidates.",
+      "zh-CN": "重放两个相同快照。唯一的函数匹配，待审查列表为空。"
+    },
+    "expected": {
+      "old_functions": 1,
+      "new_functions": 1,
+      "matched": 1,
+      "changed": 0,
+      "added": 0,
+      "removed": 0,
+      "candidates": 0
+    }
+  }
+]

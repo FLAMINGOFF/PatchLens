@@ -309,6 +309,7 @@ IDA Pro 9、Binary Ninja 和 Ghidra 插件给会话中有变化、新增和删�
 ## 项目资料
 
 - [文档站](https://flamingoff.github.io/PatchLens/zh/)
+- [安装、教程与参考](docs/guide/zh/index.md)
 - [设计文档和任务清单](docs/design/patchlens-design.md)
 - [贡献流程](AGENTS.md)
 - [Apache 2.0 许可证](LICENSE)

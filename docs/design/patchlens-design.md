@@ -444,7 +444,7 @@ M1-16 镜像先提供 `linux/amd64`。基础镜像按摘要固定，Python 项�
 GitHub Action：在 CI 里对比两次构建产物，例如发版前检查有没有意外的代码变化。
 文档站：中英双语文档与教程。
 社区运营
-补丁画廊：用 PatchLens 复现知名 CVE 的公开分析，既是示例和教程，也顺带扩充 PatchBench。
+补丁画廊：用项目自建的合成样本讲解如何核对本地二进制变化，包含普通功能变更与负对照。PatchBench 的语料和真值通过独立的人工审核维护。
 规则贡献：安全补丁模式规则是门槛最低的贡献方式，规则需附带测试样例。
 渠道：GitHub Discussions、Discord 和微信群；在 Black Hat Arsenal、DEF CON Demo Labs、看雪 SDC、KCon 等会议上展示。
 治理：2 到 3 名维护者起步，提供贡献指南和行为准则，每 6 到 8 周发布一个小版本。
@@ -1270,6 +1270,11 @@ M3-02 Binary Ninja 后端约定
 - IR 摘要：每个函数遍历 MLIL 的全部指令及其子表达式，按操作名去掉 `MLIL_` 前缀计数，以 `ir_kind = 'mlil'` 写入 `ir_summary`，JSON 键有序、无空格，与 Ghidra 的 P-code 直方图格式相同。Binary Ninja 跳过或无法生成 IL 的函数不写这一行。
 - 伪代码：本后端不导出伪代码，`decompile` 以退出码 3 报错，函数视图的伪代码为 `unavailable`，不保存分析数据库。`meta.backend` 为 `binja`，`analysis_options` 记录 Binary Ninja 版本、是否使用符号、PDB 与 DWARF 文件的哈希和基址来源。
 - 验收：`tests/test_binja_reader.py` 用模拟的视图和 BN_INTEL 记号生成与 IDA 后端相同的 PLX（条件跳转写作 `je`），并检查 MLIL 直方图、ELF 导入名、函数种类和 x86、AArch64 操作数；`tests/test_binja_backend.py` 用模拟子进程测试版本、缓存、退出码和超时，用模拟的 `binaryninja` 模块运行导出子进程，检查加载选项、本地 PDB 和 AT&T 语法检查。`pytest -m binja` 在有授权的机器上分析 `testdata/fixtures/binexport` 的四对样本，要求 PLX 校验通过、`ir_summary` 为 `mlil`、匹配 F1 与 Ghidra 后端相差不超过 0.02。真实 Binary Ninja 的结果尚待人工运行。
+
+V1-03 文档站与画廊约定
+
+- 文档站发布中英文安装、教程、规则编写、插件开发和格式参考。使用同一套导航及站内链接检查。
+- 画廊包含 20 个合成结构对比案例。每个案例提供生成两侧 PLX、生成会话和导出报告的命令，并注明可核对的结果。普通变更与负对照均可离线运行，输入只记录在项目生成器中。使用正常 CLI 验证全部案例，维护者另抽查页面命令与说明。
 
 M3-10 Beta 验收材料
 
