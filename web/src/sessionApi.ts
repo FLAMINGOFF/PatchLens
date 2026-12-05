@@ -271,3 +271,51 @@ export async function getCandidates(
   } while (items.length < expectedTotal);
   return { ranked: true, items };
 }
+
+export interface CursorTarget {
+  side: "old" | "new";
+  sha256: string;
+  rva: number;
+}
+
+export interface CursorEvent {
+  seq: number;
+  source: string;
+  pair_id: number;
+  match_id: number | null;
+  targets: CursorTarget[];
+}
+
+/** Tell disassembler plugins which blocks the workbench selected. */
+export function postCursor(
+  matchId: number,
+  rvas: { old_rva?: number; new_rva?: number },
+  token: string,
+  signal: AbortSignal,
+) {
+  return request<CursorEvent>("/api/link/cursor", token, signal, {
+    body: { source: "web", match_id: matchId, ...rvas },
+  });
+}
+
+/** Wait up to `wait` seconds for a cursor move newer than `after`. */
+export async function waitCursor(
+  after: number,
+  wait: number,
+  token: string,
+  signal: AbortSignal,
+): Promise<CursorEvent | null> {
+  const response = await fetch(`/api/link/cursor?after=${after}&wait=${wait}`, {
+    headers: new Headers({ Authorization: `Bearer ${token}` }),
+    signal,
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (response.status === 204) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new SessionRequestError(response.status);
+  }
+  return (await response.json()) as CursorEvent;
+}

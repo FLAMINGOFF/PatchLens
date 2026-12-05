@@ -13,7 +13,7 @@ lint:
     uv run --locked --no-sync cargo clippy --workspace --all-targets --locked -- -D warnings
     uv run --locked --no-sync ruff check .
     uv run --locked --no-sync ruff format --check .
-    uv run --locked --no-sync mypy python scripts tests testdata/synth
+    uv run --locked --no-sync mypy python scripts tests testdata/synth plugins/common
     cd web && corepack pnpm lint
 
 test:
@@ -40,3 +40,6 @@ test-browser: build-web
 
 synth out="testdata/synth/out" *options:
     uv run --no-project --python 3.12 python scripts/build_synth.py --out "{{out}}" {{options}}
+
+package-plugins out="target/plugins":
+    uv run --no-project --python 3.12 python scripts/package_plugins.py --out "{{out}}"

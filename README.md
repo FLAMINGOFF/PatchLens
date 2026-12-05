@@ -320,6 +320,12 @@ The workbench and HTML report show the measured noise percentage for the session
 
 To package the built Web interface in a local wheel, run `just build-web` followed by `uv build --wheel`. / 要将构建后的 Web 界面打包进本地 wheel，请先运行 `just build-web`，再运行 `uv build --wheel`。
 
+## Disassembler plugins / 反汇编器插件
+
+The IDA Pro 9, Binary Ninja and Ghidra plugins color the changed, added and removed functions and blocks of a session, and keep the disassembler's cursor in step with the workbench: select a block in the control-flow graph and the disassembler jumps there, move in the disassembler and the workbench selects the matching block. Start `patchlens serve` first, run `just package-plugins` to build the three packages in `target/plugins/`, and follow the [plugin guide](plugins/README.md) to install them.
+
+IDA Pro 9、Binary Ninja 和 Ghidra 插件给会话中有变化、新增和删除的函数与块着色，并让反汇编器的光标与工作台同步：在控制流图中选中块时反汇编器跳到该处，在反汇编器中移动时工作台选中对应的块。先启动 `patchlens serve`，运行 `just package-plugins` 在 `target/plugins/` 生成三个插件包，再按[插件说明](plugins/README.md)安装。
+
 ## Project resources
 
 - [Documentation site](https://flamingoff.github.io/PatchLens/)

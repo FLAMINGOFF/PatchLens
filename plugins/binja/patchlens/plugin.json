@@ -1,0 +1,19 @@
+{
+  "pluginmetadataversion": 2,
+  "name": "PatchLens",
+  "type": ["ui"],
+  "api": ["python3"],
+  "description": "Color the changes PatchLens found and follow the PatchLens workbench cursor.",
+  "longdescription": "Start `patchlens serve <session.pldb>`, open the old or new binary of that session, and run Plugins > PatchLens > Connect. Changed functions and blocks are highlighted, and selecting a block in the PatchLens workbench navigates here.",
+  "license": {"name": "Apache-2.0", "text": "See LICENSE in the PatchLens repository."},
+  "platforms": ["Darwin", "Linux", "Windows"],
+  "installinstructions": {
+    "Darwin": "Copy the patchlens folder into the Binary Ninja plugins folder.",
+    "Linux": "Copy the patchlens folder into the Binary Ninja plugins folder.",
+    "Windows": "Copy the patchlens folder into the Binary Ninja plugins folder."
+  },
+  "dependencies": {},
+  "version": "@version@",
+  "author": "PatchLens",
+  "minimumbinaryninjaversion": 4911
+}
