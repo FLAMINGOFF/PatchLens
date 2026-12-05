@@ -95,12 +95,24 @@ def test_release_workflow_builds_four_platforms_and_publishes_tags() -> None:
     assert constraint is not None
     assert build["with"]["maturin-version"] == constraint.group(1)
     assert "--locked" in build["with"]["args"]
+    sdist = next(
+        step
+        for step in jobs["sdist"]["steps"]
+        if "maturin-action" in step.get("uses", "")
+    )
+    assert sdist["with"]["command"] == "sdist"
+    wheel_smoke = "\n".join(step.get("run", "") for step in jobs["wheels"]["steps"])
+    assert "-m venv" in wheel_smoke and "-m pip install" in wheel_smoke
+    assert "testdata/synth/release_pair.py --smoke" in wheel_smoke
 
     for name in ("publish", "github-release"):
-        assert jobs[name]["if"] == "github.ref_type == 'tag'"
+        assert (
+            jobs[name]["if"]
+            == "github.event_name == 'push' && github.ref_type == 'tag'"
+        )
     assert jobs["publish"]["environment"]["name"] == "pypi"
     assert jobs["publish"]["permissions"] == {"id-token": "write"}
-    assert set(jobs["publish"]["needs"]) == {"versions", "wheels", "sdist"}
+    assert {"versions", "wheels", "sdist", "docker"} <= set(jobs["publish"]["needs"])
     assert jobs["github-release"]["permissions"] == {"contents": "write"}
     steps = "\n".join(str(step.get("run", "")) for step in jobs["versions"]["steps"])
     assert "scripts/check_release.py" in steps

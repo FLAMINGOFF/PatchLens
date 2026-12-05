@@ -1080,6 +1080,11 @@ M2-13 发布与文档站约定
 - `.github/workflows/docs.yml`：PR 只构建；`main` 的推送、夜间基准完成和手动触发时构建并部署到 GitHub Pages，同时把 `bench-results` 分支放在 `/bench-results/` 下（分支不存在时放占位页）。仓库变量 `PATCHLENS_DOCS_SITE` 为 `true` 时才上传和部署，避免 Pages 未启用时 `main` 出现失败。
 - PyPI 名称、可信发布者、`pypi` 环境、Pages 来源、100 个 CVE 的 Top-5 验收和打标签发布由人工完成，步骤见 `docs/human-todo.md`。
 
+V1-04 发布约定
+
+- Release 继承四平台 wheel、源码包和 PyPI 可信发布。每个平台在独立环境安装 wheel，并用自建 PLX 运行对比与报告。工作流同时打包三种插件、验证 `linux/amd64` 镜像和 CI 对比 Action，并产出 wheel 的 Rust CycloneDX、生产 Python 依赖 CycloneDX 及容器 SPDX。
+- 仅标签推送事件发布。手动运行时即使选择标签也只构建和验证。镜像发布到 GHCR 的版本标签，GitHub Release 附 Python 发行包、插件、SBOM 和镜像标识。CI 对比 Action 使用同一运行器的预载镜像，在断网容器内对比工作区已有的两个构建产物。
+
 M3-03 Linux 获取约定
 
 - `patchlens fetch linux --package <二进制包> --old <版本> --new <版本> -o <目录>` 按二进制包名（例如 `libcurl4`，不是源码包名 `curl`）和完整版本号取两版软件包。Debian 走 snapshot.debian.org 的 `/mr/binary/<包>/<版本>/binfiles?fileinfo=1`，再按 SHA-1 从 `/file/<哈希>` 下载并校验，所请求的架构没有构建时退回 `all`。Ubuntu（`--distro ubuntu`）走 Launchpad devel 接口的 `getPublishedBinaries`，精确匹配包名和版本，取该架构最新且仍有文件的发布记录，再用 `binaryFileUrls(include_meta=true)` 取下载地址并按 SHA-256 校验。架构默认 `amd64`。
