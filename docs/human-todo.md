@@ -104,6 +104,16 @@ On a machine with IDA Pro or Binary Ninja and its BinExport plugin, build the sy
 2. Run `just test-ida`. The PLX files of all four pairs should validate, and each pair's match F1 should be within 0.02 of the Ghidra backend's. With a Hex-Rays license for x86-64, run `just synth` and run the tests again with `PATCHLENS_IDA_HEXRAYS=1` to check the pseudocode difference and its line mapping.
 3. Record the IDA version, the operating system, each pair's F1 and time, and the output of any failure. For a pair that differs by more than 0.02, attach the PLX that `patchlens analyze <sample> --backend ida` writes. The development environment has no IDA, so the backend is tested against a simulated idalib; the real output, above all the operands, image base and Hex-Rays tags, needs a manual check. [IDA backend conventions](design/patchlens-design.md)
 
+## M3-02 · 用 Binary Ninja 运行 Binary Ninja 后端测试 / Run the Binary Ninja backend tests with Binary Ninja
+
+1. 在装有 Binary Ninja 商业版或 Ultimate 版（无头 API 需要这两种许可）的机器上运行 `just setup`，再运行 `uv run --locked --no-sync python "<Binary Ninja 安装目录>/scripts/install_api.py"`。确认 `uv run --locked --no-sync python -m patchlens.backends.binja.export --version` 输出 Binary Ninja 版本。
+2. 运行 `just test-binja`。四对样本的 PLX 都应通过校验，`ir_summary` 为 `mlil`，匹配 F1 与 Ghidra 后端相差不超过 0.02。
+3. 记录 Binary Ninja 版本、许可类型、操作系统、每对样本的 F1 和耗时，以及任何失败的输出。超过 0.02 的样本附上 `patchlens analyze <样本> --backend binja` 生成的 PLX。开发环境没有 Binary Ninja，后端用模拟的视图和记号测试，真实输出（尤其是指令记号、导入名、基址和 MLIL 计数）需要人工验证。[Binary Ninja 后端约定](design/patchlens-design.md)
+
+1. On a machine with Binary Ninja Commercial or Ultimate (the headless API needs one of these licenses), run `just setup`, then `uv run --locked --no-sync python "<Binary Ninja directory>/scripts/install_api.py"`. Confirm that `uv run --locked --no-sync python -m patchlens.backends.binja.export --version` prints the Binary Ninja version.
+2. Run `just test-binja`. The PLX files of all four pairs should validate with `mlil` IR summaries, and each pair's match F1 should be within 0.02 of the Ghidra backend's.
+3. Record the Binary Ninja version, the license edition, the operating system, each pair's F1 and time, and the output of any failure. For a pair that differs by more than 0.02, attach the PLX that `patchlens analyze <sample> --backend binja` writes. The development environment has no Binary Ninja, so the backend is tested against a simulated view and simulated tokens; the real output, above all the instruction tokens, import names, image base and MLIL counts, needs a manual check. [Binary Ninja backend conventions](design/patchlens-design.md)
+
 ## M3-09 · 在三个反汇编器中验证插件 / Check the plugins in the three disassemblers
 
 1. 运行 `just synth` 和 `just build-web`，再用 `testdata/synth/out/added-length-check/elf-x86_64-gcc/{old,new}/debug/sample.so` 生成会话：`patchlens diff <旧> <新> -o case.pldb`，`patchlens triage case.pldb`，然后 `patchlens serve case.pldb`。运行 `just package-plugins`，在 `target/plugins/` 得到三个插件包。按 [plugins/README.md](../plugins/README.md) 安装。

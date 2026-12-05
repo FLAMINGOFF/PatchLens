@@ -15,6 +15,7 @@ from patchlens import _core
 from patchlens.backends.base import SymbolConfig
 from patchlens.backends.binexport import BinExportBackend
 from patchlens.backends.binexport.backend import is_binexport
+from patchlens.backends.binja import BinjaBackend
 from patchlens.backends.ghidra import GhidraBackend
 from patchlens.backends.ida import IdaBackend
 from patchlens.config import ConfigError, Settings, resolve_settings
@@ -55,6 +56,8 @@ def _backend(settings: Settings, backend: str | None = None) -> _CachedBackend:
         return BinExportBackend(settings.cache_dir)
     if name == "ida":
         return IdaBackend(settings.cache_dir)
+    if name == "binja":
+        return BinjaBackend(settings.cache_dir)
     if name != "ghidra":
         raise PatchLensError(f"Unsupported analysis backend: {name}", exit_code=1)
     return GhidraBackend(settings.cache_dir, install_dir=settings.ghidra_install_dir)

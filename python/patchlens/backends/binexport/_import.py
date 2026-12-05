@@ -1057,6 +1057,7 @@ def write_export(
     options: Mapping[str, object],
     meta: Mapping[str, str] | None = None,
     debug_names: str | None | _Auto = _AUTO,
+    ir_summaries: Mapping[int, tuple[str, Mapping[str, int]]] | None = None,
 ) -> ImportResult:
     """Write a PLX for disassembly held in the BinExport2 model.
 
@@ -1064,6 +1065,8 @@ def write_export(
     model share this projection. `image` holds the original binary's bytes, or
     nothing when only the export is available. `options` become the PLX
     analysis options, together with where the image base came from.
+    `ir_summaries` maps a function entry address to its IR kind and operation
+    counts, for backends that read an intermediate language.
     """
     from patchlens.plx import create_plx
 
@@ -1102,5 +1105,16 @@ def write_export(
         importer.program(connection, binary, digest, image_base)
         for function in functions:
             _write_function(connection, importer, function, image_base)
+            summary = (ir_summaries or {}).get(function.entry)
+            if summary is not None:
+                kind, counts = summary
+                connection.execute(
+                    "INSERT INTO ir_summary (function_id, ir_kind, op_hist) VALUES (?, ?, ?)",
+                    (
+                        function.id,
+                        kind,
+                        json.dumps(dict(counts), sort_keys=True, separators=(",", ":")),
+                    ),
+                )
         tag_plx(connection)
     return ImportResult(image_base, base_source, binary)

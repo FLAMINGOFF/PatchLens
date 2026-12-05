@@ -1261,6 +1261,16 @@ M3-01 IDA 后端约定
 - 会话：`meta.pseudocode_projects` 的工程引用增加可选字段 `backend`，IDA 数据库记 `ida`；没有该字段的引用是 Ghidra 工程，已有会话不受影响。加载伪代码时按后端、哈希、工程键和分析选项分组，各后端只在需要时启动。
 - 验收：`tests/test_ida_reader.py` 分别用模拟的 IDA 模块和直接构造的记录生成同一 PLX；`tests/test_ida_backend.py` 用模拟子进程测试版本、缓存、数据库发布、单函数超时、追加伪代码和会话引用；`tests/test_ida_pseudocode.py` 测试标签解析和语法树。`pytest -m ida` 在有授权的机器上分析 `testdata/fixtures/binexport` 的四对样本，要求 PLX 校验通过、匹配 F1 与 Ghidra 后端相差不超过 0.02；设 `PATCHLENS_IDA_HEXRAYS=1` 时还检查 Hex-Rays 伪代码及其行映射。真实 idalib 的结果尚待人工运行。
 
+M3-02 Binary Ninja 后端约定
+
+- 运行方式：`--backend binja` 或配置 `backend = "binja"` 用 Binary Ninja 的无头 Python API 分析二进制，需要商业版或 Ultimate 版许可。分析在 `python -m patchlens.backends.binja.export` 子进程中运行，Binary Ninja 崩溃或超时不影响主进程，超时由主进程结束子进程。运行 PatchLens 的 Python 需能 `import binaryninja`：用该 Python 运行 Binary Ninja 安装目录中的 `scripts/install_api.py`。`BinjaBackend.version()` 启动一次子进程读取 `core_version()`，版本参与 PLX 缓存键。子进程与 IDA 后端共用 `backends/_worker.py` 的启动、退出码和版本读取。
+- 可复现的分析：子进程设置 `BN_DISABLE_USER_SETTINGS`、`BN_DISABLE_USER_PLUGINS` 和 `BN_DISABLE_REPOSITORY_PLUGINS`，不读用户设置和插件，并清除 `_NT_SYMBOL_PATH`，在临时目录中分析二进制的副本。加载选项关闭单函数大小、分析时间和更新次数的上限（与 Ghidra 一样分析每个函数），关闭 PDB 自动下载、符号服务器、debuginfod、同名调试文件和调试目录搜索，本地符号库指向临时目录中的空目录。本地 PDB 复制为副本旁的 `<主名>.pdb`，独立 DWARF 文件经 `analysis.debugInfo.external` 传入；内部调试信息只在 PatchLens 会记录调试名称来源（本地 PDB，或 ELF 的 DWARF）时打开，与 IDA 后端的 `debug_names` 一致。x86 反汇编语法因此保持默认的 `BN_INTEL`；万一仍是 AT&T 语法（操作数顺序相反），子进程报错。
+- 结构导出：`BinjaReader` 读取段、符号表中的导入（`ImportAddressSymbol`，PE 的命名空间是 DLL 名，ELF 去掉 `@GLIBC_…` 等版本后缀）、函数、基本块与出边、指令记号和交叉引用，经 `ModelBuilder` 构造 BinExport2 内存模型，交给 `write_export` 写成 PLX，因此基址对齐、名称来源、边、调用、归一化和噪声标签与 IDA 后端和 BinExport 导入一致，RVA 与 Ghidra 后端相同。函数名只取符号表中的函数符号的原始（未还原）名称，Binary Ninja 自动生成的 `sub_` 名称不计；`ImportedFunctionSymbol`（例如 PLT 桩）和以尾调用开头的函数记为 thunk，`LibraryFunctionSymbol` 记为库函数。同一地址的其他平台函数只取第一个。`TrueBranch`、`FalseBranch`、`UnconditionalBranch`、`IndirectBranch` 边分别记 `true`、`false`、`jump`、`switch`，没有目标的边不计。调用目标来自 `get_callees`，经导入表项的调用和跳转、跳出本函数到其他函数入口的跳转也记为调用；其余代码引用中指向本函数之外的地址记为数据引用，起点恰好是 Binary Ninja 已识别字符串的引用带字符串内容。
+- 操作数：Binary Ninja 的指令记号带类型，内存操作数由 `BeginMemoryOperandToken`、`EndMemoryOperandToken` 标出（x86 的 `lea` 只有结束标记）。`binja/_operands.py` 据此还原尺寸、段前缀、基址、变址、比例（x86 的 `*`，AArch64 的 `lsl`、`uxtw` 等移位）、带符号位移，以及无寄存器时的绝对或 PC 相对地址；AArch64 的方括号内用逗号分隔，括号后的 `!` 保留为文本。单个寄存器和单个数值记号分别成为寄存器和立即数，其他操作数保留显示文本。寄存器名一律小写。地址的标签取符号表中数据和函数符号的原始名称。x86 的 `retn` 记作 `ret`；`je`、`jae` 等别名保持 Binary Ninja 的写法，差异引擎和规则比较分支条件时已把它们与 `jz`、`jnb` 归为同一条件。
+- IR 摘要：每个函数遍历 MLIL 的全部指令及其子表达式，按操作名去掉 `MLIL_` 前缀计数，以 `ir_kind = 'mlil'` 写入 `ir_summary`，JSON 键有序、无空格，与 Ghidra 的 P-code 直方图格式相同。Binary Ninja 跳过或无法生成 IL 的函数不写这一行。
+- 伪代码：本后端不导出伪代码，`decompile` 以退出码 3 报错，函数视图的伪代码为 `unavailable`，不保存分析数据库。`meta.backend` 为 `binja`，`analysis_options` 记录 Binary Ninja 版本、是否使用符号、PDB 与 DWARF 文件的哈希和基址来源。
+- 验收：`tests/test_binja_reader.py` 用模拟的视图和 BN_INTEL 记号生成与 IDA 后端相同的 PLX（条件跳转写作 `je`），并检查 MLIL 直方图、ELF 导入名、函数种类和 x86、AArch64 操作数；`tests/test_binja_backend.py` 用模拟子进程测试版本、缓存、退出码和超时，用模拟的 `binaryninja` 模块运行导出子进程，检查加载选项、本地 PDB 和 AT&T 语法检查。`pytest -m binja` 在有授权的机器上分析 `testdata/fixtures/binexport` 的四对样本，要求 PLX 校验通过、`ir_summary` 为 `mlil`、匹配 F1 与 Ghidra 后端相差不超过 0.02。真实 Binary Ninja 的结果尚待人工运行。
+
 后端协议与插件
 # python/patchlens/backends/base.py
 class Backend(Protocol):

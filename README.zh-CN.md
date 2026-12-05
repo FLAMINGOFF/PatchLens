@@ -270,6 +270,17 @@ uv run --locked --no-sync python -m patchlens.backends.ida.export --version
 
 分析和反编译在独立进程中运行。IDA 数据库保存在缓存中 PLX 的旁边，之后在私有副本上反编译伪代码，无需重新分析。有 Hex-Rays 许可时，函数视图显示 Hex-Rays 伪代码，并把各行映射到基本块；每个函数单独计时。PLX 的地址和归一化与 Ghidra 后端相同。在有授权的机器上运行 `just test-ida`，可对照 Ghidra 的结果检查此后端。[IDA 后端约定](docs/design/patchlens-design.md)
 
+## Binary Ninja 后端
+
+有 Binary Ninja 商业版或 Ultimate 版许可时，`--backend binja` 用其无头 API 分析二进制，例如 `patchlens diff old.so new.so --backend binja`。用 Binary Ninja 自带的脚本把 `binaryninja` Python API 安装到 PatchLens 环境，再检查配置：
+
+```sh
+uv run --locked --no-sync python "<Binary Ninja 安装目录>/scripts/install_api.py"
+uv run --locked --no-sync python -m patchlens.backends.binja.export --version
+```
+
+分析在独立进程中运行，不读取 Binary Ninja 的用户设置和插件，也不访问符号服务器和 debuginfod，只加载 PatchLens 找到的本地 PDB 或 DWARF 文件。PLX 的地址和归一化与 Ghidra 后端相同，并把 MLIL 操作计数记为 IR 摘要。此后端不导出伪代码，函数视图比较汇编。在有授权的机器上运行 `just test-binja`，可对照 Ghidra 的结果检查此后端。[Binary Ninja 后端约定](docs/design/patchlens-design.md)
+
 ## 合成样本基线
 
 先运行 `just synth`。将 GhIDriff 1.0.0 安装到独立 Python 环境，并在该环境安装 Ghidra 12.1.4 内置的 PyGhidra wheel。用 `PATCHLENS_GHIDRIFF` 指向该环境的 `ghidriff` 可执行文件，或将它加入 `PATH`。[GhIDriff 发行版](https://github.com/clearbluejar/ghidriff/releases)

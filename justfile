@@ -27,6 +27,9 @@ test-ghidra:
 test-ida:
     uv run --locked --no-sync pytest -m "ida and not network"
 
+test-binja:
+    uv run --locked --no-sync pytest -m "binja and not network"
+
 test-unblob:
     uv run --locked --no-sync pytest -m "unblob and not network"
 
