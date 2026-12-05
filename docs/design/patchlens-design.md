@@ -1086,6 +1086,16 @@ M3-03 Linux 获取约定
 - 查找调试文件时先只用缓存依次查各来源，任一来源已有缓存时不访问网络，缓存不全时再联网。`--cve` 从 NVD 读取描述、影响类型、CWE 和组件写进清单，清单可直接作为 `triage --advisory` 的输入，公告的文件名取清单里全部 ELF 的文件名。
 - `fetch.json` 仍为 `patchlens.fetch/v1`，`source` 为 `linux`，记录发行版、包名、架构、CVE 与公告、两版的软件包和调试包（名称、SHA-256、地址），以及逐对文件的路径、SHA-256、Build ID、DWARF 来源（`embedded`、`separate` 或 `none`）和调试文件。输出目录的写入与替换规则与 Windows 获取相同。网络或来源错误退出码 4；参数错误、两版都没有 ELF 文件或 `--file` 找不到文件时退出码 1。
 
+M3-04 固件获取约定
+
+- `patchlens fetch firmware --old <镜像> --new <镜像> -o <目录>` 接受本地文件或 https 地址。地址经获取缓存下载，`--old-sha256` 和 `--new-sha256` 可校验镜像。命令调用外部的 unblob，按顺序取 `--unblob`、环境变量 `PATCHLENS_UNBLOB`（可带参数）和 PATH 上的 `unblob`，不把 unblob 作为 Python 依赖。unblob 自己需要 sasquatch、7z 等解包工具，按它的文档安装。
+- 找不到或无法运行 unblob、unblob 超时（默认 1 小时）或异常退出时退出码 3。unblob 以 1 退出但有解包结果时继续，清单把该侧记为不完整，命令在标准错误提示。unblob 什么都没解出时退出码 2。
+- unblob 按字节范围命名切出的碎片和它们的解包目录（例如 `1024-5120.squashfs_v4_le_extract`），而同一文件系统在两版镜像中的偏移常常不同。复制时去掉字节范围（得到 `squashfs_v4_le_extract`），同一目录中同类碎片按偏移依次加 `~2`、`~3`；顶层的 `<镜像名>_extract` 也去掉。这样两版的同一文件得到同一路径。
+- 只复制普通文件。链接、设备、无法读取的文件和名字含反斜杠的文件跳过并计数，不跟随链接，不读写解包目录以外的内容。复制时同时计算 SHA-256。
+- 两版的全部普通文件按路径和 SHA-256 比较，清单的 `summary` 统计未变、修改、新增和删除的文件数。`files` 只列内容变化或只在一侧出现的 ELF 文件（按 ELF 魔数判断），给出两侧路径和 SHA-256，供 `diff` 和 M3-05 的目录对比使用。命令在标准错误列出这些文件。
+- `fetch.json` 的 `source` 为 `firmware`，记录 unblob 版本，两版镜像的名称、SHA-256、大小和地址，以及是否完整、复制的文件数和跳过数。输出目录的写入与替换规则与其他获取命令相同。镜像不存在或与给定哈希不符时退出码 2，下载失败退出码 4，参数错误退出码 1。
+- 测试镜像由 `testdata/firmware/build.py` 用 mksquashfs 生成并入库：厂商头加 SquashFS 4 文件系统，两版的头长度不同，其中的 ELF 文件只有文件头和元数据节。CI 的 Linux 作业安装固定版本的 unblob 和核对过哈希的 sasquatch，运行 `pytest -m unblob`；其余测试用模拟 unblob 目录结构的替身。
+
 M2-01 本地服务约定
 
 - `patchlens serve [会话库] --port <端口>` 只绑定 IPv4 `127.0.0.1`。默认端口为 `8765`，端口 `0` 由系统分配。命令行输出实际 URL，每次启动生成的访问令牌单独写到标准错误。`--json` 使用 `schemas/serve-v1.schema.json` 输出 URL。
@@ -1123,7 +1133,7 @@ patchlens bench compare <报告...> -o <路径>	将同一组输入的三份 JSON
 patchlens bench gate <结果...> --baseline <结果...> [--threshold 0.02]	对比 PatchLens 基准结果与基线，任一汇总指标降幅超过阈值时退出码 5	M2
 patchlens serve [<会话库>] [--port <端口>]	启动本地服务 API 和 Web 界面	M2
 patchlens fetch linux --package <二进制包> --old <版本> --new <版本> [--distro debian|ubuntu] [--arch amd64] [--file <文件>] [--cve <编号>] -o <目录>	从 snapshot.debian.org 或 Launchpad 取两版软件包中的 ELF 文件，从 debuginfod 或 -dbgsym 包取调试文件，写出 fetch.json	M3
-patchlens fetch firmware	固件获取与解包	M3
+patchlens fetch firmware --old <镜像或地址> --new <镜像或地址> [--old-sha256 <哈希>] [--new-sha256 <哈希>] [--unblob <路径>] -o <目录>	用 unblob 解包两版固件，按哈希列出变化的 ELF 文件，写出 fetch.json	M3
 patchlens diff-tree <目录A> <目录B> -o <会话库>	目录树对比	M3
 patchlens mcp	以 stdio 方式启动 MCP 服务	M3
 退出码是稳定接口，脚本和 CI 可以依赖：

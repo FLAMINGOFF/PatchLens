@@ -49,6 +49,18 @@ jobs:
       - name: Test the report and local web interface in Chromium
         if: runner.os == 'Linux'
         run: just test-browser
+      - name: Install unblob and its SquashFS extractor
+        if: runner.os == 'Linux'
+        run: |
+          uv tool install unblob==26.11.26
+          echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
+          curl -fsSL -o "$RUNNER_TEMP/sasquatch_1.0_amd64.deb" \
+            https://github.com/onekey-sec/sasquatch/releases/download/sasquatch-v4.5.1-6/sasquatch_1.0_amd64.deb
+          echo "efbc92bd27594e01211e1b582f105a463a0017360a0746a93de3f283906ade95  $RUNNER_TEMP/sasquatch_1.0_amd64.deb" | sha256sum --check --strict
+          sudo apt-get install -y --no-install-recommends "$RUNNER_TEMP/sasquatch_1.0_amd64.deb"
+      - name: Unpack the firmware fixtures with unblob
+        if: runner.os == 'Linux'
+        run: just test-unblob
       - name: Verify the native Python extension
         run: uv run --locked --no-sync python -c "import patchlens._core; print(patchlens._core.version())"
       - name: Verify the installed CLI

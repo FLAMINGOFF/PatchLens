@@ -94,6 +94,14 @@ patchlens diff work/old/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 \
 
 `--package` 填二进制包名（不是源码包名），`--old` 和 `--new` 填完整的包版本号。Debian 软件包从 snapshot.debian.org 下载，加 `--distro ubuntu` 时从 Launchpad 下载，每个软件包都按软件源列出的哈希校验，调试文件按 Build ID 校验。包里的每个 ELF 文件按包内路径保存到 `work/old/` 和 `work/new/`。`--file` 只保留指定的文件；版本后缀变了的共享库仍与对应文件配对。调试文件先从 debuginfod 取，再从同版本的 `-dbgsym` 包取，保存在各 ELF 文件同目录的 `.build-id/` 下，`diff` 使用默认的 `--symbols auto` 即可找到。`--debuginfod` 指定其他服务器，`--no-debuginfod` 不查询服务器。找不到调试信息的文件会列在标准错误中。`--cve` 把 NVD 公告写进 `work/fetch.json`，该文件可作为 `triage --advisory` 的输入。缓存、`--refresh` 和退出码与 Windows 获取相同。[Linux 获取约定](docs/design/patchlens-design.md)
 
+## 解包固件更新
+
+```sh
+patchlens fetch firmware --old router-1.0.bin --new router-1.1.bin -o work/
+```
+
+命令对两个镜像运行 [unblob](https://github.com/onekey-sec/unblob)，把解出的每个普通文件复制到 `work/old/` 和 `work/new/`。请按 unblob 文档安装它和各个解包工具，例如 SquashFS 需要的 sasquatch。命令依次使用 `--unblob`、`PATCHLENS_UNBLOB` 和 `PATH` 上的 `unblob`。unblob 按字节范围命名切出的碎片，而两版的偏移通常不同，所以复制时去掉字节范围，同一文件在两版中得到同一路径。链接和特殊文件会跳过。`work/fetch.json` 按 SHA-256 统计未变、修改、新增和删除的文件数，并列出内容变化或只在一侧出现的 ELF 文件，命令也会打印这些文件。镜像也可以是 https 地址，经缓存下载，`--old-sha256` 和 `--new-sha256` 可校验。unblob 无法运行或失败时退出码为 3；unblob 报错但解出了文件时，该侧记为不完整。[固件获取约定](docs/design/patchlens-design.md)
+
 ## 会话变更排序
 
 ```sh
