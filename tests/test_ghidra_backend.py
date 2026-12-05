@@ -14,6 +14,7 @@ import zstandard
 from patchlens.backends.base import BackendError, SymbolConfig
 from patchlens.backends.ghidra import GhidraBackend
 from patchlens.backends.ghidra._decompile import DecompileRequest
+from patchlens.backends.ghidra._launcher import start_headless
 from patchlens.backends.ghidra.backend import STRUCTURAL_EXPORT_REVISION
 from patchlens.backends.ghidra.decompile import _decompile_functions
 from patchlens.plx import create_plx
@@ -66,6 +67,68 @@ def test_backend_requires_jdk_not_only_java(
     assert not backend.available()
     (java_bin / f"javac{extension}").touch()
     assert backend.available()
+
+
+@pytest.mark.parametrize("jdk_source", ["path", "home", "environment", "properties"])
+def test_worker_launch_uses_read_only_jdk_discovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, jdk_source: str
+) -> None:
+    install = tmp_path / "Ghidra release"
+    support = install / "support"
+    support.mkdir(parents=True)
+    (support / "LaunchSupport.jar").touch()
+    discovered = tmp_path / "compatible JDK"
+    discovered.mkdir()
+    configured = tmp_path / "configured JDK"
+    overrides = jdk_source in {"environment", "properties"}
+    monkeypatch.delenv("JAVA_HOME_OVERRIDE", raising=False)
+    if jdk_source == "environment":
+        monkeypatch.setenv("JAVA_HOME_OVERRIDE", str(configured))
+    value = str(configured) if jdk_source == "properties" else ""
+    (support / "launch.properties").write_text(
+        f"JAVA_HOME_OVERRIDE={value}\n", encoding="utf-8"
+    )
+    home = tmp_path / "JAVA_HOME"
+    home.mkdir()
+    monkeypatch.setenv("JAVA_HOME", str(home))
+    path_java = str(tmp_path / "PATH" / "java") if jdk_source == "path" else None
+    monkeypatch.setattr("shutil.which", lambda command: path_java)
+    calls: list[list[str]] = []
+    launched: list[Path] = []
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert kwargs.get("shell", False) is False
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, f"{discovered}\n", "")
+
+    launcher = SimpleNamespace(install_dir=install, java_home=configured)
+    launcher.start = lambda: launched.append(launcher.java_home)
+    pyghidra = ModuleType("pyghidra")
+    pyghidra.__dict__.update(
+        started=lambda: False, HeadlessPyGhidraLauncher=lambda: launcher
+    )
+    monkeypatch.setattr(subprocess, "run", run)
+    start_headless(pyghidra)
+
+    if overrides:
+        assert launched == [configured]
+        assert calls == []
+    else:
+        home_java = home / "bin" / ("java.exe" if os.name == "nt" else "java")
+        if path_java is not None:
+            assert calls.pop(0) == [path_java, "-version"]
+        assert calls == [
+            [
+                path_java or str(home_java),
+                "-cp",
+                str(support / "LaunchSupport.jar"),
+                "LaunchSupport",
+                str(install),
+                "-jdk_home",
+            ]
+        ]
+        assert launched == [discovered]
+        assert "JAVA_HOME_OVERRIDE" not in os.environ
 
 
 def test_worker_launch_cache_and_options_invalidation(
