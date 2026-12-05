@@ -168,6 +168,23 @@ for card in session.explain().hypotheses:
     print(card.match_id, card.validated, card.card.fix)
 ```
 
+## 让 AI 智能体读取差异
+
+`patchlens mcp` 以 stdio 方式运行 MCP（Model Context Protocol）服务，把会话提供给 AI 智能体。在 MCP 客户端里这样配置：
+
+```json
+{
+  "mcpServers": {
+    "patchlens": {
+      "command": "patchlens",
+      "args": ["mcp", "/path/to/comparison.pldb"]
+    }
+  }
+}
+```
+
+智能体可以用六个工具：`get_session`、`open_session`、`list_candidates`、`get_function_diff`、`get_pseudocode_diff` 和 `explain_candidate`，每个工具都声明了输入和输出格式。`explain_candidate` 返回 PatchLens 会发给自己模型的证据（公告摘要、规则命中和带行号的伪代码差异）、假设卡片的格式和已保存的卡片，智能体可以据此自己写解释。只有以 `patchlens mcp --llm` 启动时，客户端才能请配置的模型生成经过校验的卡片；否则不会向任何地方发送数据。
+
 ## 查看函数的伪代码差异
 
 ```python

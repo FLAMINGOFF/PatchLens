@@ -181,6 +181,19 @@ def read_candidates(path: Path, top: int) -> list[Candidate]:
     return triage_session(path, limit=limit)
 
 
+def read_candidate(path: Path, match_id: int) -> Candidate | None:
+    """Return the saved candidate of one function relation, without scoring."""
+    if type(match_id) is not int or not 1 <= match_id < 1 << 63:
+        raise PatchLensError(
+            "A function match ID must be a positive SQLite integer", exit_code=1
+        )
+    with _read_database(path) as db:
+        if not _has_scores(db, path):
+            return None
+        found = _candidate_rows(db, path, 1, match_id=match_id)
+    return found[0] if found else None
+
+
 def read_saved_candidates(
     path: Path, *, offset: int, limit: int
 ) -> tuple[bool, int, list[Candidate], dict[int, CandidateDetails]]:
@@ -507,7 +520,12 @@ def _noise_fraction(view: _Record) -> float:
 
 
 def _candidate_rows(
-    db: sqlite3.Connection, path: Path, limit: int, *, offset: int = 0
+    db: sqlite3.Connection,
+    path: Path,
+    limit: int,
+    *,
+    offset: int = 0,
+    match_id: int | None = None,
 ) -> list[Candidate]:
     db.row_factory = sqlite3.Row
     rows = db.execute(
@@ -518,12 +536,13 @@ def _candidate_rows(
                FROM finding AS f JOIN function_match AS fm ON fm.id = f.match_id
                LEFT JOIN diff_summary AS ds ON ds.match_id = fm.id
                LEFT JOIN pair AS p ON p.id = fm.pair_id
-               ORDER BY f.rank, f.match_id LIMIT ? OFFSET ?
+               WHERE :match_id IS NULL OR f.match_id = :match_id
+               ORDER BY f.rank, f.match_id LIMIT :limit OFFSET :offset
            )
            SELECT ranked.*, rh.rule_id, rh.strength, rh.evidence
            FROM ranked LEFT JOIN rule_hit AS rh ON rh.finding_id = ranked.id
            ORDER BY ranked.rank, ranked.match_id, rh.rule_id""",
-        (limit, offset),
+        {"match_id": match_id, "limit": limit, "offset": offset},
     )
     candidates = []
     try:
