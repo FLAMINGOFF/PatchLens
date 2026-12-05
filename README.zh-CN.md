@@ -13,6 +13,10 @@ pip install --pre patchlens
 patchlens --version
 ```
 
+## Beta 试用
+
+试用 Beta 请按 [试用指南](docs/beta/tester-guide.md)：安装、对比一组 Windows、Linux 或自己的构建、查看排名，然后提交 [Beta 试用反馈](https://github.com/FLAMINGOFF/PatchLens/issues/new?template=beta-feedback.yml) 表单。
+
 ## 开发环境
 
 请安装 Rustup、本机链接器、uv、Node.js 26、Corepack 和 just。在 Windows 上，请安装包含 Windows SDK 的 MSVC 生成工具。仓库固定了 Rust 工具链和 pnpm 版本，`just setup` 使用 Python 3.12。

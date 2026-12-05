@@ -13,6 +13,10 @@ pip install --pre patchlens
 patchlens --version
 ```
 
+## Beta testing
+
+To try the Beta, follow the [tester guide](docs/beta/tester-guide.md): install, compare one Windows, Linux or own pair of builds, review the ranking, and send the [Beta feedback](https://github.com/FLAMINGOFF/PatchLens/issues/new?template=beta-feedback.yml) form.
+
 ## Development setup
 
 Install Rustup and a native linker, uv, Node.js 26, Corepack and just. On Windows, install the MSVC build tools with the Windows SDK. The repository pins the Rust toolchain and pnpm, and `just setup` uses Python 3.12.
