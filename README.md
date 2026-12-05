@@ -170,6 +170,23 @@ for card in session.explain().hypotheses:
     print(card.match_id, card.validated, card.card.fix)
 ```
 
+## Use PatchLens from an AI agent
+
+`patchlens mcp` serves a session to AI agents over the Model Context Protocol on stdio. Add it to an MCP client, for example:
+
+```json
+{
+  "mcpServers": {
+    "patchlens": {
+      "command": "patchlens",
+      "args": ["mcp", "/path/to/comparison.pldb"]
+    }
+  }
+}
+```
+
+The agent gets six tools: `get_session`, `open_session`, `list_candidates`, `get_function_diff`, `get_pseudocode_diff` and `explain_candidate`. Every tool declares its input and output schema. `explain_candidate` returns the evidence that PatchLens would send its own model (the advisory summary, rule hits and a numbered pseudocode diff), the card schema and any saved cards, so the agent can write the explanation itself. Only a server started with `patchlens mcp --llm` lets a client ask the configured model for a checked card; otherwise nothing leaves the machine.
+
 ## Read a function's pseudocode difference
 
 ```python

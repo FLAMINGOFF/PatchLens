@@ -809,6 +809,59 @@ def report(
         typer.echo(str(path))
 
 
+@app.command("mcp")
+def mcp_command(
+    ctx: typer.Context,
+    session_path: Annotated[
+        Path | None, typer.Argument(help="Local PLDB session. 本地 PLDB 会话库。")
+    ] = None,
+    llm: Annotated[
+        bool,
+        typer.Option(
+            "--llm",
+            help="Let explain_candidate ask the configured model when a client "
+            "sets ask_model. 允许 explain_candidate 在客户端要求时询问配置的模型。",
+        ),
+    ] = False,
+) -> None:
+    """Serve a session to AI agents over MCP on stdio. 以 stdio 方式启动 MCP 服务。"""
+    from patchlens.mcp import create_server, run_stdio
+
+    settings = _settings(ctx)
+    model = provider = None
+    if llm:
+        from patchlens.cli import _llm
+        from patchlens.llm import make_provider
+
+        options = ctx.find_root().obj
+        config = options.config if isinstance(options, GlobalOptions) else None
+        model = _invoke(
+            settings, lambda: _llm.llm_settings(config, settings.lang == "zh-CN")
+        )
+        provider = _invoke(settings, lambda: make_provider(model))
+    session = (
+        _invoke(
+            settings,
+            lambda: open_session(
+                session_path,
+                cache_dir=settings.cache_dir,
+                install_dir=settings.ghidra_install_dir,
+            ),
+        )
+        if session_path is not None
+        else None
+    )
+    server = create_server(
+        session,
+        cache_dir=settings.cache_dir,
+        install_dir=settings.ghidra_install_dir,
+        llm=model,
+        provider=provider,
+    )
+    # Standard output carries the protocol, so nothing else is printed there.
+    _invoke(settings, lambda: run_stdio(server))
+
+
 @app.command()
 def serve(
     ctx: typer.Context,

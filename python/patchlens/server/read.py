@@ -4,7 +4,14 @@ from pathlib import Path
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    ValidationError,
+    WithJsonSchema,
+)
 
 from patchlens.errors import PatchLensError
 from patchlens.rules.model import RuleHit
@@ -31,6 +38,14 @@ _BlockID = Annotated[
     int,
     Field(ge=-(1 << 63), le=_I64_MAX),
     PlainSerializer(lambda value: str(value), return_type=str, when_used="json"),
+    # JSON carries the signed 64-bit ID as a decimal string in every schema mode.
+    WithJsonSchema(
+        {
+            "type": "string",
+            "pattern": "^-?[0-9]{1,19}$",
+            "description": "Signed 64-bit block ID as a decimal string.",
+        }
+    ),
 ]
 _Relation = Literal["matched", "added", "removed", "inlined", "extracted", "merged"]
 _Offset = Annotated[int, Query(ge=0, le=_I64_MAX, description="Zero-based offset.")]
@@ -176,7 +191,8 @@ class PseudocodeResponse(BaseModel):
     unified: str
 
 
-def _pseudocode_response(match_id: int, code: PseudocodeDiff) -> PseudocodeResponse:
+def pseudocode_response(match_id: int, code: PseudocodeDiff) -> PseudocodeResponse:
+    """Project a pseudocode diff into the DTO shared by the API and MCP tools."""
     old_present, new_present = code.present
     return PseudocodeResponse(
         match_id=match_id,
@@ -219,6 +235,24 @@ def build_cfg_response(
         old=_graph(old) if view_available else None,
         new=_graph(new) if view_available else None,
         alignment=BlockAlignment.model_validate(diff.blocks),
+    )
+
+
+def diff_response(path: Path, match_id: int) -> DiffResponse:
+    """Read the saved block, edge and instruction edits of one function relation."""
+    snapshot = read_stored_view(path, match_id)
+    diff = FunctionDiff.from_view(match_id, snapshot.view)
+    old, new = snapshot.ends.get("old"), snapshot.ends.get("new")
+    return DiffResponse(
+        match_id=match_id,
+        kind=cast(_Relation, snapshot.kind),
+        changed=snapshot.changed,
+        view_available=snapshot.payload is not None,
+        old=CandidateEndpoint(old.name, old.rva) if old is not None else None,
+        new=CandidateEndpoint(new.name, new.rva) if new is not None else None,
+        blocks=BlockAlignment.model_validate(diff.blocks),
+        edges=tuple(EdgeEdit.model_validate(edge) for edge in diff.edges),
+        insns=tuple(InstructionChange.model_validate(insn) for insn in diff.insns),
     )
 
 
@@ -301,20 +335,7 @@ def read_router() -> APIRouter:
     @router.get("/functions/{match_id}/diff")
     def get_diff(match_id: MatchIdParam, session: SessionParam) -> DiffResponse:
         """Return the saved block, edge and instruction edits."""
-        snapshot = read_stored_view(session.path, match_id)
-        diff = FunctionDiff.from_view(match_id, snapshot.view)
-        old, new = snapshot.ends.get("old"), snapshot.ends.get("new")
-        return DiffResponse(
-            match_id=match_id,
-            kind=cast(_Relation, snapshot.kind),
-            changed=snapshot.changed,
-            view_available=snapshot.payload is not None,
-            old=CandidateEndpoint(old.name, old.rva) if old is not None else None,
-            new=CandidateEndpoint(new.name, new.rva) if new is not None else None,
-            blocks=BlockAlignment.model_validate(diff.blocks),
-            edges=tuple(EdgeEdit.model_validate(edge) for edge in diff.edges),
-            insns=tuple(InstructionChange.model_validate(insn) for insn in diff.insns),
-        )
+        return diff_response(session.path, match_id)
 
     @router.get("/functions/{match_id}/cfg")
     def get_cfg(match_id: MatchIdParam, session: SessionParam) -> CfgResponse:
@@ -331,7 +352,7 @@ def read_router() -> APIRouter:
     ) -> PseudocodeResponse:
         """Return saved pseudocode statuses and unified diff without decompiling."""
         snapshot = read_stored_view(session.path, match_id)
-        return _pseudocode_response(match_id, stored_pseudocode(snapshot))
+        return pseudocode_response(match_id, stored_pseudocode(snapshot))
 
     @router.post("/functions/{match_id}/pseudocode")
     def load_pseudocode(
@@ -344,6 +365,6 @@ def read_router() -> APIRouter:
             cache_dir=session.cache_dir,
             install_dir=session.install_dir,
         )
-        return _pseudocode_response(match_id, code)
+        return pseudocode_response(match_id, code)
 
     return router

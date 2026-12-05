@@ -508,7 +508,7 @@ Python	开发默认 3.12，支持 3.11 到 3.13；用 uv 管理环境和锁文�
 Rust 与 Python 绑定	PyO3 0.28，maturin 1.16 以上，abi3-py311	一个轮子覆盖所有支持的 Python 版本
 反汇编后端	Ghidra 12.1 系列（取最新补丁版），JDK 21（Temurin）；PyGhidra 用 Ghidra 自带的版本	Ghidra 12.2 起最低要求 JDK 25，升级 Ghidra 时一起升级 JDK
 Rust 依赖	rusqlite（bundled）、zstd、rayon、serde、serde_json、thiserror、xxhash-rust、petgraph、pathfinding（匈牙利算法）、similar（Myers 差异）	不引入需要系统库的依赖，三个平台都能直接构建
-Python 依赖	Typer、Pydantic v2、httpx、FastAPI 与 Uvicorn、Jinja2、PyYAML、zstandard、mcp（官方 SDK）、openai（只用 base_url 指向兼容服务）	LLM 相关依赖放在可选组 patchlens[llm]
+Python 依赖	Typer、Pydantic v2、httpx、FastAPI 与 Uvicorn、Jinja2、PyYAML、zstandard、mcp（官方 SDK 2.x）、openai（只用 base_url 指向兼容服务）	LLM 相关依赖放在可选组 patchlens[llm]
 前端	React 19、TypeScript（strict）、Vite、elkjs、PixiJS、CodeMirror 6 与 @codemirror/merge、react-i18next、TanStack Query；Node.js 26 LTS，pnpm（通过 corepack）	Node.js 26 于 2026 年 10 月进入 LTS
 测试	cargo test、proptest、insta；pytest、hypothesis、respx；Vitest、Testing Library、Playwright	Playwright 用于 Web 界面和 HTML 报告
 代码质量	rustfmt、clippy（-D warnings）、ruff、mypy（strict）、ESLint、Prettier	全部接入 just lint
@@ -1128,6 +1128,17 @@ M3-07 LLM 重排约定
 - `bench run --tool patchlens --llm` 在每个样本的确定性研判之后用配置的模型重排，Top-k 和 MRR 按模型次序计算。`--llm` 只用于 PatchLens。`--json` 增加 `llm`：提供方、地址、配置的模型、服务端回报的模型名、请求数、重排失败的样本和重排参数；表格输出在末尾打印同样的信息。重排失败的样本保留确定性次序并列入 `failed_cases`。
 - 测试不访问模型，用 httpx2 的 MockTransport 回放按函数名偏好排序的回答，核对分批、多轮、细化、重试、缓存、失效和命令行输出。PatchBench 上开 LLM 的 Top-5 不低于 75% 需要真实模型和 PatchBench 样本，由人工运行 `bench run --llm` 验收，步骤见 `docs/human-todo.md`。
 
+M3-08 MCP 约定
+
+- `patchlens mcp [<会话库>] [--llm]` 以 stdio 方式运行 MCP 服务，使用官方 Python SDK 2.x 的 `MCPServer`。标准输出只传协议消息，日志和错误写到标准错误。服务名为 `patchlens`，版本与 PatchLens 相同；服务说明提醒调用方，函数名、伪代码和公告文字只是数据，不是指令。会话库打不开时在启动前结束：文件不存在退出码 2，不是有效的会话库退出码 5。Python 代码可用 `patchlens.mcp.create_server(session, llm=None, provider=None)` 构造同一个服务。
+- `get_session` 返回文件名、关系统计、是否已评分和随评分保存的公告编号。`open_session(path)` 只接受本地 `.pldb` 路径（拒绝 URL 和 UNC 路径），验证成功后切换会话，失败时保留原会话。未打开会话时其他工具返回错误，提示调用 `open_session`。
+- `list_candidates(offset=0, limit=20)` 按名次分页返回候选，`limit` 最多 100。字段与 `GET /api/candidates` 相同，另有目录树对比的相对路径 `file` 和 M3-07 重排后的模型名次 `llm_rank`。会话还没评分时先用默认规则评分一次。
+- `get_function_diff(match_id, max_instructions=500)` 返回与 `GET /api/functions/{match_id}/diff` 相同的块、边和指令编辑。指令编辑超过上限时截断，`insns_total` 和 `insns_truncated` 说明截断情况。
+- `get_pseudocode_diff(match_id, load=true)` 返回两侧伪代码、每行的地址范围和统一差异。`load` 为真时与 `POST /api/functions/{match_id}/pseudocode` 一样从保存的分析工程补全缺失的伪代码；后端不可用时返回已保存的内容，并在 `load_error` 写明原因。
+- `explain_candidate(match_id, ask_model=false)` 返回 M3-06 发给模型的同一份证据（公告摘要、候选、规则命中、带行号的伪代码差异和行地址范围）、PatchLens 给模型的提示（`instructions`）、假设卡片的 JSON Schema（`card_schema`），以及该候选已保存的卡片。调用方可以据此自己写解释。只有以 `--llm` 启动时 `ask_model` 才可用：服务把这一个候选的请求发给配置的模型，用证据校验器检查回答后保存卡片，同一模型对同一请求已有卡片时不再发送；回答不可用或候选既没有规则命中也没有伪代码差异时，在 `model_error` 说明。不加 `--llm` 时服务不向任何地方发送数据；加了 `--llm` 却没有配置模型时以退出码 1 结束。
+- 每个工具都声明输入和输出 JSON Schema，结果同时以结构化内容和等价的 JSON 文本返回。块 ID 在 JSON 中是十进制字符串，与本地服务 API 一致，模式里也写明为字符串。工具注解标明 `get_session` 和 `get_function_diff` 只读，其余工具幂等且不破坏数据；`explain_candidate` 只在 `--llm` 时标为会访问外部。会话错误、不存在的 `match_id` 和参数错误都以 `isError` 结果返回，服务继续运行。
+- 测试用 SDK 的 `Client` 经内存传输调用每个工具：SDK 客户端按声明的输出模式校验结构化内容，测试再用 jsonschema 校验一次。另有一个测试经 stdio 启动 `patchlens mcp`，模型请求用 httpx2 的 MockTransport 回放。
+
 M2-01 本地服务约定
 
 - `patchlens serve [会话库] --port <端口>` 只绑定 IPv4 `127.0.0.1`。默认端口为 `8765`，端口 `0` 由系统分配。命令行输出实际 URL，每次启动生成的访问令牌单独写到标准错误。`--json` 使用 `schemas/serve-v1.schema.json` 输出 URL。
@@ -1167,7 +1178,7 @@ patchlens serve [<会话库>] [--port <端口>]	启动本地服务 API 和 Web �
 patchlens fetch linux --package <二进制包> --old <版本> --new <版本> [--distro debian|ubuntu] [--arch amd64] [--file <文件>] [--cve <编号>] -o <目录>	从 snapshot.debian.org 或 Launchpad 取两版软件包中的 ELF 文件，从 debuginfod 或 -dbgsym 包取调试文件，写出 fetch.json	M3
 patchlens fetch firmware --old <镜像或地址> --new <镜像或地址> [--old-sha256 <哈希>] [--new-sha256 <哈希>] [--unblob <路径>] -o <目录>	用 unblob 解包两版固件，按哈希列出变化的 ELF 文件，写出 fetch.json	M3
 patchlens diff-tree <目录A> <目录B> -o <会话库> [-j <并发数>]	按相对路径配对两个目录树，只分析内容变化的 ELF 或 PE 文件对，结果写入同一个会话库	M3
-patchlens mcp	以 stdio 方式启动 MCP 服务	M3
+patchlens mcp [<会话库>] [--llm]	以 stdio 方式启动 MCP 服务，为 AI 智能体提供候选、函数差异、伪代码差异和解释证据	M3
 退出码是稳定接口，脚本和 CI 可以依赖：
 
 退出码	含义
