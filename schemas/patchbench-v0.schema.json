@@ -18,7 +18,11 @@
       "additionalProperties": false,
       "required": ["version", "sha256"],
       "properties": {
-        "kb": { "type": "string", "pattern": "^KB[0-9]+$" },
+        "kb": {
+          "type": "string",
+          "description": "KB of the update that first shipped the file, or BASE for the release image.",
+          "pattern": "^(?:KB[0-9]+|BASE)$"
+        },
         "version": { "$ref": "#/$defs/text" },
         "sha256": {
           "type": "string",

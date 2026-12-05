@@ -46,7 +46,7 @@ PLACEHOLDER_REVIEWERS = re.compile(r"^(?:draft|pending):", re.IGNORECASE)
 _SHA256 = re.compile(r"[0-9A-Fa-f]{64}")
 _CVE = re.compile(r"CVE-[0-9]{4}-[0-9]{4,}")
 _CONTROL = re.compile(r"control-[a-z0-9]+(?:-[a-z0-9]+)*")
-_KB = re.compile(r"KB[0-9]+")
+_KB = re.compile(r"KB[0-9]+|BASE")
 _FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
 _SYMBOL_HEADERS = {"User-Agent": "Microsoft-Symbol-Server/10.0.0.0"}
 _MSF = b"Microsoft C/C++ MSF 7.00\r\n"
@@ -169,7 +169,7 @@ def _artifact(value: object, where: str, *, windows: bool) -> Artifact:
         raise ManifestError(f"{where}: sha256 must be 64 hexadecimal digits")
     kb = value.get("kb")
     if kb is not None and (not isinstance(kb, str) or not _KB.fullmatch(kb)):
-        raise ManifestError(f"{where}: kb must look like KB1234567")
+        raise ManifestError(f"{where}: kb must look like KB1234567 or be BASE")
     if windows and kb is None:
         raise ManifestError(f"{where}: Windows samples need a KB number")
     return Artifact(_text(value, "version", where), digest.lower(), kb)

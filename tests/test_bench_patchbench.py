@@ -251,3 +251,13 @@ def test_validator_counts_placeholder_reviewers(
 
     assert check_patchbench.main([str(DRAFT)]) == 0
     assert "Ground truth not yet reviewed by two people" in capsys.readouterr().out
+
+
+def test_manifest_accepts_release_image_as_old_build(tmp_path: Path) -> None:
+    _, images = _world()
+    manifest = _manifest(tmp_path, images)
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace("kb: KB1,", "kb: BASE,", 1),
+        encoding="utf-8",
+    )
+    assert patchbench.load_manifest(manifest)[0].old.kb == "BASE"
