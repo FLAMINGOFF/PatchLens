@@ -2,6 +2,7 @@ import runpy
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ SESSION = f"{CONTAINER}:/work/comparison.pldb"
 
 
 def _database(path: Path, schema: str) -> None:
-    with sqlite3.connect(path) as database:
+    with closing(sqlite3.connect(path)) as database, database:
         database.executescript((ROOT / "schemas" / schema).read_text("utf-8"))
         if schema == "plx-v1.sql":
             database.executescript(
