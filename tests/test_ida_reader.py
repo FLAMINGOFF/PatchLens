@@ -2,7 +2,7 @@
 
 import hashlib
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,7 +30,13 @@ def _rows(plx: Path, query: str) -> list[tuple[object, ...]]:
         return db.execute(query).fetchall()
 
 
-def write_plx(export: Any, tmp_path: Path) -> Path:
+def write_plx(
+    export: Any,
+    tmp_path: Path,
+    *,
+    backend: str = "ida",
+    ir_summaries: Mapping[int, tuple[str, Mapping[str, int]]] | None = None,
+) -> Path:
     """Write the PLX of the tiny program next to its binary, tiny.dll."""
     image = _pe(_CODE)
     binary = tmp_path / "tiny.dll"
@@ -42,11 +48,12 @@ def write_plx(export: Any, tmp_path: Path) -> Path:
         binary=binary,
         image=image,
         digest=hashlib.sha256(image).hexdigest(),
-        backend="ida",
+        backend=backend,
         backend_version="9.2",
         revision=1,
         options={"ida_version": "9.2"},
         meta={"project_cache_key": "4" * 64},
+        ir_summaries=ir_summaries,
     )
     assert (result.image_base, result.image_base_source) == (_BASE, "binary")
     assert _core.validate_plx(str(plx)) == []
@@ -72,13 +79,18 @@ _EXPECTED_INSNS = [
 ]
 
 
-def _check(plx: Path) -> None:
+def _check(
+    plx: Path,
+    *,
+    insns: list[tuple[int, str, str, str]] = _EXPECTED_INSNS,
+    backend: str = "ida",
+) -> None:
     assert _rows(
         plx, "SELECT id, entry_rva, name, n_blocks, n_insns FROM function"
     ) == [(1, 0x1000, None, 3, 6), (2, 0x1010, "tiny_entry", 1, 4)]
     assert (
         _rows(plx, "SELECT rva, mnemonic, operands, norm FROM insn ORDER BY rva")
-        == _EXPECTED_INSNS
+        == insns
     )
     edges = _rows(
         plx,
@@ -93,7 +105,7 @@ def _check(plx: Path) -> None:
         (0x1010, 1, None, "direct"),
         (0x1019, None, "KERNEL32!GetTickCount", "import"),
     ]
-    assert _rows(plx, "SELECT value FROM meta WHERE key = 'backend'") == [("ida",)]
+    assert _rows(plx, "SELECT value FROM meta WHERE key = 'backend'") == [(backend,)]
 
 
 def records() -> Any:

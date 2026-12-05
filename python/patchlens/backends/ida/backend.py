@@ -17,6 +17,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from patchlens.backends import _worker
 from patchlens.backends.base import (
     DEFAULT_ANALYSIS_TIMEOUT_S,
     BackendError,
@@ -57,10 +58,6 @@ def _idalib_installed() -> bool:
     return find_spec("idapro") is not None
 
 
-def _details(stdout: str, stderr: str) -> str:
-    return (stderr.strip() or stdout.strip())[-4000:]
-
-
 class IdaBackend:
     """idalib client that caches PLX exports and their saved IDA databases."""
 
@@ -90,31 +87,12 @@ class IdaBackend:
             raise BackendError(
                 "IDA Pro 9 with idalib is required; install its idapro Python package"
             )
-        try:
-            completed = subprocess.run(
-                self._command(EXPORT_WORKER, "--version"),
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=_STARTUP_S,
-                check=False,
-            )
-        except subprocess.TimeoutExpired as error:
-            raise BackendError("idalib did not start in time") from error
-        except OSError as error:
-            raise BackendError(f"Cannot start idalib: {error}") from error
-        if completed.returncode:
-            raise BackendError(
-                f"idalib exited with status {completed.returncode}\n"
-                f"{_details(completed.stdout, completed.stderr)}".rstrip()
-            )
-        try:
-            version = json.loads(completed.stdout.strip().splitlines()[-1])["version"]
-        except (IndexError, KeyError, TypeError, ValueError) as error:
-            raise BackendError("idalib did not report the IDA version") from error
-        if not isinstance(version, str) or not version:
-            raise BackendError("idalib did not report the IDA version")
+        stdout = _worker.run(
+            self._command(EXPORT_WORKER, "--version"),
+            timeout_s=_STARTUP_S,
+            label="idalib",
+        )
+        version = _worker.reported_version(stdout, "idalib")
         self._version = version
         return version
 
@@ -218,28 +196,11 @@ class IdaBackend:
             arguments.append("--no-symbols")
         elif symbols.directory is not None:
             arguments.extend(("--symbols", str(symbols.directory.resolve())))
-        try:
-            completed = subprocess.run(
-                self._command(EXPORT_WORKER, *arguments),
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout_s,
-                check=False,
-            )
-        except subprocess.TimeoutExpired as error:
-            raise BackendError(
-                f"IDA analysis timed out after {timeout_s} seconds"
-            ) from error
-        except OSError as error:
-            raise BackendError(f"Cannot start the IDA exporter: {error}") from error
-        if completed.returncode:
-            raise BackendError(
-                f"IDA exporter exited with status {completed.returncode}\n"
-                f"{_details(completed.stdout, completed.stderr)}".rstrip(),
-                exit_code=completed.returncode if completed.returncode in (2, 5) else 3,
-            )
+        _worker.run(
+            self._command(EXPORT_WORKER, *arguments),
+            timeout_s=timeout_s,
+            label="IDA analysis",
+        )
 
     # Decompilation ---------------------------------------------------------
 
