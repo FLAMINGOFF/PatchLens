@@ -285,6 +285,17 @@ uv run --locked --no-sync python -m patchlens.backends.ida.export --version
 
 Analysis and decompilation run in separate processes. The IDA database is kept in the cache next to the PLX, so pseudocode is decompiled later from a private copy without analyzing again. With a Hex-Rays license, function views show the Hex-Rays pseudocode and map its lines to blocks; each function has its own time limit. The PLX uses the same addresses and normalization as the Ghidra backend. Run `just test-ida` on a licensed machine to check the backend against the Ghidra results. [IDA backend conventions](docs/design/patchlens-design.md)
 
+## Binary Ninja backend
+
+With a Binary Ninja Commercial or Ultimate license, `--backend binja` analyzes binaries with its headless API, for example `patchlens diff old.so new.so --backend binja`. Install the `binaryninja` Python API into the PatchLens environment with the script that ships with Binary Ninja, then check the setup:
+
+```sh
+uv run --locked --no-sync python "<Binary Ninja directory>/scripts/install_api.py"
+uv run --locked --no-sync python -m patchlens.backends.binja.export --version
+```
+
+Analysis runs in a separate process without your Binary Ninja settings and plugins, symbol servers or debuginfod; only the local PDB or DWARF files that PatchLens finds are loaded. The PLX uses the same addresses and normalization as the Ghidra backend and records Medium Level IL operation counts as its IR summary. This backend exports no pseudocode, so function views compare assembly. Run `just test-binja` on a licensed machine to check the backend against the Ghidra results. [Binary Ninja backend conventions](docs/design/patchlens-design.md)
+
 ## Synthetic baselines
 
 Run `just synth` first. Install GhIDriff 1.0.0 in its own Python environment with the PyGhidra wheel bundled with Ghidra 12.1.4. Set `PATCHLENS_GHIDRIFF` to that environment's `ghidriff` executable, or place it on `PATH`. [GhIDriff releases](https://github.com/clearbluejar/ghidriff/releases)

@@ -19,9 +19,9 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from patchlens import _core
+from patchlens.backends._worker import debug_names
 from patchlens.backends.base import SymbolConfig
 from patchlens.backends.binexport._import import BinExportInputError, write_export
-from patchlens.backends.binexport._layout import read_layout
 from patchlens.backends.ida.backend import SIDECAR_FILE, STRUCTURAL_EXPORT_REVISION
 from patchlens.plx.cache import file_sha256
 
@@ -50,23 +50,6 @@ def open_database(path: Path, *, analyze: bool, output: Path | None = None) -> N
     status = idapro.open_database(str(path), analyze, arguments)
     if status:
         raise RuntimeError(f"idalib cannot open {path.name} (status {status})")
-
-
-def _debug_names(
-    pdb: Path | None, dwarf: bool, image: bytes, use_symbols: bool
-) -> str | None:
-    if not use_symbols:
-        return None
-    if pdb is not None:
-        return "pdb"
-    layout = read_layout(image)
-    if (
-        layout is not None
-        and layout.format == "elf"
-        and (dwarf or layout.has_debug_info)
-    ):
-        return "dwarf"
-    return None
 
 
 def export_plx(
@@ -137,7 +120,7 @@ def export_plx(
                 if project_cache_key is not None
                 else None
             ),
-            debug_names=_debug_names(pdb, dwarf is not None, image, use_symbols),
+            debug_names=debug_names(pdb, dwarf is not None, image, use_symbols),
         )
         try:
             issues = _core.validate_plx(str(staged_plx))
