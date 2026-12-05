@@ -1,0 +1,14 @@
+{
+  "windows": {
+    "reviewed_patches": 0,
+    "reviewed_controls": 0
+  },
+  "linux": {
+    "reviewed_patches": 0,
+    "reviewed_controls": 0
+  },
+  "firmware": {
+    "reviewed_patches": 0,
+    "reviewed_controls": 0
+  }
+}
