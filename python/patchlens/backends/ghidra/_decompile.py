@@ -61,6 +61,7 @@ class PlxTarget:
     analysis_options: str
     project_key: str | None
     functions: tuple[tuple[int, int], ...]
+    backend: str = "ghidra"
 
 
 def requested_rvas(rvas: list[int], timeout_s: int) -> list[int]:
@@ -71,7 +72,7 @@ def requested_rvas(rvas: list[int], timeout_s: int) -> list[int]:
     return sorted(set(rvas))
 
 
-def _target(connection: sqlite3.Connection, rvas: list[int]) -> PlxTarget:
+def _target(connection: sqlite3.Connection, rvas: list[int], backend: str) -> PlxTarget:
     if connection.execute("PRAGMA user_version").fetchone() != (1,):
         raise BackendError("Decompilation requires PLX v1", exit_code=2)
     rows = connection.execute("SELECT sha256 FROM program").fetchall()
@@ -82,13 +83,13 @@ def _target(connection: sqlite3.Connection, rvas: list[int]) -> PlxTarget:
     if (
         len(rows) != 1
         or not isinstance(rows[0][0], str)
-        or metadata.get("backend") != "ghidra"
+        or metadata.get("backend") != backend
         or not isinstance(version, str)
         or not isinstance(options, str)
         or project_key is not None
         and not isinstance(project_key, str)
     ):
-        raise BackendError("PLX has invalid Ghidra project metadata", exit_code=2)
+        raise BackendError(f"PLX has invalid {backend} backend metadata", exit_code=2)
     functions: list[tuple[int, int]] = []
     for rva in rvas:
         function = connection.execute(
@@ -99,15 +100,17 @@ def _target(connection: sqlite3.Connection, rvas: list[int]) -> PlxTarget:
                 f"PLX does not contain function RVA {rva:#x}", exit_code=2
             )
         functions.append((rva, function[0]))
-    return PlxTarget(rows[0][0], version, options, project_key, tuple(functions))
+    return PlxTarget(
+        rows[0][0], version, options, project_key, tuple(functions), backend
+    )
 
 
-def read_plx(path: Path, rvas: list[int]) -> PlxTarget:
+def read_plx(path: Path, rvas: list[int], *, backend: str = "ghidra") -> PlxTarget:
     try:
         with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
             db.execute("PRAGMA trusted_schema = OFF")
             db.execute("BEGIN")
-            return _target(db, rvas)
+            return _target(db, rvas, backend)
     except sqlite3.Error as error:
         raise BackendError(f"Cannot read PLX {path}: {error}", exit_code=2) from error
 
@@ -152,6 +155,13 @@ def read_results(
     path: Path, rvas: list[int], *, include_ast: bool
 ) -> list[FunctionCode]:
     result = json.loads(path.read_text(encoding="utf-8"))
+    return validate_results(result, rvas, include_ast=include_ast)
+
+
+def validate_results(
+    result: object, rvas: list[int], *, include_ast: bool
+) -> list[FunctionCode]:
+    """Check one decoded result per requested RVA, in request order."""
     if not isinstance(result, list) or len(result) != len(rvas):
         raise ValueError("wrong number of function results")
     for row, rva in zip(result, rvas, strict=True):
@@ -232,7 +242,7 @@ def write_plx(path: Path, target: PlxTarget, results: list[FunctionCode]) -> Non
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 rvas = [rva for rva, _ in target.functions]
-                if _target(db, rvas) != target:
+                if _target(db, rvas, target.backend) != target:
                     raise BackendError("PLX changed during decompilation", exit_code=2)
                 for (_, function_id), row in zip(
                     target.functions, results, strict=True

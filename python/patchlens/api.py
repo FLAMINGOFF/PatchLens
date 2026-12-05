@@ -16,6 +16,7 @@ from patchlens.backends.base import SymbolConfig
 from patchlens.backends.binexport import BinExportBackend
 from patchlens.backends.binexport.backend import is_binexport
 from patchlens.backends.ghidra import GhidraBackend
+from patchlens.backends.ida import IdaBackend
 from patchlens.config import ConfigError, Settings, resolve_settings
 from patchlens.errors import PatchLensError
 from patchlens.plx.cache import file_sha256, snapshot_plx
@@ -52,6 +53,8 @@ def _backend(settings: Settings, backend: str | None = None) -> _CachedBackend:
     name = settings.backend if backend is None else backend
     if name == "binexport":
         return BinExportBackend(settings.cache_dir)
+    if name == "ida":
+        return IdaBackend(settings.cache_dir)
     if name != "ghidra":
         raise PatchLensError(f"Unsupported analysis backend: {name}", exit_code=1)
     return GhidraBackend(settings.cache_dir, install_dir=settings.ghidra_install_dir)

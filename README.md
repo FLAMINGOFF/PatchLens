@@ -273,6 +273,18 @@ The Python backend exports structural PLX v1 data. `GhidraBackend(cache_dir).exp
 
 For x86_64 and AArch64, PLX preserves the original disassembly and records normalized instruction tokens with symbolic targets and bounded immediates. Its `tag` table records observed compiler instrumentation, feature checks, and thunks alongside the code. The exporter refreshes cached PLX files when the structural export revision changes.
 
+## IDA Pro backend
+
+With IDA Pro 9, `--backend ida` analyzes binaries with idalib instead of Ghidra, for example `patchlens diff old.so new.so --backend ida`. Install the `idapro` package in the PatchLens environment and activate it for your IDA installation, then check the setup:
+
+```sh
+uv pip install idapro
+uv run --locked --no-sync python "<IDA directory>/idalib/python/py-activate-idalib.py"
+uv run --locked --no-sync python -m patchlens.backends.ida.export --version
+```
+
+Analysis and decompilation run in separate processes. The IDA database is kept in the cache next to the PLX, so pseudocode is decompiled later from a private copy without analyzing again. With a Hex-Rays license, function views show the Hex-Rays pseudocode and map its lines to blocks; each function has its own time limit. The PLX uses the same addresses and normalization as the Ghidra backend. Run `just test-ida` on a licensed machine to check the backend against the Ghidra results. [IDA backend conventions](docs/design/patchlens-design.md)
+
 ## Synthetic baselines
 
 Run `just synth` first. Install GhIDriff 1.0.0 in its own Python environment with the PyGhidra wheel bundled with Ghidra 12.1.4. Set `PATCHLENS_GHIDRIFF` to that environment's `ghidriff` executable, or place it on `PATH`. [GhIDriff releases](https://github.com/clearbluejar/ghidriff/releases)

@@ -94,6 +94,13 @@ class BinExportInputError(ValueError):
     """The BinExport file or its binary cannot be imported."""
 
 
+class _Auto:
+    """Infer the source of function names from the binary's debug data."""
+
+
+_AUTO = _Auto()
+
+
 @dataclass
 class _Node:
     index: int
@@ -997,8 +1004,6 @@ def import_binexport(
     source: Path, out_plx: Path, *, binary: Path | None = None
 ) -> ImportResult:
     """Write a PLX for a BinExport2 file, optionally checked against its binary."""
-    from patchlens.plx import create_plx
-
     data = source.read_bytes()
     try:
         export = pb.parse_binexport(data)
@@ -1010,7 +1015,6 @@ def import_binexport(
         raise BinExportInputError(f"{source} contains no disassembled functions")
     recorded = export.meta.executable_id.lower()
     image = b""
-    layout = None
     if binary is not None:
         image = binary.read_bytes()
         digest = hashlib.sha256(image).hexdigest()
@@ -1018,26 +1022,65 @@ def import_binexport(
             raise BinExportInputError(
                 f"{source} was exported from a different binary than {binary}"
             )
-        try:
-            layout = read_layout(image)
-        except ValueError as error:
-            raise BinExportInputError(str(error)) from error
     elif _HEX_DIGEST.fullmatch(recorded):
         digest = recorded
     else:
         digest = hashlib.sha256(data).hexdigest()
-
-    importer = _Importer(export, layout, image)
-    image_base, base_source = importer.image_base()
-    functions = importer.functions(image_base, _debug_names(binary, layout))
-    options = json.dumps(
-        {
+    return write_export(
+        export,
+        out_plx,
+        binary=binary,
+        image=image,
+        digest=digest,
+        backend="binexport",
+        backend_version="BinExport2",
+        revision=STRUCTURAL_IMPORT_REVISION,
+        options={
             "architecture_name": export.meta.architecture_name,
             "binary_sha256": digest if binary is not None else None,
             "binexport_sha256": hashlib.sha256(data).hexdigest(),
             "executable_id": export.meta.executable_id,
-            "image_base_source": base_source,
         },
+    )
+
+
+def write_export(
+    export: pb.BinExport,
+    out_plx: Path,
+    *,
+    binary: Path | None,
+    image: bytes,
+    digest: str,
+    backend: str,
+    backend_version: str,
+    revision: int,
+    options: Mapping[str, object],
+    meta: Mapping[str, str] | None = None,
+    debug_names: str | None | _Auto = _AUTO,
+) -> ImportResult:
+    """Write a PLX for disassembly held in the BinExport2 model.
+
+    The BinExport import and the disassembler backends that build the same
+    model share this projection. `image` holds the original binary's bytes, or
+    nothing when only the export is available. `options` become the PLX
+    analysis options, together with where the image base came from.
+    """
+    from patchlens.plx import create_plx
+
+    layout = None
+    if image:
+        try:
+            layout = read_layout(image)
+        except ValueError as error:
+            raise BinExportInputError(str(error)) from error
+    importer = _Importer(export, layout, image)
+    image_base, base_source = importer.image_base()
+    names = (
+        _debug_names(binary, layout) if isinstance(debug_names, _Auto) else debug_names
+    )
+    functions = importer.functions(image_base, names)
+    analysis_options = json.dumps(
+        {**options, "image_base_source": base_source},
         sort_keys=True,
         separators=(",", ":"),
     )
@@ -1047,12 +1090,13 @@ def import_binexport(
             "INSERT INTO meta (key, value) VALUES (?, ?)",
             [
                 ("schema_version", "1"),
-                ("backend", "binexport"),
-                ("backend_version", "BinExport2"),
-                ("structural_export_revision", str(STRUCTURAL_IMPORT_REVISION)),
-                ("analysis_options", options),
+                ("backend", backend),
+                ("backend_version", backend_version),
+                ("structural_export_revision", str(revision)),
+                ("analysis_options", analysis_options),
                 ("patchlens_version", _core.version()),
                 ("created_at", datetime.now(UTC).isoformat()),
+                *sorted((meta or {}).items()),
             ],
         )
         importer.program(connection, binary, digest, image_base)

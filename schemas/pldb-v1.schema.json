@@ -99,6 +99,7 @@
       "additionalProperties": false,
       "required": ["key", "analysis_options"],
       "properties": {
+        "backend": {"enum": ["ida"]},
         "key": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "analysis_options": {"type": "string", "minLength": 1}
       }
