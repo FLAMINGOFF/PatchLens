@@ -18,6 +18,7 @@ from typing import Any
 
 from patchlens import _core
 from patchlens.backends.base import DwarfFile, SymbolConfig
+from patchlens.backends.ghidra._launcher import start_headless
 from patchlens.backends.ghidra._structure import Structure
 from patchlens.backends.ghidra.backend import (
     ANALYSIS_OPTIONS_PATH,
@@ -94,8 +95,7 @@ def _analyzed_program(
 ) -> Iterator[tuple[Any, str]]:
     pyghidra = import_module("pyghidra")
 
-    if not pyghidra.started():
-        pyghidra.start()
+    start_headless(pyghidra)
 
     from ghidra.app.plugin.core.analysis import (  # type: ignore[import-not-found]
         PdbUniversalAnalyzer,

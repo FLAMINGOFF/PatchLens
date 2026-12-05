@@ -1186,6 +1186,12 @@ M2-04 差异联动与人工研判约定
 - 函数视图的 `pseudocode.lines` 可保存已验证的 Ghidra 记号范围。每项记录 1 起算的 `line` 和包含两端的 `min_rva`、`max_rva`，同一行可以保留多段地址。`GET /api/functions/{match_id}/pseudocode` 读取现有数据。需要从本地分析工程补齐时，操作员可调用同路径的 `POST`。旧会话的文本仍可读取，无映射时返回空范围。
 - `GET /api/functions/{match_id}/callgraph?hops=1` 从选定函数读取两侧已保存的内部调用关系，支持 1 至 3 跳。每侧最多返回 128 个节点和 512 条边，达到上限或缺少所需记录时返回 `complete: false`。假设卡片展示当前候选的规则证据。备注和人工结论继续通过会话库的标注接口保存。
 
+V1-01 性能约定
+
+- 单对本地输入在使用独立的 Ghidra 或 BinExport 缓存项时可同时导出两侧。Ghidra 工作进程以只读方式探测兼容的 JDK。共用缓存项时按旧版、新版的顺序写入；目录树仍按 `--jobs` 调度文件对。
+- 特征提取和函数内差异按函数分批读取。候选召回与置信度校准仍使用全局特征和调用关系，跨批次配对照常保留。所有批次写入一个临时会话，输入快照关闭后再原子替换输出。
+- `bench run <旧版 PLX> --tool patchlens --performance <新版 PLX> --json` 在独立进程中测量已有 PLX 上的对比、默认研判和 JSON 报告。各阶段耗时以秒为单位，峰值驻留内存以字节为单位。同一输入的会话和报告摘要供重复运行核对。命令与实测结果见 [性能基准](../bench/v1-01.md)。
+
 命令	作用	里程碑
 patchlens fetch windows --cve <编号> --file <文件名> --arch x64 [--os <版本>] -o <目录>	拉取补丁前后两版文件和 PDB，写出 fetch.json；--os 默认取受影响的最新 Windows 11 版本	M1
 patchlens analyze <二进制> [--backend ghidra]	只做分析导出，生成或复用 PLX，打印缓存路径	M1
@@ -1194,6 +1200,7 @@ patchlens triage <会话库> [--advisory <编号或文件>] [--top 10] [--llm [-
 patchlens report <会话库> -f html -o <路径>	导出报告：html、json 在 M1，md、sarif、bindiff 在 M2	M1
 patchlens rules test [<规则 id>]	跑规则的正例与反例	M1
 patchlens bench fetch <清单>、patchlens bench run <清单> --tool <工具>	下载 PatchBench 样本并核对哈希；运行基准并输出指标。M0-07 先使用合成构建清单，可用 --target、--symbols、--case 选择样本，用 --truth 指定合成真值文件，用 --json 输出结构化指标；PatchLens 加 --llm 时按模型重排后的次序计算定位指标	M0（基线工具），M1（PatchLens），M3（--llm）
+patchlens bench run <旧版 PLX> --tool patchlens --performance <新版 PLX>	测量缓存输入的端到端耗时、各阶段耗时和峰值内存	V1
 patchlens bench compare <报告...> -o <路径>	将同一组输入的三份 JSON 结果写成 Markdown 指标表	M1
 patchlens bench gate <结果...> --baseline <结果...> [--threshold 0.02]	对比 PatchLens 基准结果与基线，任一汇总指标降幅超过阈值时退出码 5	M2
 patchlens serve [<会话库>] [--port <端口>]	启动本地服务 API 和 Web 界面	M2

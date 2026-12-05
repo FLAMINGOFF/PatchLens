@@ -1,5 +1,9 @@
 # 基准测试 / Benchmarks
 
+## 缓存分析性能 / Cached-analysis performance
+
+`bench run OLD.plx --tool patchlens --performance NEW.plx --json` 测量缓存输入的对比、研判和 JSON 报告。 / The performance mode measures comparison, triage and JSON reporting on cached inputs. [复现命令与结果 / Reproduction and results](v1-01.md)
+
 ## M1 合成样本 / M1 synthetic benchmark
 
 [生成的完整对比表 / Generated comparison table](synthetic-m1.md)

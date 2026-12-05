@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -220,6 +220,20 @@ def read_report_diffs(
                 pseudocode=stored_pseudocode(snapshot),
             )
     return [views[match_id] for match_id in match_ids]
+
+
+def iter_report_diffs(
+    path: Path, candidates: Sequence[Candidate]
+) -> Generator[FunctionDiff, None, None]:
+    """Validate one saved report view at a time within a single read snapshot."""
+    if not candidates:
+        return
+    with _read_database(path) as db:
+        for candidate in candidates:
+            match_id = _match_id(candidate)
+            snapshot = _snapshot(db, path, match_id)
+            _check_candidate(candidate, snapshot)
+            yield FunctionDiff.from_view(match_id, snapshot.view, source_path=path)
 
 
 def _match_id(match: Candidate | int) -> int:

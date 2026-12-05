@@ -15,7 +15,8 @@ use std::path::Path;
 use differ::FunctionDiff;
 use matcher::MatchResult;
 use plx::{FuncId, FunctionDetail, PlxError, Program, Pseudocode, PseudocodeLine};
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
+use tempfile::NamedTempFile;
 use thiserror::Error;
 
 use crate::config::Config;
@@ -102,6 +103,16 @@ fn write_configured(
     config_json: &str,
     evidence: WriteEvidence<'_>,
 ) -> Result<(), PldbError> {
+    let (staged, ()) = stage_session(path, |tx, created_at| {
+        writer::populate(tx, pair, result, diffs, config_json, created_at, evidence)
+    })?;
+    publish_session(staged, path)
+}
+
+fn stage_session<T>(
+    path: &Path,
+    write: impl FnOnce(&Transaction<'_>, &str) -> Result<T, PldbError>,
+) -> Result<(NamedTempFile, T), PldbError> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -109,7 +120,7 @@ fn write_configured(
     let staged = tempfile::Builder::new()
         .prefix(".patchlens-pldb-")
         .tempfile_in(parent)?;
-    {
+    let result = {
         let mut connection = Connection::open(staged.path())?;
         connection.pragma_update(None, "foreign_keys", true)?;
         let transaction = connection.transaction()?;
@@ -118,18 +129,15 @@ fn write_configured(
             transaction.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
                 row.get(0)
             })?;
-        writer::populate(
-            &transaction,
-            pair,
-            result,
-            diffs,
-            config_json,
-            &created_at,
-            evidence,
-        )?;
+        let result = write(&transaction, &created_at)?;
         transaction.commit()?;
         connection.close().map_err(|(_, error)| error)?;
-    }
+        result
+    };
+    Ok((staged, result))
+}
+
+fn publish_session(staged: NamedTempFile, path: &Path) -> Result<(), PldbError> {
     staged.as_file().sync_all()?;
     staged.persist(path).map_err(|error| error.error)?;
     Ok(())

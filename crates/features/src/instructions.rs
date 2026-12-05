@@ -23,6 +23,7 @@ pub(crate) fn instruction_features(
     detail: &FunctionDetail,
     symbols: &BTreeMap<i64, String>,
     ngram_size: usize,
+    keep_blocks: bool,
 ) -> (
     InstructionFeatures,
     BTreeMap<i64, InstructionFeatures>,
@@ -62,7 +63,9 @@ pub(crate) fn instruction_features(
             block.id,
             wl_seed(instructions, symbols, &summary.normalized_hash),
         );
-        blocks.insert(block.id, summary);
+        if keep_blocks {
+            blocks.insert(block.id, summary);
+        }
     }
     (function, blocks, labels)
 }
@@ -253,7 +256,7 @@ mod tests {
     #[test]
     fn measures_instruction_features_at_each_granularity() {
         let detail = detail_with_blocks(&[&[MOV, NOP, RET], &[MOV, RET, NOP]]);
-        let (function, blocks, labels) = instruction_features(&detail, &BTreeMap::new(), 3);
+        let (function, blocks, labels) = instruction_features(&detail, &BTreeMap::new(), 3, true);
 
         assert_eq!(function.byte_hash, 0x2fb5612af31b9b55);
         assert_eq!(function.normalized_hash, "c338c5e8823dc58e");
@@ -293,9 +296,10 @@ mod tests {
         let mut detail = detail_with_blocks(&[&[MOV, NOP, RET]]);
         let symbols = BTreeMap::new();
         detail.instructions[1].norm = "jmp bb:1".to_owned();
-        let (before, blocks_before, labels_before) = instruction_features(&detail, &symbols, 3);
+        let (before, blocks_before, labels_before) =
+            instruction_features(&detail, &symbols, 3, true);
         detail.instructions[1].norm = "jmp bb:8".to_owned();
-        let (after, blocks_after, labels_after) = instruction_features(&detail, &symbols, 3);
+        let (after, blocks_after, labels_after) = instruction_features(&detail, &symbols, 3, true);
 
         assert_ne!(before.normalized_hash, after.normalized_hash);
         assert_ne!(
@@ -314,8 +318,8 @@ mod tests {
             let forward: Vec<_> = shapes.iter().map(Vec::as_slice).collect();
             let backward: Vec<_> = forward.iter().rev().copied().collect();
             let symbols = BTreeMap::new();
-            let original = instruction_features(&detail_with_blocks(&forward), &symbols, ngram_size).0;
-            let reordered = instruction_features(&detail_with_blocks(&backward), &symbols, ngram_size).0;
+            let original = instruction_features(&detail_with_blocks(&forward), &symbols, ngram_size, true).0;
+            let reordered = instruction_features(&detail_with_blocks(&backward), &symbols, ngram_size, true).0;
 
             prop_assert_eq!(original.mnemonic_histogram, reordered.mnemonic_histogram);
             prop_assert_eq!(original.mnemonic_ngrams, reordered.mnemonic_ngrams);

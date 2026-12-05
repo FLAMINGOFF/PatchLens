@@ -1,31 +1,78 @@
 use std::collections::{BTreeMap, HashMap};
 
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, OptionalExtension, Params, Row};
+use rusqlite::{Connection, OptionalExtension, Params, Row, params_from_iter};
 
 use crate::{
     AstNode, Block, Call, CallGraph, Edge, FuncId, FunctionChunk, FunctionDetail, FunctionInfo,
     Instruction, IrSummary, Plx, PlxError, Program, Pseudocode, PseudocodeLine, Reference, Tag,
 };
 
+const READ_BATCH: usize = 512;
+
+struct Selection<'a> {
+    ids: &'a [FuncId],
+    placeholders: Option<String>,
+}
+
+impl<'a> Selection<'a> {
+    fn all() -> Self {
+        Self {
+            ids: &[],
+            placeholders: None,
+        }
+    }
+
+    fn ids(ids: &'a [FuncId]) -> Self {
+        let placeholders = (1..=ids.len())
+            .map(|index| format!("?{index}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        Self {
+            ids,
+            placeholders: Some(placeholders),
+        }
+    }
+
+    fn predicate(&self, column: &str) -> String {
+        self.placeholders.as_ref().map_or_else(
+            || "1".to_owned(),
+            |parameters| format!("{column} IN ({parameters})"),
+        )
+    }
+
+    fn parameters(&self) -> impl Params + '_ {
+        params_from_iter(self.ids.iter().map(|id| id.0))
+    }
+}
+
+fn distinct_ids(ids: &[FuncId]) -> Vec<FuncId> {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
 impl Plx {
     /// Reads pseudocode already stored by the analysis backend.
     pub fn pseudocode(&self) -> Result<BTreeMap<FuncId, Pseudocode>, PlxError> {
-        let rows = read_rows(
-            &self.connection,
-            "SELECT function_id, status, text_zst FROM pseudocode ORDER BY function_id",
-            [],
-            |row| {
-                Ok((
-                    FuncId(row.get(0)?),
-                    Pseudocode {
-                        status: row.get(1)?,
-                        text_zst: row.get(2)?,
-                    },
-                ))
-            },
-        )?;
-        Ok(rows.into_iter().collect())
+        Ok(read_pseudocode(&self.connection, &Selection::all())?
+            .into_iter()
+            .collect())
+    }
+
+    /// Reads saved pseudocode only for the requested functions.
+    pub fn pseudocode_for_ids(
+        &self,
+        ids: &[FuncId],
+    ) -> Result<BTreeMap<FuncId, Pseudocode>, PlxError> {
+        self.with_snapshot(|reader| {
+            let mut code = BTreeMap::new();
+            for ids in distinct_ids(ids).chunks(READ_BATCH) {
+                code.extend(read_pseudocode(&reader.connection, &Selection::ids(ids))?);
+            }
+            Ok(code)
+        })
     }
 
     /// Reads the saved AST in preorder, or an empty vector when there is no tree.
@@ -60,37 +107,25 @@ impl Plx {
     /// Reads unique, ordered line spans from addressed AST leaves with saved pseudocode.
     pub fn pseudocode_lines(&self) -> Result<BTreeMap<FuncId, Vec<PseudocodeLine>>, PlxError> {
         self.with_snapshot(|reader| {
-            let connection = &reader.connection;
-            if !has_ast_table(connection)? {
-                return Ok(BTreeMap::new());
-            }
-            let mut query = connection.prepare_cached(
-                "WITH parents AS (
-                    SELECT DISTINCT function_id, parent FROM ast_node WHERE parent IS NOT NULL
-                )
-                SELECT DISTINCT node.function_id, node.line, node.min_rva, node.max_rva
-                FROM ast_node AS node
-                JOIN pseudocode AS code ON code.function_id = node.function_id
-                LEFT JOIN parents ON parents.function_id = node.function_id
-                    AND parents.parent = node.id
-                WHERE code.status = 'ok' AND code.text_zst IS NOT NULL
-                    AND parents.parent IS NULL
-                    AND typeof(node.line) = 'integer' AND node.line > 0
-                    AND typeof(node.min_rva) = 'integer' AND node.min_rva >= 0
-                    AND typeof(node.max_rva) = 'integer' AND node.max_rva >= node.min_rva
-                ORDER BY node.function_id, node.line, node.min_rva, node.max_rva",
-            )?;
-            let mut rows = query.query([])?;
             let mut lines: BTreeMap<FuncId, Vec<PseudocodeLine>> = BTreeMap::new();
-            while let Some(row) = rows.next()? {
-                lines
-                    .entry(FuncId(row.get(0)?))
-                    .or_default()
-                    .push(PseudocodeLine {
-                        line: row.get(1)?,
-                        min_rva: row.get(2)?,
-                        max_rva: row.get(3)?,
-                    });
+            if has_ast_table(&reader.connection)? {
+                read_pseudocode_lines(&reader.connection, &Selection::all(), &mut lines)?;
+            }
+            Ok(lines)
+        })
+    }
+
+    /// Reads saved pseudocode line spans only for the requested functions.
+    pub fn pseudocode_lines_for_ids(
+        &self,
+        ids: &[FuncId],
+    ) -> Result<BTreeMap<FuncId, Vec<PseudocodeLine>>, PlxError> {
+        self.with_snapshot(|reader| {
+            let mut lines = BTreeMap::new();
+            if !ids.is_empty() && has_ast_table(&reader.connection)? {
+                for ids in distinct_ids(ids).chunks(READ_BATCH) {
+                    read_pseudocode_lines(&reader.connection, &Selection::ids(ids), &mut lines)?;
+                }
             }
             Ok(lines)
         })
@@ -249,143 +284,293 @@ impl Plx {
         })
     }
 
+    /// Reads all stored function-pointer references in stable address order.
+    pub fn function_pointer_refs(&self) -> Result<Vec<Reference>, PlxError> {
+        Ok(read_rows(
+            &self.connection,
+            "SELECT function_id, block_id, insn_rva, kind, value FROM ref
+             WHERE kind = 'func_ptr' ORDER BY function_id, insn_rva, block_id, kind, value",
+            [],
+            read_reference,
+        )?)
+    }
+
     /// Reads structural details for all functions in entry address order.
     ///
     /// Each structural table is read in bulk within the same SQLite snapshot.
     pub fn all_details(&self) -> Result<Vec<FunctionDetail>, PlxError> {
         self.with_snapshot(|reader| {
-            let connection = &reader.connection;
-            let functions = reader.functions()?;
-            let positions = functions
-                .iter()
-                .enumerate()
-                .map(|(index, function)| (function.id, index))
-                .collect();
-            let mut details: Vec<_> = functions
-                .into_iter()
-                .map(|function| FunctionDetail {
-                    function,
-                    chunks: Vec::new(),
-                    blocks: Vec::new(),
-                    instructions: Vec::new(),
-                    edges: Vec::new(),
-                    calls: Vec::new(),
-                    references: Vec::new(),
-                    ir_summary: None,
-                    tags: Vec::new(),
-                })
-                .collect();
+            Ok(grouped_details(
+                &reader.connection,
+                &Selection::all(),
+                reader.functions()?,
+            )?)
+        })
+    }
 
-            append_grouped(
-                connection,
-                "SELECT function_id, start_rva, end_rva FROM function_chunk
-                 ORDER BY function_id, start_rva",
-                0,
-                &positions,
-                |index, row| {
-                    details[index].chunks.push(read_chunk(row)?);
-                    Ok(())
-                },
-            )?;
-            append_grouped(
-                connection,
-                "SELECT id, function_id, start_rva, end_rva, n_insns, flags FROM block
-                 ORDER BY function_id, start_rva, id",
-                1,
-                &positions,
-                |index, row| {
-                    details[index].blocks.push(read_block(row)?);
-                    Ok(())
-                },
-            )?;
-            append_grouped(
-                connection,
-                "SELECT i.block_id, i.idx, i.rva, i.bytes, i.mnemonic, i.operands, i.norm,
-                        b.function_id
-                 FROM block AS b JOIN insn AS i ON i.block_id = b.id
-                 ORDER BY b.function_id, b.start_rva, b.id, i.idx",
-                7,
-                &positions,
-                |index, row| {
-                    details[index].instructions.push(read_instruction(row)?);
-                    Ok(())
-                },
-            )?;
-            append_grouped(
-                connection,
-                "SELECT e.src_block, e.dst_block, e.kind, e.case_idx, b.function_id
-                 FROM edge AS e JOIN block AS b ON b.id = e.src_block
-                 ORDER BY e.src_block, e.dst_block, e.kind, e.case_idx",
-                4,
-                &positions,
-                |index, row| {
-                    details[index].edges.push(read_edge(row)?);
-                    Ok(())
-                },
-            )?;
-            append_grouped(
-                connection,
-                "SELECT caller_id, site_index, site_rva, callee_id, callee_ext, kind
-                 FROM call ORDER BY caller_id, site_index",
-                0,
-                &positions,
-                |index, row| {
-                    details[index].calls.push(read_call(row)?);
-                    Ok(())
-                },
-            )?;
-            append_grouped(
-                connection,
-                "SELECT function_id, block_id, insn_rva, kind, value FROM ref
-                 ORDER BY function_id, insn_rva, block_id, kind, value",
-                0,
-                &positions,
-                |index, row| {
-                    details[index].references.push(read_reference(row)?);
-                    Ok(())
-                },
-            )?;
-            append_grouped(
-                connection,
-                "SELECT function_id, ir_kind, op_hist FROM ir_summary",
-                0,
-                &positions,
-                |index, row| {
-                    details[index].ir_summary = Some(read_ir(row)?);
-                    Ok(())
-                },
-            )?;
-            append_grouped(
-                connection,
-                "SELECT function_id, block_id, tag, detail FROM tag
-                 ORDER BY function_id, block_id, tag, detail",
-                0,
-                &positions,
-                |index, row| {
-                    details[index].tags.push(read_tag(row)?);
-                    Ok(())
-                },
-            )?;
+    /// Reads the requested functions in entry address order from one snapshot.
+    ///
+    /// Missing IDs are omitted and repeated IDs only produce one result.
+    pub fn details_for_ids(&self, ids: &[FuncId]) -> Result<Vec<FunctionDetail>, PlxError> {
+        self.with_snapshot(|reader| {
+            let connection = &reader.connection;
+            let mut details = Vec::new();
+            for ids in distinct_ids(ids).chunks(READ_BATCH) {
+                let selection = Selection::ids(ids);
+                let functions = read_rows(
+                    connection,
+                    &format!(
+                        "SELECT id, entry_rva, name, name_source, demangled, size, n_blocks, n_insns, flags
+                         FROM function WHERE {} ORDER BY entry_rva",
+                        selection.predicate("id"),
+                    ),
+                    selection.parameters(),
+                    read_function,
+                )?;
+                if !functions.is_empty() {
+                    details.extend(grouped_details(connection, &selection, functions)?);
+                }
+            }
+            details.sort_unstable_by_key(|detail| detail.function.entry_rva);
             Ok(details)
         })
     }
 }
 
+fn grouped_details(
+    connection: &Connection,
+    selection: &Selection<'_>,
+    functions: Vec<FunctionInfo>,
+) -> rusqlite::Result<Vec<FunctionDetail>> {
+    let positions = functions
+        .iter()
+        .enumerate()
+        .map(|(index, function)| (function.id, index))
+        .collect();
+    let mut details: Vec<_> = functions
+        .into_iter()
+        .map(|function| FunctionDetail {
+            function,
+            chunks: Vec::new(),
+            blocks: Vec::new(),
+            instructions: Vec::new(),
+            edges: Vec::new(),
+            calls: Vec::new(),
+            references: Vec::new(),
+            ir_summary: None,
+            tags: Vec::new(),
+        })
+        .collect();
+
+    append_grouped(
+        connection,
+        selection,
+        "SELECT function_id, start_rva, end_rva FROM function_chunk
+         WHERE {owner}
+         ORDER BY function_id, start_rva",
+        0,
+        "function_id",
+        &positions,
+        |index, row| {
+            details[index].chunks.push(read_chunk(row)?);
+            Ok(())
+        },
+    )?;
+    append_grouped(
+        connection,
+        selection,
+        "SELECT id, function_id, start_rva, end_rva, n_insns, flags FROM block
+         WHERE {owner}
+         ORDER BY function_id, start_rva, id",
+        1,
+        "function_id",
+        &positions,
+        |index, row| {
+            details[index].blocks.push(read_block(row)?);
+            Ok(())
+        },
+    )?;
+    let block_insn_join = if selection.placeholders.is_some() {
+        "FROM block AS b CROSS JOIN insn AS i ON i.block_id = b.id"
+    } else {
+        "FROM block AS b JOIN insn AS i ON i.block_id = b.id"
+    };
+    append_grouped(
+        connection,
+        selection,
+        &format!(
+            "SELECT i.block_id, i.idx, i.rva, i.bytes, i.mnemonic, i.operands, i.norm,
+                b.function_id
+         {block_insn_join}
+         WHERE {{owner}}
+         ORDER BY b.function_id, b.start_rva, b.id, i.idx"
+        ),
+        7,
+        "b.function_id",
+        &positions,
+        |index, row| {
+            details[index].instructions.push(read_instruction(row)?);
+            Ok(())
+        },
+    )?;
+    let block_edge_join = if selection.placeholders.is_some() {
+        "FROM block AS b CROSS JOIN edge AS e ON e.src_block = b.id"
+    } else {
+        "FROM edge AS e JOIN block AS b ON b.id = e.src_block"
+    };
+    append_grouped(
+        connection,
+        selection,
+        &format!(
+            "SELECT e.src_block, e.dst_block, e.kind, e.case_idx, b.function_id
+         {block_edge_join}
+         WHERE {{owner}}
+         ORDER BY e.src_block, e.dst_block, e.kind, e.case_idx"
+        ),
+        4,
+        "b.function_id",
+        &positions,
+        |index, row| {
+            details[index].edges.push(read_edge(row)?);
+            Ok(())
+        },
+    )?;
+    append_grouped(
+        connection,
+        selection,
+        "SELECT caller_id, site_index, site_rva, callee_id, callee_ext, kind
+         FROM call WHERE {owner} ORDER BY caller_id, site_index",
+        0,
+        "caller_id",
+        &positions,
+        |index, row| {
+            details[index].calls.push(read_call(row)?);
+            Ok(())
+        },
+    )?;
+    append_grouped(
+        connection,
+        selection,
+        "SELECT function_id, block_id, insn_rva, kind, value FROM ref
+         WHERE {owner}
+         ORDER BY function_id, insn_rva, block_id, kind, value",
+        0,
+        "function_id",
+        &positions,
+        |index, row| {
+            details[index].references.push(read_reference(row)?);
+            Ok(())
+        },
+    )?;
+    append_grouped(
+        connection,
+        selection,
+        "SELECT function_id, ir_kind, op_hist FROM ir_summary WHERE {owner}",
+        0,
+        "function_id",
+        &positions,
+        |index, row| {
+            details[index].ir_summary = Some(read_ir(row)?);
+            Ok(())
+        },
+    )?;
+    append_grouped(
+        connection,
+        selection,
+        "SELECT function_id, block_id, tag, detail FROM tag
+         WHERE {owner}
+         ORDER BY function_id, block_id, tag, detail",
+        0,
+        "function_id",
+        &positions,
+        |index, row| {
+            details[index].tags.push(read_tag(row)?);
+            Ok(())
+        },
+    )?;
+    Ok(details)
+}
+
 fn append_grouped(
     connection: &Connection,
+    selection: &Selection<'_>,
     sql: &str,
     owner_column: usize,
+    owner_name: &str,
     positions: &HashMap<FuncId, usize>,
     mut append: impl FnMut(usize, &Row<'_>) -> rusqlite::Result<()>,
 ) -> rusqlite::Result<()> {
-    let mut statement = connection.prepare_cached(sql)?;
-    let mut rows = statement.query([])?;
+    let sql = sql.replace("{owner}", &selection.predicate(owner_name));
+    let mut statement = connection.prepare_cached(&sql)?;
+    let mut rows = statement.query(selection.parameters())?;
     while let Some(row) = rows.next()? {
         if let ValueRef::Integer(owner) = row.get_ref(owner_column)?
             && let Some(&index) = positions.get(&FuncId(owner))
         {
             append(index, row)?;
         }
+    }
+    Ok(())
+}
+
+fn read_pseudocode(
+    connection: &Connection,
+    selection: &Selection<'_>,
+) -> rusqlite::Result<Vec<(FuncId, Pseudocode)>> {
+    read_rows(
+        connection,
+        &format!(
+            "SELECT function_id, status, text_zst FROM pseudocode WHERE {} ORDER BY function_id",
+            selection.predicate("function_id"),
+        ),
+        selection.parameters(),
+        |row| {
+            Ok((
+                FuncId(row.get(0)?),
+                Pseudocode {
+                    status: row.get(1)?,
+                    text_zst: row.get(2)?,
+                },
+            ))
+        },
+    )
+}
+
+fn read_pseudocode_lines(
+    connection: &Connection,
+    selection: &Selection<'_>,
+    lines: &mut BTreeMap<FuncId, Vec<PseudocodeLine>>,
+) -> rusqlite::Result<()> {
+    let sql = format!(
+        "WITH parents AS (
+            SELECT DISTINCT function_id, parent FROM ast_node
+            WHERE parent IS NOT NULL AND {}
+        )
+        SELECT DISTINCT node.function_id, node.line, node.min_rva, node.max_rva
+        FROM ast_node AS node
+        JOIN pseudocode AS code ON code.function_id = node.function_id
+        LEFT JOIN parents ON parents.function_id = node.function_id
+            AND parents.parent = node.id
+        WHERE {} AND code.status = 'ok' AND code.text_zst IS NOT NULL
+            AND parents.parent IS NULL
+            AND typeof(node.line) = 'integer' AND node.line > 0
+            AND typeof(node.min_rva) = 'integer' AND node.min_rva >= 0
+            AND typeof(node.max_rva) = 'integer' AND node.max_rva >= node.min_rva
+        ORDER BY node.function_id, node.line, node.min_rva, node.max_rva",
+        selection.predicate("function_id"),
+        selection.predicate("node.function_id"),
+    );
+    let mut query = connection.prepare_cached(&sql)?;
+    let mut rows = query.query(selection.parameters())?;
+    while let Some(row) = rows.next()? {
+        lines
+            .entry(FuncId(row.get(0)?))
+            .or_default()
+            .push(PseudocodeLine {
+                line: row.get(1)?,
+                min_rva: row.get(2)?,
+                max_rva: row.get(3)?,
+            });
     }
     Ok(())
 }

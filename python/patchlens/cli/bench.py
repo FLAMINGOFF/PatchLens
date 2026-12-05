@@ -115,7 +115,10 @@ def run(
     ctx: typer.Context,
     manifest: Annotated[
         Path,
-        typer.Argument(help="Generated synthetic manifest. 生成的合成样本清单。"),
+        typer.Argument(
+            help="Synthetic manifest, or old cached PLX with --performance. "
+            "合成样本清单，或性能测试的旧版 PLX。"
+        ),
     ],
     tool: Annotated[BenchmarkTool, typer.Option(help="Comparison tool. 比较工具。")],
     truth: Annotated[
@@ -157,6 +160,13 @@ def run(
             "会把它们的伪代码差异、规则命中和公告摘要发给模型。",
         ),
     ] = False,
+    performance: Annotated[
+        Path | None,
+        typer.Option(
+            "--performance",
+            help="New cached PLX for a performance run. 性能测试的新版 PLX。",
+        ),
+    ] = None,
 ) -> None:
     """Compare generated synthetic pairs. 比较生成的合成样本对。"""
     options = ctx.find_root().ensure_object(GlobalOptions)
@@ -165,6 +175,55 @@ def run(
     except ConfigError as error:
         _error("Invalid configuration", "配置无效", error)
         raise typer.Exit(1) from error
+    if not math.isfinite(timeout):
+        raise typer.BadParameter(
+            "Use a finite timeout. 超时必须为有限值。", param_hint="--timeout"
+        )
+    if performance is not None:
+        if tool is not BenchmarkTool.PATCHLENS or llm or features is not None or case:
+            raise typer.BadParameter(
+                "Performance runs require --tool patchlens and two cached PLXs. "
+                "性能测试使用 --tool patchlens 和两份缓存 PLX。",
+                param_hint="--performance",
+            )
+        from patchlens.bench.performance import run_performance
+
+        try:
+            result = run_performance(manifest, performance, settings, timeout_s=timeout)
+        except PatchLensError as error:
+            _error("Performance run failed", "性能测试失败", error)
+            raise typer.Exit(error.exit_code) from error
+        except OSError as error:
+            _error("Could not run performance benchmark", "无法运行性能测试", error)
+            raise typer.Exit(3) from error
+        if settings.json_output:
+            typer.echo(json.dumps(result, sort_keys=True, allow_nan=False))
+        else:
+            elapsed = result["elapsed_seconds"]
+            peak = result["peak_rss_bytes"]
+            _echo(
+                f"Wall time / 墙钟耗时\t{elapsed['wall']:.3f} s",
+                f"Wall time\t{elapsed['wall']:.3f} s",
+            )
+            _echo(
+                f"Peak RSS (bytes) / 峰值驻留内存（字节）\t{peak if peak is not None else '-'}",
+                f"Peak RSS (bytes)\t{peak if peak is not None else '-'}",
+            )
+            _echo("Stage / 阶段\tSeconds / 秒", "Stage\tSeconds")
+            for key, english, chinese in (
+                ("comparison", "Comparison", "对比总耗时"),
+                ("validation_and_features", "Validation and features", "校验与特征"),
+                ("matching", "Matching", "匹配"),
+                ("diff", "Diff", "差异计算"),
+                ("write", "Session write", "写入会话"),
+                ("triage", "Triage", "研判"),
+                ("report", "Report", "报告"),
+            ):
+                _echo(
+                    f"{english} / {chinese}\t{elapsed[key]:.3f}",
+                    f"{english}\t{elapsed[key]:.3f}",
+                )
+        return
     if features is not None and tool is not BenchmarkTool.PATCHLENS:
         raise typer.BadParameter(
             "Features come from PatchLens runs only. 仅 PatchLens 运行可导出特征。",
@@ -187,10 +246,6 @@ def run(
             _error("Invalid configuration", "配置无效", error)
             raise typer.Exit(1) from error
         usage = LLMUsage()
-    if not math.isfinite(timeout):
-        raise typer.BadParameter(
-            "Use a finite timeout. 超时必须为有限值。", param_hint="--timeout"
-        )
     try:
         pairs = load_synthetic_pairs(
             manifest, truth, target=target, symbols=symbols, cases=case

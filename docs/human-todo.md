@@ -90,6 +90,16 @@ Confirm the PyPI trusted publisher and release environment from M2-13, then rehe
 6. In a pull request, set the version in `pyproject.toml` to `0.1.0a1` and the workspace version in `Cargo.toml` to `0.1.0-alpha.1` (run `cargo update --workspace` to update `Cargo.lock`, then `uv lock`). After it merges, tag `v0.1.0a1` on `main` and push the tag. The workflow checks the versions, publishes to PyPI and creates a GitHub release marked as a pre-release.
 7. In clean environments on Linux x86_64, Linux aarch64, macOS arm64 and Windows x64, run `pip install --pre patchlens` and `patchlens --version` to confirm the install. [Release conventions](design/patchlens-design.md)
 
+## V1-01 · 中型驱动性能验收 / Medium-driver performance review
+
+合成基准覆盖每侧 30,000 个函数。设计指定的真实驱动和 8 核、32 GB 配置仍需实测。在该配置的 Linux 机器上，用已缓存、获准在本机分析的同一中型驱动两版 PLX 运行 `patchlens bench run OLD.plx --tool patchlens --performance NEW.plx --json`。确认两侧各约 30,000 个函数、`elapsed_seconds.wall ≤ 120`、`peak_rss_bytes ≤ 8000000000`。在 `docs/bench/` 记录工具版本、输入哈希、机器配置、分阶段耗时和峰值，分析文件保存在本机。首次导出预算单独在空缓存中测量两侧的总耗时。[性能基准](bench/v1-01.md)
+
+The synthetic benchmark covers 30,000 functions per side. The specified medium driver and 8-core, 32 GB configuration still need a run. On a Linux machine with that configuration, run `patchlens bench run OLD.plx --tool patchlens --performance NEW.plx --json` on authorized local cached PLXs for two versions of the same driver. Verify around 30,000 functions per side, `elapsed_seconds.wall ≤ 120`, and `peak_rss_bytes ≤ 8000000000`. Record the version, input hashes, machine, phase timings and peak memory in `docs/bench/`. Keep the analysis files local. Measure the first-export budget separately with an empty cache and both sides. [Performance benchmark](bench/v1-01.md)
+
+超大目标另选一组获准在本机分析的模块文件，用 `diff-tree` 记录并发数、各模块函数数、总耗时和峰值内存。单一映像独立选取地址区间的入口仍待实现。当前管线为全局匹配保留索引，分批完成函数体读取、差异和写库。[性能约定](design/patchlens-design.md)
+
+For a very large target, run `diff-tree` on an authorized local set of module files and record the concurrency, function counts per module, elapsed time and peak memory. Selecting an address range of a single image for an independent comparison remains future work. The current pipeline retains global matching indexes and batches function bodies, diffs and database writes. [Performance conventions](design/patchlens-design.md)
+
 ## M3-10 · Beta 验收：PatchBench 命中率与 20 名测试者 / Beta acceptance: PatchBench hit rate and 20 testers
 
 1. 基准：M1-17 的 PatchBench 真实输入适配齐备后，按 M3-07 第 1 步对同一份清单各运行一次 `patchlens bench run <清单> --tool patchlens --json > plain.json` 与加 `--llm` 的 `llm.json`。再运行 `uv run --locked --no-sync python scripts/beta_acceptance.py bench plain.json llm.json --out docs/bench/beta-m3.md`。脚本校验两份报告来自同一版本、覆盖同一组样本，退出码 0 表示 Top-5 不开模型不低于 60%、开模型不低于 75%，1 表示未达标。把 `docs/bench/beta-m3.md` 提交到仓库；未达标时记下仍不在前五的样本。

@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from typing import Any, cast
 
 from patchlens.backends.ghidra._decompile import AstRow, DecompileRequest, FunctionCode
+from patchlens.backends.ghidra._launcher import start_headless
 from patchlens.backends.ghidra.export import _PROGRAM_PATH, _SETTINGS_PROPERTY
 
 _NODE_KIND = {
@@ -207,8 +208,7 @@ def _copy_project(source: Path, destination: Path) -> None:
 def decompile_saved(request: DecompileRequest, scratch: Path) -> list[FunctionCode]:
     """Open only a private copy of a matching locally analyzed project."""
     pyghidra = import_module("pyghidra")
-    if not pyghidra.started():
-        pyghidra.start()
+    start_headless(pyghidra)
 
     from ghidra.framework import Application  # type: ignore[import-not-found]
 

@@ -9,6 +9,9 @@ use crate::instructions::instruction_features;
 use crate::references::{minhash, reference_features};
 use crate::{GraphFeatures, InstructionFeatures, ReferenceFeatures};
 
+// Bound live function bodies while retaining whole-program feature and symbol indexes.
+const FEATURE_BATCH: usize = 512;
+
 /// Parameters that determine the contents of function signatures.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FeatureConfig {
@@ -52,6 +55,22 @@ pub struct FeatureSet {
 
 /// Computes features for a single consistent PLX snapshot in function ID order.
 pub fn compute(plx: &Plx, cfg: &FeatureConfig) -> Result<FeatureSet, FeatureError> {
+    compute_impl(plx, cfg, true)
+}
+
+/// Computes the whole-program signatures used by function matching.
+///
+/// Per-block instruction features are omitted; CFG hashing and every aggregate
+/// feature retain the same values as [`compute`].
+pub fn compute_for_matching(plx: &Plx, cfg: &FeatureConfig) -> Result<FeatureSet, FeatureError> {
+    compute_impl(plx, cfg, false)
+}
+
+fn compute_impl(
+    plx: &Plx,
+    cfg: &FeatureConfig,
+    keep_blocks: bool,
+) -> Result<FeatureSet, FeatureError> {
     if cfg.ngram_size == 0 {
         return Err(FeatureError::InvalidConfig("n-gram size"));
     }
@@ -59,42 +78,50 @@ pub fn compute(plx: &Plx, cfg: &FeatureConfig) -> Result<FeatureSet, FeatureErro
         return Err(FeatureError::InvalidConfig("MinHash size"));
     }
 
-    let (details, call_graph) =
-        plx.with_snapshot(|reader| Ok((reader.all_details()?, reader.call_graph()?)))?;
-    let symbols = details
-        .iter()
-        .filter_map(|detail| {
-            let function = &detail.function;
-            let name = function.name.as_ref().filter(|name| !name.is_empty())?;
-            matches!(
-                function.name_source.as_str(),
-                "pdb" | "dwarf" | "export" | "import" | "fid"
-            )
-            .then(|| (function.id.0, name.clone()))
-        })
-        .collect();
+    Ok(plx.with_snapshot(|reader| {
+        let metadata = reader.functions()?;
+        let ids: Vec<_> = metadata.iter().map(|function| function.id).collect();
+        let symbols = metadata
+            .into_iter()
+            .filter_map(|function| {
+                let name = function.name.filter(|name| !name.is_empty())?;
+                matches!(
+                    function.name_source.as_str(),
+                    "pdb" | "dwarf" | "export" | "import" | "fid"
+                )
+                .then_some((function.id.0, name))
+            })
+            .collect();
 
-    let functions: Vec<_> = details
-        .into_par_iter()
-        .map(|detail| {
-            (
-                detail.function.id,
-                function_features(&detail, &symbols, cfg),
-            )
+        let mut functions = BTreeMap::new();
+        for ids in ids.chunks(FEATURE_BATCH) {
+            let batch: Vec<_> = reader
+                .details_for_ids(ids)?
+                .into_par_iter()
+                .map(|detail| {
+                    (
+                        detail.function.id,
+                        function_features(&detail, &symbols, cfg, keep_blocks),
+                    )
+                })
+                .collect();
+            functions.extend(batch);
+        }
+        Ok(FeatureSet {
+            functions,
+            call_graph_md_index: call_graph_md_index(&reader.call_graph()?),
         })
-        .collect();
-    Ok(FeatureSet {
-        functions: functions.into_iter().collect(),
-        call_graph_md_index: call_graph_md_index(&call_graph),
-    })
+    })?)
 }
 
 fn function_features(
     detail: &FunctionDetail,
     symbols: &BTreeMap<i64, String>,
     cfg: &FeatureConfig,
+    keep_blocks: bool,
 ) -> FunctionFeatures {
-    let (instructions, blocks, labels) = instruction_features(detail, symbols, cfg.ngram_size);
+    let (instructions, blocks, labels) =
+        instruction_features(detail, symbols, cfg.ngram_size, keep_blocks);
     let graph = graph_features(detail, &labels, cfg.wl_rounds);
     let references = reference_features(detail);
     let minhash = minhash(&instructions, &references, cfg.minhash_size);

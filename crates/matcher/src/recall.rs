@@ -34,35 +34,25 @@ impl Shape {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy)]
 struct Location {
     shape: Shape,
-    // Order the remaining ties by content before considering the function ID.
-    content_order: usize,
     id: FuncId,
 }
 
-impl Location {
-    fn distance(self, target: Shape) -> (u64, usize, usize) {
-        (
-            self.shape.size.abs_diff(target.size),
-            self.shape.blocks.abs_diff(target.blocks),
-            self.content_order,
-        )
-    }
-}
-
 #[derive(Default)]
-struct Index<'a> {
-    bands: BTreeMap<Band<'a>, Vec<Location>>,
-    normalized: BTreeMap<&'a str, Vec<Location>>,
-    prime_products: BTreeMap<u64, Vec<Location>>,
-    cfg: BTreeMap<CfgShape, Vec<Location>>,
-    sizes: Vec<Location>,
+pub(crate) struct RecallIndex<'a> {
+    // Posting indices also encode the stable content order used to break ties.
+    locations: Vec<Location>,
+    bands: BTreeMap<Band<'a>, Vec<usize>>,
+    normalized: BTreeMap<&'a str, Vec<usize>>,
+    prime_products: BTreeMap<u64, Vec<usize>>,
+    cfg: BTreeMap<CfgShape, Vec<usize>>,
+    sizes: Vec<usize>,
 }
 
-impl<'a> Index<'a> {
-    fn new(
+impl<'a> RecallIndex<'a> {
+    pub(crate) fn new(
         functions: &'a BTreeMap<FuncId, FunctionFeatures>,
         matched: &BTreeMap<FuncId, FuncId>,
     ) -> Self {
@@ -100,13 +90,10 @@ impl<'a> Index<'a> {
             )
         });
         let mut index = Self::default();
+        index.locations.reserve(locations.len());
         // Inserting in size order gives each list the same binary-search order.
-        for (content_order, (shape, id, function)) in locations.into_iter().enumerate() {
-            let location = Location {
-                shape,
-                content_order,
-                id,
-            };
+        for (location, (shape, id, function)) in locations.into_iter().enumerate() {
+            index.locations.push(Location { shape, id });
             for band in bands(&function.minhash) {
                 index.bands.entry(band).or_default().push(location);
             }
@@ -137,6 +124,10 @@ impl<'a> Index<'a> {
         }
         index
     }
+
+    pub(crate) fn candidates(&self, function: &FunctionFeatures, top_k: usize) -> Vec<FuncId> {
+        candidates(self, Shape::new(function), function, top_k)
+    }
 }
 
 #[derive(Default)]
@@ -147,7 +138,8 @@ struct Hits {
     broad: bool,
 }
 
-pub(crate) fn recall(
+#[cfg(test)]
+fn recall(
     old: &BTreeMap<FuncId, FunctionFeatures>,
     new: &BTreeMap<FuncId, FunctionFeatures>,
     matched_old: &BTreeMap<FuncId, FuncId>,
@@ -157,26 +149,26 @@ pub(crate) fn recall(
     if top_k == 0 {
         return BTreeMap::new();
     }
-    let index = Index::new(new, matched_new);
+    let index = RecallIndex::new(new, matched_new);
     old.iter()
         .filter(|(id, _)| !matched_old.contains_key(id))
         .filter_map(|(&id, function)| {
-            let candidates = candidates(&index, Shape::new(function), function, top_k);
+            let candidates = index.candidates(function, top_k);
             (!candidates.is_empty()).then_some((id, candidates))
         })
         .collect()
 }
 
 fn candidates(
-    index: &Index<'_>,
+    index: &RecallIndex<'_>,
     shape: Shape,
     function: &FunctionFeatures,
     top_k: usize,
 ) -> Vec<FuncId> {
     let limit = top_k.saturating_mul(PRESCORE_FACTOR);
-    let mut hits = BTreeMap::<Location, Hits>::new();
+    let mut hits = BTreeMap::<usize, Hits>::new();
     for posting in bands(&function.minhash).filter_map(|band| index.bands.get(&band)) {
-        for candidate in nearby(posting, shape, limit) {
+        for candidate in nearby(&index.locations, posting, shape, limit) {
             hits.entry(candidate).or_default().band_count += 1;
         }
     }
@@ -185,7 +177,7 @@ fn candidates(
             .normalized
             .get(function.instructions.normalized_hash.as_str())
         {
-            for candidate in nearby(posting, shape, limit) {
+            for candidate in nearby(&index.locations, posting, shape, limit) {
                 hits.entry(candidate).or_default().normalized = true;
             }
         }
@@ -193,20 +185,20 @@ fn candidates(
             .prime_products
             .get(&function.instructions.prime_product)
         {
-            for candidate in nearby(posting, shape, limit) {
+            for candidate in nearby(&index.locations, posting, shape, limit) {
                 hits.entry(candidate).or_default().prime_product = true;
             }
         }
     }
     if let Some(posting) = index.cfg.get(&cfg_shape(function)) {
-        for candidate in nearby(posting, shape, limit) {
+        for candidate in nearby(&index.locations, posting, shape, limit) {
             hits.entry(candidate).or_default();
         }
     }
     let mut broad_count = 0;
     if shape.size > 0 || shape.blocks > 0 {
         // Reserve a slice of the budget for edits that disturb every sketch band.
-        for candidate in nearby(&index.sizes, shape, top_k) {
+        for candidate in nearby(&index.locations, &index.sizes, shape, top_k) {
             hits.entry(candidate).or_default().broad = true;
             broad_count += 1;
         }
@@ -217,7 +209,7 @@ fn candidates(
             Reverse(hits.normalized),
             Reverse(hits.band_count),
             Reverse(hits.prime_product),
-            candidate.distance(shape),
+            distance(&index.locations, *candidate, shape),
         )
     });
     let mut other_slots = limit - broad_count;
@@ -225,10 +217,10 @@ fn candidates(
         .into_iter()
         .filter_map(|(entry, hits)| {
             if hits.broad {
-                Some(entry.id)
+                Some(index.locations[entry].id)
             } else if other_slots > 0 {
                 other_slots -= 1;
-                Some(entry.id)
+                Some(index.locations[entry].id)
             } else {
                 None
             }
@@ -247,19 +239,30 @@ fn cfg_shape(function: &FunctionFeatures) -> CfgShape {
     (function.graph.blocks, function.graph.edges)
 }
 
-fn nearby(
-    posting: &[Location],
+fn distance(locations: &[Location], index: usize, target: Shape) -> (u64, usize, usize) {
+    let shape = locations[index].shape;
+    (
+        shape.size.abs_diff(target.size),
+        shape.blocks.abs_diff(target.blocks),
+        index,
+    )
+}
+
+fn nearby<'a>(
+    locations: &'a [Location],
+    posting: &'a [usize],
     target: Shape,
     limit: usize,
-) -> impl Iterator<Item = Location> + '_ {
+) -> impl Iterator<Item = usize> + 'a {
     // Seek to the first posting with this structural shape or a larger one.
     // Only the two ends of the growing window need to be compared on each step.
-    let mut right = posting.partition_point(|entry| entry.shape < target);
+    let mut right = posting.partition_point(|&index| locations[index].shape < target);
     let mut left = right;
     (0..posting.len().min(limit)).map(move |_| {
         let take_left = left > 0
             && (right == posting.len()
-                || posting[left - 1].distance(target) <= posting[right].distance(target));
+                || distance(locations, posting[left - 1], target)
+                    <= distance(locations, posting[right], target));
         if take_left {
             left -= 1;
             posting[left]

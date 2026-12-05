@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 from collections.abc import Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -317,6 +318,70 @@ def core_config(core: Mapping[str, object]) -> dict[str, object]:
     return {**core, "matcher": {**matcher, "confidence": confidence}}
 
 
+def _can_export_in_parallel(
+    previous: _Input, current: _Input, settings: Settings
+) -> bool:
+    if previous == current or previous.is_plx or current.is_plx:
+        return False
+    # The licensed backends may only have one local seat available.
+    if settings.backend not in {"ghidra", "binexport"} and not (
+        previous.is_binexport and current.is_binexport
+    ):
+        return False
+    try:
+        with previous.path.open("rb") as old, current.path.open("rb") as new:
+            if os.fstat(old.fileno()).st_size != os.fstat(new.fileno()).st_size:
+                return True
+            # Identical binaries share a cache slot even when their local symbols
+            # differ. Keep their old-then-new cache publication order.
+            while chunk := old.read(64 * 1024):
+                if chunk != new.read(len(chunk)):
+                    return True
+            return bool(new.read(1))
+    except OSError:
+        # Let ordinary analysis report input errors in side order.
+        return False
+
+
+def _diff_analyses(
+    previous: _Input,
+    current: _Input,
+    settings: Settings,
+    old_snapshot: Path | None,
+    new_snapshot: Path | None,
+) -> tuple[Path, Path]:
+    if _can_export_in_parallel(previous, current, settings):
+        with ThreadPoolExecutor(
+            max_workers=2, thread_name_prefix="patchlens-export"
+        ) as pool:
+            old = pool.submit(_analyze, previous, settings, snapshot=old_snapshot)
+            new = pool.submit(_analyze, current, settings, snapshot=new_snapshot)
+            # Read results in side order. The executor joins both workers before
+            # the caller can clean up their snapshots, even if one fails.
+            return old.result(), new.result()
+
+    pinned_new = None
+    if (
+        new_snapshot is not None
+        and current.is_plx
+        and _uses_cache_entry(previous, current.path, settings.cache_dir)
+    ):
+        pinned_new = _pin_explicit_plx(current.path, new_snapshot)
+    if (
+        old_snapshot is not None
+        and previous.is_plx
+        and _uses_cache_entry(current, previous.path, settings.cache_dir)
+    ):
+        old_plx = _pin_explicit_plx(previous.path, old_snapshot)
+    else:
+        old_plx = _analyze(previous, settings, snapshot=old_snapshot)
+    if previous == current:
+        return old_plx, old_plx
+    if pinned_new is not None:
+        return old_plx, pinned_new
+    return old_plx, _analyze(current, settings, snapshot=new_snapshot)
+
+
 def diff_files(
     old: str | Path,
     new: str | Path,
@@ -354,27 +419,9 @@ def diff_files(
         if not (previous.is_plx and current.is_plx):
             directory = _snapshot_directory(settings.cache_dir, stack)
             old_snapshot, new_snapshot = directory / "old.plx", directory / "new.plx"
-        pinned_new = None
-        if (
-            new_snapshot is not None
-            and current.is_plx
-            and _uses_cache_entry(previous, current.path, settings.cache_dir)
-        ):
-            pinned_new = _pin_explicit_plx(current.path, new_snapshot)
-        if (
-            old_snapshot is not None
-            and previous.is_plx
-            and _uses_cache_entry(current, previous.path, settings.cache_dir)
-        ):
-            old_plx = _pin_explicit_plx(previous.path, old_snapshot)
-        else:
-            old_plx = _analyze(previous, settings, snapshot=old_snapshot)
-        if previous == current:
-            new_plx = old_plx
-        elif pinned_new is not None:
-            new_plx = pinned_new
-        else:
-            new_plx = _analyze(current, settings, snapshot=new_snapshot)
+        old_plx, new_plx = _diff_analyses(
+            previous, current, settings, old_snapshot, new_snapshot
+        )
         if output is None:
             try:
                 output = _session_path(old_plx, new_plx, settings, config_json)
