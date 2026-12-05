@@ -1261,6 +1261,12 @@ M3-01 IDA 后端约定
 - 会话：`meta.pseudocode_projects` 的工程引用增加可选字段 `backend`，IDA 数据库记 `ida`；没有该字段的引用是 Ghidra 工程，已有会话不受影响。加载伪代码时按后端、哈希、工程键和分析选项分组，各后端只在需要时启动。
 - 验收：`tests/test_ida_reader.py` 分别用模拟的 IDA 模块和直接构造的记录生成同一 PLX；`tests/test_ida_backend.py` 用模拟子进程测试版本、缓存、数据库发布、单函数超时、追加伪代码和会话引用；`tests/test_ida_pseudocode.py` 测试标签解析和语法树。`pytest -m ida` 在有授权的机器上分析 `testdata/fixtures/binexport` 的四对样本，要求 PLX 校验通过、匹配 F1 与 Ghidra 后端相差不超过 0.02；设 `PATCHLENS_IDA_HEXRAYS=1` 时还检查 Hex-Rays 伪代码及其行映射。真实 idalib 的结果尚待人工运行。
 
+M3-10 Beta 验收材料
+
+- 验收本身由人完成，仓库提供脚本、反馈表单和试用指南。`scripts/beta_acceptance.py bench <不开模型的报告> <开模型的报告>` 读取两份 `patchlens bench run --tool patchlens --json` 报告，用基准比较的同一套校验确认报告和汇总一致，并要求两份报告来自同一 PatchLens 版本、覆盖同一组样本、只有第二份带 `llm` 字段。Top-5 不开模型不低于 60%、开模型不低于 75% 时退出码为 0，否则为 1，输入不合规为 2。输出中英双语的 Markdown 汇总：Top-1、Top-5、Top-25、MRR、门槛与结果，模型名、服务端回报的模型、调用次数、重排失败的样本，以及开模型后仍不在前五的样本。
+- 反馈：`.github/ISSUE_TEMPLATE/beta-feedback.yml` 是中英双语的 issue 表单，自动加标签 `beta-feedback`，字段为操作系统、版本、后端、输入类型、修复函数是否在前五、有用程度（1 到 5）、用时、问题和建议。`scripts/beta_acceptance.py feedback <页面…>` 读取 GitHub REST API 返回的 issue 页面，按表单标题解析正文，去掉拉取请求、没有该标签的 issue、机器人和维护者（FLAMINGOFF 与 `--maintainer` 指定的登录名），按编号去重，按不区分大小写的登录名统计外部测试者，不少于 20 人时退出码为 0。汇总列出各操作系统、后端、输入和结果的分布、平均有用程度，以及每份反馈的问题摘要。测试检查表单标题与脚本一致。
+- 试用指南：`docs/beta/tester-guide.md` 中英双语，说明安装、三种任选的对比（Windows 补丁、Linux 软件包、自己的输入或固件）、查看排名和 Web 界面、可选的商业后端和模型，以及反馈与隐私注意事项。README 链到该指南和表单。
+
 后端协议与插件
 # python/patchlens/backends/base.py
 class Backend(Protocol):

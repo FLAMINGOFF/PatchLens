@@ -1,0 +1,88 @@
+name: Beta 试用反馈 / Beta feedback
+description: 试用 PatchLens Beta 后填写 / Tell us how the PatchLens Beta worked for you
+title: "[Beta] "
+labels: ["beta-feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢试用！请按 [试用指南](https://github.com/FLAMINGOFF/PatchLens/blob/main/docs/beta/tester-guide.md) 完成一次对比后填写。不要贴出未公开的漏洞细节或不能分享的二进制。
+        Thank you for trying PatchLens! Fill this in after one comparison from the [tester guide](https://github.com/FLAMINGOFF/PatchLens/blob/main/docs/beta/tester-guide.md). Do not post undisclosed vulnerability details or binaries you cannot share.
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统 / Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - 其他 / Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PatchLens 版本 / PatchLens version
+      description: "`patchlens --version` 的输出 / The output of `patchlens --version`"
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: 分析后端 / Analysis backend
+      options:
+        - Ghidra
+        - IDA Pro
+        - Binary Ninja
+        - BinExport
+    validations:
+      required: true
+  - type: dropdown
+    id: input
+    attributes:
+      label: 对比的输入 / What you compared
+      options:
+        - Windows 更新 / Windows update
+        - Linux 软件包 / Linux package
+        - 固件 / Firmware
+        - 自己构建的程序 / My own build
+        - 合成样本 / Synthetic samples
+    validations:
+      required: true
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: 修复函数是否在前五 / Was the fixed function in the top five?
+      options:
+        - 是 / Yes
+        - 否 / No
+        - 不确定 / Not sure
+        - 没有完成对比 / I could not finish the comparison
+    validations:
+      required: true
+  - type: dropdown
+    id: rating
+    attributes:
+      label: 有用程度 / Usefulness
+      options:
+        - 5 很有用 / Very useful
+        - 4 有用 / Useful
+        - 3 一般 / Neutral
+        - 2 用处不大 / Of little use
+        - 1 没用 / Not useful
+    validations:
+      required: true
+  - type: input
+    id: minutes
+    attributes:
+      label: 得到第一个结果的时间（分钟） / Minutes to the first result
+      description: 从安装到看到候选列表 / From installation to the candidate list
+  - type: textarea
+    id: problems
+    attributes:
+      label: 遇到的问题 / Problems
+      description: 报错、卡住的地方或看不懂的结果，可附上命令和输出 / Errors, places you got stuck or results you could not read; add commands and output
+  - type: textarea
+    id: suggestions
+    attributes:
+      label: 建议 / Suggestions
