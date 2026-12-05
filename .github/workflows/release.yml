@@ -1,9 +1,8 @@
 name: Release
 
-# A tag such as v0.1.0a1 builds the wheels and the source distribution,
-# publishes them to PyPI through trusted publishing, and creates a GitHub
-# release. Starting the workflow by hand builds and checks everything without
-# publishing, as a rehearsal.
+# A tag such as v0.1.0a1 publishes the Python distributions to PyPI, the
+# container to GHCR, and the distributions, plugins, and SBOMs to GitHub.
+# Manual dispatch builds and checks the same artifacts for a rehearsal.
 
 on:
   push:
@@ -12,6 +11,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  SOURCE_DATE_EPOCH: "1704067200"
 
 jobs:
   versions:
@@ -112,6 +114,7 @@ jobs:
           manylinux: ${{ matrix.manylinux }}
           rust-toolchain: ${{ steps.rust.outputs.channel }}
           maturin-version: "1.16.0"
+          docker-options: --env SOURCE_DATE_EPOCH
           args: --release --locked --out dist
       - name: Install the wheel in a clean environment and run it
         shell: bash
@@ -121,10 +124,19 @@ jobs:
           "$bin/python" -m pip install --disable-pip-version-check dist/*.whl
           "$bin/patchlens" --version
           "$bin/python" -I -c "import importlib.resources as r, patchlens._core; assert (r.files('patchlens.server') / '_web' / 'index.html').is_file(); assert (r.files('patchlens.server') / '_web' / 'report').is_dir()"
+          "$bin/python" -I testdata/synth/release_pair.py --smoke
+      - name: Extract the wheel SBOM
+        shell: bash
+        run: python scripts/extract_wheel_sboms.py --out release-sboms dist/*.whl
       - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.platform }}
           path: dist/*.whl
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sbom-wheel-${{ matrix.platform }}
+          path: release-sboms/*.json
           if-no-files-found: error
 
   sdist:
@@ -148,10 +160,172 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
+  plugins:
+    name: Package the disassembler plugins
+    needs: versions
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python scripts/package_plugins.py --out release-plugins
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugins
+          path: release-plugins/*.zip
+          if-no-files-found: error
+
+  python-sbom:
+    name: Export the Python lock SBOM
+    needs: versions
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          version: "0.13.9"
+          enable-cache: false
+      - name: Export production dependencies as CycloneDX
+        run: |
+          uv --no-cache export --locked --offline --no-dev \
+            --format cyclonedx1.5 --preview-features sbom-export \
+            --output-file patchlens-python.cdx.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sbom-python-lock
+          path: patchlens-python.cdx.json
+          if-no-files-found: error
+
+  docker:
+    name: Build, verify, and package the container
+    needs: [versions, wheels, sdist, plugins, python-sbom]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      reference: ${{ steps.push.outputs.reference }}
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Set up the pinned Docker builder
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.31.0
+          driver: docker-container
+          driver-opts: image=moby/buildkit:v0.34.0@sha256:b059f8d7226d0b326bc871af489a5dddf65e36af4d20d14251b072974d9ee87c
+      - name: Build twice and compare image manifests and root filesystems
+        shell: bash
+        run: |
+          for build in first second; do
+            image="patchlens:release-$build"
+            metadata="$RUNNER_TEMP/patchlens-image-$build.json"
+            identity="$RUNNER_TEMP/patchlens-image-$build.txt"
+            docker buildx build \
+              --platform linux/amd64 --no-cache \
+              --build-arg SOURCE_DATE_EPOCH \
+              --provenance=false --sbom=false \
+              --output type=docker,rewrite-timestamp=true \
+              --tag "$image" --metadata-file "$metadata" .
+            docker image inspect --format 'Image ID {{.Id}}{{println}}Root filesystem {{json .RootFS.Layers}}' "$image" > "$identity"
+            jq -er '"Manifest " + (.["containerimage.digest"] // error("Missing exported manifest digest"))' "$metadata" >> "$identity"
+          done
+          diff -u "$RUNNER_TEMP/patchlens-image-first.txt" "$RUNNER_TEMP/patchlens-image-second.txt"
+          cp "$RUNNER_TEMP/patchlens-image-first.txt" patchlens-build-identity.txt
+          cat patchlens-build-identity.txt
+      - name: Generate the local synthetic comparison inputs
+        run: python testdata/synth/release_pair.py --out target/release-smoke
+      - name: Compare the synthetic builds in the offline container
+        id: compare
+        uses: ./actions/compare-builds
+        with:
+          old: target/release-smoke/old.plx
+          new: target/release-smoke/new.plx
+          image: patchlens:release-first
+          output: target/release-smoke/session.pldb
+      - name: Verify the saved synthetic comparison
+        env:
+          SESSION: ${{ steps.compare.outputs.session }}
+        run: |
+          python - "$SESSION" <<'PY'
+          import sqlite3
+          import sys
+          from contextlib import closing
+          from pathlib import Path
+
+          session = Path(sys.argv[1]).resolve().as_uri() + "?mode=ro"
+          with closing(sqlite3.connect(session, uri=True)) as db:
+              matches = db.execute("SELECT kind, changed, old_name, new_name FROM function_match").fetchall()
+          changed = [row for row in matches if row[1]]
+          if len(matches) != 3 or any(row[0] != "matched" for row in matches) or changed != [
+              ("matched", 1, "return_one", "return_one")
+          ]:
+              raise SystemExit(f"Unexpected synthetic comparison: {matches}")
+          print("Container comparison passed: 3 matched functions, 1 changed function.")
+          PY
+      - name: Scan the verified container as SPDX
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: patchlens:release-first
+          format: spdx-json
+          output-file: patchlens-container.spdx.json
+          syft-version: v1.57.2
+          dependency-snapshot: false
+          upload-artifact: false
+          upload-release-assets: false
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sbom-docker
+          path: |
+            patchlens-container.spdx.json
+            patchlens-build-identity.txt
+          if-no-files-found: error
+      - name: Push the tested image to GHCR
+        id: push
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          image="$repository:$TAG"
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker image tag patchlens:release-first "$image"
+          docker image push --platform linux/amd64 "$image"
+
+          manifest=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$image")
+          digest=$(jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))' <<< "$manifest")
+          reference="$repository@$digest"
+          remote_config=$(docker buildx imagetools inspect --raw "$reference" | jq -er '.config.digest')
+          local_config=$(docker image inspect --format '{{.Id}}' patchlens:release-first)
+          if [ "$remote_config" != "$local_config" ]; then
+            printf 'Pushed image config differs from the verified local image.\n' >&2
+            exit 1
+          fi
+          printf 'reference=%s\n' "$reference" >> "$GITHUB_OUTPUT"
+          printf 'Published container %s\n' "$reference"
+
   publish:
     name: Publish to PyPI
-    if: github.ref_type == 'tag'
-    needs: [versions, wheels, sdist]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [versions, wheels, sdist, docker]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -169,8 +343,8 @@ jobs:
 
   github-release:
     name: GitHub release
-    if: github.ref_type == 'tag'
-    needs: [versions, publish]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [versions, publish, docker]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -179,9 +353,30 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           pattern: dist-*
-          path: dist
+          path: release
           merge-multiple: true
-      - name: Create the release with the distributions
+      - uses: actions/download-artifact@v8
+        with:
+          name: plugins
+          path: release
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: sbom-*
+          path: release
+          merge-multiple: true
+      - name: Record the container reference and asset checksums
+        env:
+          IMAGE_REFERENCE: ${{ needs.docker.outputs.reference }}
+        run: |
+          test -n "$IMAGE_REFERENCE"
+          printf '%s\n' "$IMAGE_REFERENCE" > release/patchlens-container.txt
+          (
+            cd release
+            export LC_ALL=C
+            sha256sum -- *
+          ) > "$RUNNER_TEMP/patchlens-SHA256SUMS"
+          mv "$RUNNER_TEMP/patchlens-SHA256SUMS" release/SHA256SUMS
+      - name: Create the release with the verified assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -190,4 +385,4 @@ jobs:
         run: |
           options=(--verify-tag --generate-notes --title "PatchLens $VERSION")
           if [ "$PRERELEASE" = true ]; then options+=(--prerelease); fi
-          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" "${options[@]}"
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" "${options[@]}"

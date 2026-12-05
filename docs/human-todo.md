@@ -66,6 +66,12 @@ On a machine with IDA Pro or Binary Ninja and its BinExport plugin, build the sy
 5. Make “Benchmark gate” a required status check in the branch protection or ruleset for `main`.
 6. Review the “Benchmark gate” job in `.github/workflows/ci.yml` and `.github/workflows/nightly.yml`: the runner labels, the scope of the write permission, and what happens after a failure. [Gate and nightly run](bench/README.md#回归门禁--regression-gate)
 
+## V1-04 · 发布验收 / Release acceptance
+
+先按 M2-13 确认 PyPI 可信发布者与发布环境，再对拟发布版本演练 **Release**。正式推送标签后，核对 PyPI、GHCR 和 GitHub Release 产物是否齐全，并在四个平台用新虚拟环境安装已发布 wheel、运行合成对比。首次发布 GHCR 包时复核仓库关联和包可见性。[发布命令与验收步骤](release-v1.md)
+
+Confirm the PyPI trusted publisher and release environment from M2-13, then rehearse **Release** for the candidate version. After the authorized tag push, check the PyPI, GHCR and GitHub Release artifacts. Install the published wheel in a fresh environment and run the synthetic comparison on all four platforms. Review the repository association and visibility of the first GHCR package. [Release commands and review steps](release-v1.md)
+
 ## M2-13 · Alpha 验收与发布 / Alpha acceptance and release
 
 1. 先完成 M0-02 的名称查重，确认 PyPI 上的 `patchlens` 可用。[名称查重](https://github.com/FLAMINGOFF/PatchLens/pull/2)

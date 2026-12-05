@@ -1,0 +1,33 @@
+name: Compare local builds with PatchLens
+description: Compare two local builds in an offline container / 在离线容器中对比两份本地构建产物
+
+inputs:
+  old:
+    description: Old ELF, PE, or PLX in the workspace / 工作区内的旧版 ELF、PE 或 PLX
+    required: true
+  new:
+    description: New ELF, PE, or PLX in the workspace / 工作区内的新版 ELF、PE 或 PLX
+    required: true
+  image:
+    description: Trusted PatchLens linux/amd64 image already loaded in Docker / 已载入 Docker 的可信 PatchLens linux/amd64 镜像
+    required: true
+  output:
+    description: Fresh PLDB path in the workspace / 工作区内尚不存在的 PLDB 路径
+    default: patchlens-comparison.pldb
+
+outputs:
+  session:
+    description: Workspace-relative PLDB path / PLDB 的工作区相对路径
+    value: ${{ steps.compare.outputs.session }}
+
+runs:
+  using: composite
+  steps:
+    - id: compare
+      shell: bash
+      env:
+        PATCHLENS_ACTION_OLD: ${{ inputs.old }}
+        PATCHLENS_ACTION_NEW: ${{ inputs.new }}
+        PATCHLENS_ACTION_IMAGE: ${{ inputs.image }}
+        PATCHLENS_ACTION_OUTPUT: ${{ inputs.output }}
+      run: python3 "$GITHUB_ACTION_PATH/compare.py"

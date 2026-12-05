@@ -167,6 +167,34 @@ jobs:
       - name: Run diff and triage in the offline Docker image
         if: ${{ !cancelled() && steps.build-patchlens-image.outcome == 'success' }}
         run: bash scripts/test-docker-image.sh patchlens:ci-first "$RUNNER_TEMP/patchlens-synth-first"
+      - name: Prepare two local build inputs for the compare action
+        run: |
+          sample="$RUNNER_TEMP/patchlens-synth-first/feature-flag/elf-x86_64-gcc"
+          mkdir -p target/compare-action
+          cp "$sample/old/debug/sample.so" target/compare-action/old.so
+          cp "$sample/new/debug/sample.so" target/compare-action/new.so
+      - name: Compare the synthetic builds with the local action
+        uses: ./actions/compare-builds
+        with:
+          old: target/compare-action/old.so
+          new: target/compare-action/new.so
+          output: target/compare-action/comparison.pldb
+          image: patchlens:ci-first
+      - name: Verify the action wrote the expected function change
+        run: |
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+
+          session = Path('target/compare-action/comparison.pldb').resolve()
+          with sqlite3.connect(session.as_uri() + '?mode=ro', uri=True) as db:
+              match = db.execute(
+                  "SELECT kind, changed FROM function_match "
+                  "WHERE old_name = ? AND new_name = ?",
+                  ('patchlens_case', 'patchlens_case'),
+              ).fetchall()
+          assert match == [('matched', 1)], match
+          PY
 
   ghidra-prototypes:
     name: Ghidra backend prototypes
