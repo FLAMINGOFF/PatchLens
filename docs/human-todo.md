@@ -94,6 +94,16 @@ On a machine with IDA Pro or Binary Ninja and its BinExport plugin, build the sy
 2. Run `patchlens fetch linux --package libcurl4 --old 7.88.1-10 --new 7.88.1-10+deb12u4 --cve CVE-2023-38545 -o work/` by hand. Confirm that `work/fetch.json` lists `dwarf` as `separate` for both `libcurl.so.4.8.0` files, and that the same command still completes with the network disconnected.
 3. Run `patchlens diff work/old/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 work/new/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 -o curl.pldb`, then `patchlens triage curl.pldb --advisory work/fetch.json`. Confirm that the analysis uses the function names from the debug files and that the SOCKS5 handshake function in `lib/socks.c` (`do_SOCKS5`), where the fix lands, is among the candidates. The development proxy blocks these sites, so this step needs a local machine. [Linux fetch conventions](design/patchlens-design.md)
 
+## M3-01 · 用 IDA Pro 运行 IDA 后端测试 / Run the IDA backend tests with IDA Pro
+
+1. 在装有 IDA Pro 9 的机器上运行 `just setup`，再在同一环境中安装 idalib：`uv pip install idapro`，然后运行 `uv run --locked --no-sync python "<IDA 安装目录>/idalib/python/py-activate-idalib.py"`（或设置 `IDADIR`）。确认 `uv run --locked --no-sync python -m patchlens.backends.ida.export --version` 输出 IDA 版本。
+2. 运行 `just test-ida`。四对样本的 PLX 都应通过校验，匹配 F1 与 Ghidra 后端相差不超过 0.02。有 x86-64 的 Hex-Rays 许可时，先运行 `just synth`，再加上 `PATCHLENS_IDA_HEXRAYS=1` 重跑，检查伪代码差异和行映射。
+3. 记录 IDA 版本、操作系统、每对样本的 F1 和耗时，以及任何失败的输出。超过 0.02 的样本附上 `patchlens analyze <样本> --backend ida` 生成的 PLX。开发环境没有 IDA，后端用模拟的 idalib 测试，真实输出（尤其是操作数、基址和 Hex-Rays 标签）需要人工验证。[IDA 后端约定](design/patchlens-design.md)
+
+1. On a machine with IDA Pro 9, run `just setup`, then install idalib in the same environment: `uv pip install idapro`, then `uv run --locked --no-sync python "<IDA directory>/idalib/python/py-activate-idalib.py"` (or set `IDADIR`). Confirm that `uv run --locked --no-sync python -m patchlens.backends.ida.export --version` prints the IDA version.
+2. Run `just test-ida`. The PLX files of all four pairs should validate, and each pair's match F1 should be within 0.02 of the Ghidra backend's. With a Hex-Rays license for x86-64, run `just synth` and run the tests again with `PATCHLENS_IDA_HEXRAYS=1` to check the pseudocode difference and its line mapping.
+3. Record the IDA version, the operating system, each pair's F1 and time, and the output of any failure. For a pair that differs by more than 0.02, attach the PLX that `patchlens analyze <sample> --backend ida` writes. The development environment has no IDA, so the backend is tested against a simulated idalib; the real output, above all the operands, image base and Hex-Rays tags, needs a manual check. [IDA backend conventions](design/patchlens-design.md)
+
 ## M3-09 · 在三个反汇编器中验证插件 / Check the plugins in the three disassemblers
 
 1. 运行 `just synth` 和 `just build-web`，再用 `testdata/synth/out/added-length-check/elf-x86_64-gcc/{old,new}/debug/sample.so` 生成会话：`patchlens diff <旧> <新> -o case.pldb`，`patchlens triage case.pldb`，然后 `patchlens serve case.pldb`。运行 `just package-plugins`，在 `target/plugins/` 得到三个插件包。按 [plugins/README.md](../plugins/README.md) 安装。

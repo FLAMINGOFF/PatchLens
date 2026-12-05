@@ -258,6 +258,18 @@ Python 后端导出 PLX v1 结构数据。`GhidraBackend(cache_dir).export_cache
 
 对 x86_64 和 AArch64，PLX 保留原始反汇编并记录归一化指令 token，其中保留范围内的立即数，并用符号化引用表示目标。`tag` 表记录导出时识别的编译器插桩、功能检查与 thunk。结构导出修订号变化时，导出器重新生成缓存中的 PLX。
 
+## IDA Pro 后端
+
+有 IDA Pro 9 时，`--backend ida` 用 idalib 代替 Ghidra 分析二进制，例如 `patchlens diff old.so new.so --backend ida`。在 PatchLens 环境中安装 `idapro` 包并为本机的 IDA 激活，再检查配置：
+
+```sh
+uv pip install idapro
+uv run --locked --no-sync python "<IDA 安装目录>/idalib/python/py-activate-idalib.py"
+uv run --locked --no-sync python -m patchlens.backends.ida.export --version
+```
+
+分析和反编译在独立进程中运行。IDA 数据库保存在缓存中 PLX 的旁边，之后在私有副本上反编译伪代码，无需重新分析。有 Hex-Rays 许可时，函数视图显示 Hex-Rays 伪代码，并把各行映射到基本块；每个函数单独计时。PLX 的地址和归一化与 Ghidra 后端相同。在有授权的机器上运行 `just test-ida`，可对照 Ghidra 的结果检查此后端。[IDA 后端约定](docs/design/patchlens-design.md)
+
 ## 合成样本基线
 
 先运行 `just synth`。将 GhIDriff 1.0.0 安装到独立 Python 环境，并在该环境安装 Ghidra 12.1.4 内置的 PyGhidra wheel。用 `PATCHLENS_GHIDRIFF` 指向该环境的 `ghidriff` 可执行文件，或将它加入 `PATH`。[GhIDriff 发行版](https://github.com/clearbluejar/ghidriff/releases)
