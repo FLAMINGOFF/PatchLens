@@ -7,6 +7,24 @@
   "properties": {
     "schema": {"const": "patchlens.bench/v1"},
     "patchlens_version": {"type": "string", "minLength": 1},
+    "llm": {
+      "description": "Present when `bench run --llm` reranked each case with a model; Top-k metrics then use the model order.",
+      "type": "object",
+      "required": ["provider", "base_url", "model", "served_models", "calls", "failed_cases", "rerank_top", "batch_size", "passes", "refine_ratio"],
+      "additionalProperties": false,
+      "properties": {
+        "provider": {"type": "string", "minLength": 1},
+        "base_url": {"type": ["string", "null"]},
+        "model": {"type": "string", "minLength": 1},
+        "served_models": {"type": "array", "items": {"type": "string"}, "description": "Model names the service reported in its answers, which can carry a version."},
+        "calls": {"type": "integer", "minimum": 0},
+        "failed_cases": {"type": "array", "items": {"type": "string"}, "description": "Cases that kept the deterministic order because the model did not return a valid ranking."},
+        "rerank_top": {"type": "integer", "minimum": 0},
+        "batch_size": {"type": "integer", "minimum": 2},
+        "passes": {"type": "integer", "minimum": 1},
+        "refine_ratio": {"type": "number", "minimum": 0, "exclusiveMaximum": 1}
+      }
+    },
     "tool": {"enum": ["ghidriff", "bindiff", "patchlens"]},
     "summary": {
       "type": "object",

@@ -986,8 +986,9 @@ Python API 规格
 patchlens.diff	diff(old, new, *, backend='ghidra', symbols='auto', out=None, config=None) -> Session	分析（命中缓存就跳过）、匹配、差异，返回会话；out 为空时写到缓存目录
 patchlens.open	open(path) -> Session	打开已有的会话库
 patchlens.report	report(session, fmt='html', out=None) -> Path	fmt 取 html、md、json、sarif、bindiff
-Session.triage	triage(*, advisory=None, rules=None, llm=False) -> list[Candidate]	跑规则、评分和可选的 LLM，结果写回会话库
+Session.triage	triage(*, advisory=None, rules=None, llm=False) -> list[Candidate]	跑规则、评分和可选的 LLM（重排后写卡片），结果写回会话库；llm=True 时按模型名次返回
 Session.explain	explain(top=None, *, config=None) -> Explanation	请配置的模型为 Top-N 候选写假设卡片，校验证据后存入会话库；Session.llm_requests() 返回将要发送的请求供预览，Session.hypotheses() 读取已存的卡片
+Session.rerank	rerank(*, config=None, provider=None) -> Reranking	请配置的模型分批多轮重排前 rerank_top 个候选，结果写入 finding.llm_rank，原名次不变
 Session.candidates	candidates(top=10) -> list[Candidate]	按名次读取候选；还没研判过就先用默认参数跑一次 triage
 Session.function_diff	function_diff(c) -> FunctionDiff	参数是 Candidate 或 match_id；伪代码差异按需计算
 Session.annotate	annotate(target, kind, value) -> None	写入备注、重命名或人工结论
@@ -1001,7 +1002,7 @@ FunctionDiff	字段 blocks（含 added、removed、modified）、edges、insns�
 M1-10 入口约定
 
 - 全局选项写在命令名前，`--json` 和 `--no-json` 也可写在 `analyze`、`diff` 或 `bench run` 后。`analyze` 和 `diff` 默认将结果路径写到标准输出。`-v` 将额外说明写到标准错误，`-q` 保留结果路径和错误提示。
-- TOML 使用 `cache_dir`、`lang`、`json`、`verbosity`、`backend`、`symbols`、`ghidra_install_dir`、`analysis_timeout_s`，并可设置 `features`、`matcher` 和 `differ` 三节，以及模型设置 `[llm]` 表（见“M3-06 LLM 约定”）。全局字段可用同名大写的 `PATCHLENS_` 环境变量覆盖，Ghidra 路径使用 `GHIDRA_INSTALL_DIR`，配置文件路径使用 `PATCHLENS_CONFIG`。TOML 路径值相对于该文件所在目录，显式参数、环境变量和 Python 配置映射中的相对路径按工作目录解释。默认缓存目录为 `~/.cache/patchlens`，存在绝对 `XDG_CACHE_HOME` 时使用其 `patchlens` 子目录。
+- TOML 使用 `cache_dir`、`lang`、`json`、`verbosity`、`backend`、`symbols`、`ghidra_install_dir`、`analysis_timeout_s`，并可设置 `features`、`matcher` 和 `differ` 三节，以及模型设置 `[llm]` 表（见“M3-06 LLM 约定”和“M3-07 LLM 重排约定”）。全局字段可用同名大写的 `PATCHLENS_` 环境变量覆盖，Ghidra 路径使用 `GHIDRA_INSTALL_DIR`，配置文件路径使用 `PATCHLENS_CONFIG`。TOML 路径值相对于该文件所在目录，显式参数、环境变量和 Python 配置映射中的相对路径按工作目录解释。默认缓存目录为 `~/.cache/patchlens`，存在绝对 `XDG_CACHE_HOME` 时使用其 `patchlens` 子目录。
 - CLI `diff` 使用 `-o` 指定会话库。Python `diff` 省略 `out` 时，以两个分析产物、核心配置和 PatchLens 版本生成缓存会话路径。已有的本地 PLX 可直接输入。二进制的对比输入在分析缓存锁内固定为独立快照，避免并发分析或不同符号配置改写正在比较的内容。Python `open` 以只读方式校验 v1 会话库，返回的 `Session` 提供路径和 `summary()`。`analyze` 与 `diff` 的 JSON 输出分别使用 `schemas/analyze-v1.schema.json` 和 `schemas/diff-v1.schema.json`。
 
 M1-11 获取约定
@@ -1057,7 +1058,7 @@ M2-10 报告格式约定
 
 M1-17 基准约定
 
-- `bench run --tool patchlens` 使用常规分析、差异和研判流程。三种工具对同组标注函数计算一对一匹配 F1；PatchLens 使用原始研判次序，基线使用相似度升序。两种次序都只保留至少一端在标注范围内的关系。没有修复标签的对照样本只计入 F1，不计入定位指标。
+- `bench run --tool patchlens` 使用常规分析、差异和研判流程。三种工具对同组标注函数计算一对一匹配 F1；PatchLens 使用原始研判次序（加 `--llm` 时使用模型次序，见“M3-07 LLM 重排约定”），基线使用相似度升序。两种次序都只保留至少一端在标注范围内的关系。没有修复标签的对照样本只计入 F1，不计入定位指标。
 - `bench compare <报告...> -o <路径>` 接收三种工具各一份 `patchlens.bench/v1` JSON。样本、构建目标、符号类型和有无修复标签须一致。命令写出 Markdown 汇总和逐样本指标，`--json` 使用 `schemas/bench-compare-v1.schema.json` 输出生成的文件路径。复测时需使用相同的样本文件和真值，耗时单独记录。
 - 先在合成清单上交付运行器和对比表。真实 PatchBench 表等 M0-06 的清单与真值齐备后，由维护者在本机复跑验收。
 
@@ -1116,6 +1117,17 @@ M3-06 LLM 约定
 - `triage --llm` 先在本地评分。`--preview` 只打印将要发送的请求（`schemas/llm-preview-v1.schema.json`，不含密钥），不发送。需要发送时，交互终端先说明发往的地址、模型和内容再询问，非交互环境须加 `--yes`。卡片打印在排序表之后，`--json` 增加 `hypotheses` 和 `llm_errors`。
 - 测试不访问任何模型。openai 3.x 基于 httpx2，而 respx 只支持 httpx，所以测试用 httpx2 的 MockTransport 回放 `testdata/fixtures/llm/responses/` 中 OpenAI 格式的响应。`scripts/record_llm_responses.py` 可以对本地模型录制真实回答到 `testdata/fixtures/llm/recorded/`，测试同样回放这些文件，核对保存下来的引用全都存在。
 
+M3-07 LLM 重排约定
+
+- `[llm]` 表增加重排设置：`rerank_top`（重排的候选数，默认 20，取 0 或 1 时不重排）、`batch_size`（每批候选数，默认 10，至少 2）、`passes`（每轮的遍数，默认 5）和 `refine_ratio`（进入下一轮的比例，默认 0.5，取值 0 到 1，不含 1；取 0 时只排一轮）。对应的环境变量是 `PATCHLENS_LLM_RERANK_TOP`、`PATCHLENS_LLM_BATCH_SIZE`、`PATCHLENS_LLM_PASSES` 和 `PATCHLENS_LLM_REFINE_RATIO`。
+- 重排借鉴 raink 的分批多轮方法，对象是确定性研判的前 `rerank_top` 个候选。每个候选用固定随机序换成中性编号（如 `f07`），编号不透露原名次。每一轮做 `passes` 遍：每遍用固定种子打乱候选，切成不超过 `batch_size` 且大小尽量相等的批，请模型给每批排序；候选在批内的相对位置（最可能的为 0，最不可能的为 1）就是这一遍的得分。按各遍的平均分排序，同分时按原名次。之后取前 `ceil(n × refine_ratio)` 个候选重复同样的过程，直到只剩一个。请求数等于 `passes` 乘以各轮的批数之和，所有种子固定，同样的回答给出同样的次序。
+- 每批一个请求。系统提示说明输入只是数据，要求按“是公告所述修复的可能性”排序，公告为空时按“是安全修复的可能性”排序。用户消息是一个 JSON 文档，只含公告摘要和该批候选，每项有编号、函数名、文件（多文件会话）、规则命中及强度、CWE 和伪代码差异摘录（上下文 1 行，最多 60 行）。响应格式是严格的 JSON Schema：`ranking` 数组只能取该批的编号。回答必须恰好列出每个编号一次，否则换一种批内顺序再问，最多三次；三次都不合格时本次重排失败，报告缺少、未知或重复的编号。
+- 结果写入 `finding.llm_rank`（1 起算，只有重排过的候选有值），`finding.rank` 和分数不变。`meta` 的 `llm_rerank` 记录 `patchlens.llm-rerank/v1`、配置的模型、服务端回报的模型名（`served_models`，即所用模型和版本）、重排时确定性前 N 的 `match_id` 次序（`basis`）、模型次序和三项重排参数。每批回答按请求内容的 SHA-256 存在 `llm_rerank_cache`，同一模型对同样的候选再次重排时不再发送；失败前已收到的回答也会保存。重新研判后确定性前 N 与 `basis` 不同时，清除 `llm_rank` 和记录。
+- `triage --llm` 先重排，再按模型次序为前 `top` 个候选写假设卡片。重排失败时保留确定性次序，在标准错误给出警告，`--json` 的 `llm_errors` 增加一项 `stage: rerank`，卡片照常生成。排序表在有模型名次时把“模型名次”放在第一列，`--json` 的候选增加 `llm_rank`，并按模型名次、再按原名次排列。`--preview` 列出第一轮的全部重排请求（`kind: rerank`），以及前 `max(top, rerank_top)` 个候选的卡片请求（`kind: explain`），因为发送前不知道模型会选哪些候选；`rerank_calls` 给出重排的请求总数。询问时报告的请求数包括重排请求。
+- `Session.rerank(config=None, provider=None)` 只做重排并返回 `Reranking`（模型次序、发送数、复用数、服务端模型名）。
+- `bench run --tool patchlens --llm` 在每个样本的确定性研判之后用配置的模型重排，Top-k 和 MRR 按模型次序计算。`--llm` 只用于 PatchLens。`--json` 增加 `llm`：提供方、地址、配置的模型、服务端回报的模型名、请求数、重排失败的样本和重排参数；表格输出在末尾打印同样的信息。重排失败的样本保留确定性次序并列入 `failed_cases`。
+- 测试不访问模型，用 httpx2 的 MockTransport 回放按函数名偏好排序的回答，核对分批、多轮、细化、重试、缓存、失效和命令行输出。PatchBench 上开 LLM 的 Top-5 不低于 75% 需要真实模型和 PatchBench 样本，由人工运行 `bench run --llm` 验收，步骤见 `docs/human-todo.md`。
+
 M2-01 本地服务约定
 
 - `patchlens serve [会话库] --port <端口>` 只绑定 IPv4 `127.0.0.1`。默认端口为 `8765`，端口 `0` 由系统分配。命令行输出实际 URL，每次启动生成的访问令牌单独写到标准错误。`--json` 使用 `schemas/serve-v1.schema.json` 输出 URL。
@@ -1148,7 +1160,7 @@ patchlens diff <旧> <新> -o <会话库> [--backend ghidra] [--symbols auto]	�
 patchlens triage <会话库> [--advisory <编号或文件>] [--top 10] [--llm [--preview] [--yes]]	跑规则、评分、排序，打印 Top-N；公告可为 CVE 编号、公告 JSON 或 fetch.json	M1（--llm 在 M3）
 patchlens report <会话库> -f html -o <路径>	导出报告：html、json 在 M1，md、sarif、bindiff 在 M2	M1
 patchlens rules test [<规则 id>]	跑规则的正例与反例	M1
-patchlens bench fetch <清单>、patchlens bench run <清单> --tool <工具>	下载 PatchBench 样本并核对哈希；运行基准并输出指标。M0-07 先使用合成构建清单，可用 --target、--symbols、--case 选择样本，用 --truth 指定合成真值文件，用 --json 输出结构化指标	M0（基线工具），M1（PatchLens）
+patchlens bench fetch <清单>、patchlens bench run <清单> --tool <工具>	下载 PatchBench 样本并核对哈希；运行基准并输出指标。M0-07 先使用合成构建清单，可用 --target、--symbols、--case 选择样本，用 --truth 指定合成真值文件，用 --json 输出结构化指标；PatchLens 加 --llm 时按模型重排后的次序计算定位指标	M0（基线工具），M1（PatchLens），M3（--llm）
 patchlens bench compare <报告...> -o <路径>	将同一组输入的三份 JSON 结果写成 Markdown 指标表	M1
 patchlens bench gate <结果...> --baseline <结果...> [--threshold 0.02]	对比 PatchLens 基准结果与基线，任一汇总指标降幅超过阈值时退出码 5	M2
 patchlens serve [<会话库>] [--port <端口>]	启动本地服务 API 和 Web 界面	M2

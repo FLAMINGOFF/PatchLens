@@ -77,6 +77,7 @@ class LLMRequest:
     def preview(self) -> dict[str, object]:
         """The request body as a JSON-ready mapping."""
         return {
+            "kind": "explain",
             "match_id": self.match_id,
             "rank": self.rank,
             "model": self.model,
@@ -95,7 +96,7 @@ def build_request(
 ) -> LLMRequest:
     """Build one request. `code` is None when pseudocode could not be loaded."""
     present = dict(zip(("old", "new"), diff.pseudocode.present, strict=True))
-    diff_text, lines, line_addresses, status = _pseudocode(code, present)
+    diff_text, lines, line_addresses, status = numbered_diff(code, present)
     hits = [
         {
             "rule_id": hit.rule_id,
@@ -208,9 +209,18 @@ _Lines = dict[str, set[int]]
 _Addresses = dict[str, dict[str, list[tuple[str, str]]]]
 
 
-def _pseudocode(
-    code: tuple[PseudocodeSide, PseudocodeSide] | None, present: Mapping[str, bool]
+def numbered_diff(
+    code: tuple[PseudocodeSide, PseudocodeSide] | None,
+    present: Mapping[str, bool],
+    *,
+    context: int = CONTEXT_LINES,
+    limit: int = MAX_DIFF_LINES,
 ) -> tuple[str, _Lines, _Addresses, str]:
+    """Render the pseudocode diff with both line numbers on every line.
+
+    Returns the text, the lines shown per side, the address ranges of changed
+    lines and a status: ok, identical, unavailable, timeout or error.
+    """
     lines: _Lines = {"old": set(), "new": set()}
     addresses: _Addresses = {"old": {}, "new": {}}
     if code is None:
@@ -246,7 +256,7 @@ def _pseudocode(
 
     truncated = False
     matcher = SequenceMatcher(None, old, new, autojunk=False)
-    for group in matcher.get_grouped_opcodes(CONTEXT_LINES):
+    for group in matcher.get_grouped_opcodes(context):
         for tag, i1, i2, j1, j2 in group:
             rows: list[tuple[str, int | None, int | None, str]] = []
             if tag == "equal":
@@ -258,7 +268,7 @@ def _pseudocode(
                 rows = [("-", i + 1, None, old[i]) for i in range(i1, i2)]
                 rows += [("+", None, j + 1, new[j]) for j in range(j1, j2)]
             for row in rows:
-                if len(output) >= MAX_DIFF_LINES:
+                if len(output) >= limit:
                     truncated = True
                     break
                 emit(*row)
@@ -270,7 +280,7 @@ def _pseudocode(
     if output and output[-1] == "...":
         output.pop()
     if truncated:
-        output.append(f"[diff truncated after {MAX_DIFF_LINES} lines]")
+        output.append(f"[diff truncated after {limit} lines]")
     for side, value in zip(("old", "new"), code, strict=True):
         for mapped in value.lines:
             if mapped.line in changed[side]:

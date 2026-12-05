@@ -20,7 +20,7 @@ from patchlens.llm._cards import (
 from patchlens.llm._prompt import LLMRequest, build_request, load_code
 from patchlens.llm._provider import Provider, make_provider
 from patchlens.llm.config import LLMSettings
-from patchlens.session import Session, _invalid, _read_database
+from patchlens.session import Candidate, Session, _invalid, _read_database
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,14 +72,17 @@ def plan_requests(
 ) -> list[LLMRequest]:
     """Build the requests for the saved top candidates, ranking on first use.
 
-    A candidate with neither rule hits nor a pseudocode diff is left out.
+    Candidates follow the model's order when the session has one, then the
+    deterministic rank. A candidate with neither rule hits nor a pseudocode diff
+    is left out.
     """
     from patchlens.session.triage import _identity, _stored_advisory
 
     count = settings.top if top is None else top
     if type(count) is not int or count < 1:
         raise PatchLensError("The LLM candidate count must be positive", exit_code=1)
-    candidates = session.candidates(count)
+    pool = session.candidates(max(count, settings.rerank_top))
+    candidates = sorted(pool, key=llm_order)[:count]
     with _read_database(session.path) as db:
         identity = _identity(db, session.path)
         advisory = _stored_advisory(db)
@@ -97,6 +100,11 @@ def plan_requests(
         if candidate.rules or any(request.shown.lines.values()):
             requests.append(replace(request, identity=identity))
     return requests
+
+
+def llm_order(candidate: Candidate) -> tuple[bool, int, int]:
+    """Sort key: the model's order first, then the deterministic rank."""
+    return (candidate.llm_rank is None, candidate.llm_rank or 0, candidate.rank)
 
 
 def pending_requests(

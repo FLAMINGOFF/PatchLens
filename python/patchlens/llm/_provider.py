@@ -49,6 +49,8 @@ class OpenAICompatible:
             raise PatchLensError("llm.base_url is required", exit_code=1)
         self._openai = openai
         self._settings = settings
+        # Model names the service reported, which can carry a version.
+        self.served_models: set[str] = set()
         key = settings.api_key
 
         def scrub(request: Any) -> None:
@@ -78,6 +80,9 @@ class OpenAICompatible:
     ) -> dict[str, Any]:
         openai = self._openai
         where = self._settings.base_url
+        # The schema's title names the response format and is not sent itself.
+        schema = dict(json_schema)
+        name = str(schema.pop("title", None) or "patchlens_response")
         # Untyped, so that plain role and content mappings are accepted.
         completions: Any = self._client.chat.completions
         try:
@@ -87,11 +92,7 @@ class OpenAICompatible:
                 temperature=0,
                 response_format={
                     "type": "json_schema",
-                    "json_schema": {
-                        "name": "patchlens_hypothesis",
-                        "strict": True,
-                        "schema": dict(json_schema),
-                    },
+                    "json_schema": {"name": name, "strict": True, "schema": schema},
                 },
             )
         except openai.APITimeoutError as error:
@@ -115,6 +116,8 @@ class OpenAICompatible:
             raise PatchLensError(
                 f"The model request failed: {_brief(str(error))}", exit_code=4
             ) from error
+        if isinstance(response.model, str) and response.model:
+            self.served_models.add(response.model)
         if not response.choices:
             raise InvalidResponse("the response has no choices")
         choice = response.choices[0]

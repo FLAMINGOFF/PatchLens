@@ -109,9 +109,11 @@ def parse_report(value: Mapping[str, object]) -> tuple[str, list[BenchmarkResult
 
 
 def _parse_report(value: Mapping[str, object]) -> tuple[str, _Report]:
-    report = _object(
-        value, {"schema", "patchlens_version", "tool", "rows", "summary"}, "report"
-    )
+    fields = {"schema", "patchlens_version", "tool", "rows", "summary"}
+    # A run with model reranking also records the model it used.
+    if not isinstance(value, Mapping) or not fields <= value.keys() <= fields | {"llm"}:
+        raise ValueError("Invalid report fields")
+    report = value
     if report["schema"] != "patchlens.bench/v1":
         raise ValueError("Expected benchmark schema patchlens.bench/v1")
     tool, version, raw_rows = (

@@ -150,9 +150,10 @@ base_url = "http://localhost:11434/v1"
 model = "qwen2.5-coder:14b"
 # api_key_env = "MY_MODEL_KEY"   # or api_key = "..."
 # top = 5                        # candidates to explain
+# rerank_top = 20                # candidates to rerank; 0 turns reranking off
 ```
 
-`PATCHLENS_LLM_BASE_URL`, `PATCHLENS_LLM_MODEL`, `PATCHLENS_LLM_API_KEY`, `PATCHLENS_LLM_TOP` and `PATCHLENS_LLM_TIMEOUT_S` override the table.
+`PATCHLENS_LLM_BASE_URL`, `PATCHLENS_LLM_MODEL`, `PATCHLENS_LLM_API_KEY`, `PATCHLENS_LLM_TOP`, `PATCHLENS_LLM_RERANK_TOP` and `PATCHLENS_LLM_TIMEOUT_S` override the table.
 
 ```sh
 patchlens triage comparison.pldb --llm --preview   # print the requests, send nothing
@@ -161,7 +162,10 @@ patchlens triage comparison.pldb --llm --yes       # send and print hypothesis c
 
 Each top candidate becomes one request with only the advisory summary, the rule hits and the numbered pseudocode diff. Without `--yes`, triage asks before sending, and refuses when it cannot ask. The model answers with a hypothesis card: the fix, the root cause, the trigger, a call path, a confidence and CWEs, each claim citing addresses or diff lines. A validator discards claims that cite an address outside the function or a line the request did not show, and marks claims without citations as speculative. Cards are saved in the session; an identical request is not sent again. [Request preview schema](schemas/llm-preview-v1.schema.json)
 
+Before explaining, the model reranks the top 20 candidates in the style of [raink](https://bishopfox.com/blog/raink-llms-document-ranking): several passes over shuffled batches of 10, each batch ordered by the model, positions averaged, and the best half reranked again until one candidate is left. The order is saved as `llm_rank` next to the deterministic `rank`, the table gains a model rank column, and the cards go to the model's top candidates. If the model cannot order a batch after three attempts, triage keeps the deterministic order and says so. `batch_size`, `passes` and `refine_ratio` tune the method. `patchlens bench run --tool patchlens --llm` measures the model order and records the model names the service reports.
+
 ```python
+session.rerank()
 for card in session.explain().hypotheses:
     print(card.match_id, card.validated, card.card.fix)
 ```
