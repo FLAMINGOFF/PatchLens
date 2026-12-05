@@ -83,7 +83,7 @@ python_version = "3.11"
 strict = true
 explicit_package_bases = true
 mypy_path = "python"
-files = ["python", "scripts", "tests", "testdata/synth"]
+files = ["python", "scripts", "tests", "testdata/synth", "plugins/common"]
 
 [tool.pytest.ini_options]
 addopts = "-m 'not (ghidra or network or ida or binja or browser or unblob)'"

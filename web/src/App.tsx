@@ -12,8 +12,10 @@ import {
 import type {
   Candidate,
   CandidateCollection,
+  CursorEvent,
   SessionOverview,
 } from "./sessionApi";
+import { followCursor } from "./review/cursor";
 import { noisePercent } from "./noiseRatio";
 import { readPreference, savePreference } from "./preferences";
 
@@ -93,6 +95,7 @@ export function App() {
   );
   const [tableVersion, setTableVersion] = useState(0);
   const [graphCandidate, setGraphCandidate] = useState<Candidate | null>(null);
+  const [cursor, setCursor] = useState<CursorEvent | null>(null);
   const [busy, setBusy] = useState<Operation | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
@@ -108,6 +111,24 @@ export function App() {
   }, [theme]);
 
   useEffect(() => () => activeRequest.current?.abort(), []);
+
+  // While a function is open, follow the disassembler plugins' cursor.
+  const following = graphCandidate !== null;
+  useEffect(() => {
+    if (!token || !following || !candidates) return;
+    const controller = new AbortController();
+    void followCursor(token, controller.signal, (event) => {
+      const match = candidates.items.find(
+        (item) => item.match_id === event.match_id,
+      );
+      if (!match) return;
+      setGraphCandidate((current) =>
+        current?.match_id === match.match_id ? current : match,
+      );
+      setCursor(event);
+    });
+    return () => controller.abort();
+  }, [token, following, candidates]);
 
   function disconnect() {
     activeRequest.current?.abort();
@@ -352,7 +373,11 @@ export function App() {
             key={graphCandidate.match_id}
             candidate={graphCandidate}
             token={token}
-            onClose={() => setGraphCandidate(null)}
+            cursor={cursor}
+            onClose={() => {
+              setGraphCandidate(null);
+              setCursor(null);
+            }}
           />
         )}
       </main>

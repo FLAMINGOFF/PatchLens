@@ -14,6 +14,9 @@ _ENDPOINTS = {
     "/api/functions/{match_id}/pseudocode": ("get", "post"),
     "/api/functions/{match_id}/callgraph": ("get",),
     "/api/functions/{match_id}/annotations": ("get", "post"),
+    "/api/link/sides": ("get",),
+    "/api/link/coloring": ("get",),
+    "/api/link/cursor": ("get", "post"),
 }
 
 

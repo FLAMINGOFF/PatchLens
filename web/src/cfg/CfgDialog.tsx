@@ -2,17 +2,19 @@ import { lazy, Suspense, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { candidateName } from "../candidateTable";
 import { noisePercent } from "../noiseRatio";
-import type { Candidate } from "../sessionApi";
+import type { Candidate, CursorEvent } from "../sessionApi";
 
 const Workspace = lazy(() => import("../review/Workspace"));
 
 export function CfgDialog({
   candidate,
   token,
+  cursor,
   onClose,
 }: {
   candidate: Candidate;
   token: string;
+  cursor?: CursorEvent | null;
   onClose: () => void;
 }) {
   const { i18n, t } = useTranslation();
@@ -58,7 +60,7 @@ export function CfgDialog({
         </button>
       </div>
       <Suspense fallback={loading}>
-        <Workspace candidate={candidate} token={token} />
+        <Workspace candidate={candidate} token={token} cursor={cursor} />
       </Suspense>
     </dialog>
   );

@@ -1,4 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { CfgView } from "../cfg/CfgView";
 import type { CfgFocus, CfgSelection } from "../cfg/CfgView";
@@ -8,6 +15,7 @@ import {
   getCfg,
   getInstructions,
   getPseudocode,
+  postCursor,
   resolvePseudocode,
   saveAnnotation,
 } from "../sessionApi";
@@ -15,6 +23,7 @@ import type {
   Annotation,
   AnnotationInput,
   Candidate,
+  CursorEvent,
   InstructionRow,
   PseudocodeResponse,
   SidePair,
@@ -22,6 +31,7 @@ import type {
 import { AnnotationReview } from "./AnnotationReview";
 import { CallNeighborhood } from "./CallNeighborhood";
 import { CodeMerge } from "./CodeMerge";
+import { cursorFocus } from "./cursor";
 import {
   instructionLines,
   instructionText,
@@ -181,9 +191,11 @@ function PseudocodePanel({
 export default function ReviewWorkspace({
   candidate,
   token,
+  cursor,
 }: {
   candidate: Candidate;
   token: string;
+  cursor?: CursorEvent | null;
 }) {
   const { t } = useTranslation();
   const [cfg, setCfg] = useState<Load<CfgResponse>>();
@@ -194,6 +206,7 @@ export default function ReviewWorkspace({
   const [focus, setFocus] = useState<CfgFocus>();
   const graph = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController>(null);
+  const followed = useRef<CfgFocus>(undefined);
   const matchId = candidate.match_id;
 
   useEffect(() => {
@@ -232,6 +245,40 @@ export default function ReviewWorkspace({
       setAnnotations((current) => [...(current ?? []), saved]);
   }
 
+  useEffect(() => {
+    if (!cursor || !cfg) return;
+    const target = cursorFocus(cursor, cfg);
+    if (target) {
+      // The graph selects this block next; do not send that move back.
+      followed.current = target;
+      setFocus(target);
+    }
+  }, [cursor, cfg]);
+
+  // Stable, because the graph selects its focus again when this changes.
+  const select = useCallback(
+    (value: CfgSelection) => {
+      setSelection(value);
+      const echo = followed.current;
+      followed.current = undefined;
+      if (echo && value[echo.side].some((block) => block.id === echo.block)) {
+        return;
+      }
+      const oldRva = value.old[0]?.start_rva;
+      const newRva = value.new[0]?.start_rva;
+      if (!request.current || (oldRva === undefined && newRva === undefined)) {
+        return;
+      }
+      postCursor(
+        matchId,
+        { old_rva: oldRva, new_rva: newRva },
+        token,
+        request.current.signal,
+      ).catch(() => undefined);
+    },
+    [matchId, token],
+  );
+
   function focusBlock(value: CfgFocus) {
     setFocus({ ...value });
     graph.current?.scrollIntoView({ block: "nearest" });
@@ -244,7 +291,7 @@ export default function ReviewWorkspace({
           {cfg === null ? (
             <p role="alert">{t("cfg.error")}</p>
           ) : cfg ? (
-            <CfgView cfg={cfg} focus={focus} onSelection={setSelection} />
+            <CfgView cfg={cfg} focus={focus} onSelection={select} />
           ) : (
             <p role="status">{t("cfg.loading")}</p>
           )}

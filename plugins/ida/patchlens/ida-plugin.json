@@ -1,0 +1,20 @@
+{
+  "IDAMetadataDescriptorVersion": 1,
+  "plugin": {
+    "name": "PatchLens",
+    "entryPoint": "patchlens_ida.py",
+    "version": "@version@",
+    "idaVersions": ">=9.0",
+    "description": "Color the changes PatchLens found and follow the PatchLens workbench cursor.",
+    "license": "Apache-2.0",
+    "urls": {
+      "repository": "https://github.com/FLAMINGOFF/PatchLens"
+    },
+    "authors": [
+      {
+        "name": "FLAMINGOFF",
+        "email": "117170753+FLAMINGOFF@users.noreply.github.com"
+      }
+    ]
+  }
+}

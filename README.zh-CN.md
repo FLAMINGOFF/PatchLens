@@ -275,6 +275,10 @@ PatchLens 运行加 `--features <路径>` 可写出带标签的特征，供 `scr
 
 每个拉取请求分别用基线提交和自身改动运行 10 对合成样本，Match F1、Top-1、Top-5、Top-25 或 MRR 任一项下降超过 0.02 时，`patchlens bench gate` 使检查失败。自托管机器每晚运行全部合成样本并发布结果。[基准命令与结果](docs/bench/README.md)
 
+## 反汇编器插件
+
+IDA Pro 9、Binary Ninja 和 Ghidra 插件给会话中有变化、新增和删除的函数与块着色，并让反汇编器的光标与 Web 工作台同步：在控制流图中选中块时反汇编器跳到该处，在反汇编器中移动时工作台选中对应的块。先启动 `patchlens serve`，运行 `just package-plugins` 在 `target/plugins/` 生成三个插件包，再按[插件说明](plugins/README.md)安装。
+
 ## 项目资料
 
 - [文档站](https://flamingoff.github.io/PatchLens/zh/)

@@ -388,7 +388,7 @@ tests:
   positive: tests/rules/added-length-check/pos/
   negative: tests/rules/added-length-check/neg/
 反汇编器插件与 MCP 服务
-反汇编器插件：Ghidra、IDA、Binary Ninja 插件打开 .pldb 后，在反汇编器里给函数和块着色，并与 Web 界面双向同步光标，点哪里跳哪里。
+反汇编器插件：Ghidra、IDA、Binary Ninja 插件连接打开 .pldb 的本地服务（patchlens serve）后，在反汇编器里给函数和块着色，并与 Web 界面双向同步光标，点哪里跳哪里。
 MCP 服务：patchlens mcp 把 list_candidates、get_function_diff、get_pseudocode_diff、explain_candidate 等能力暴露给 AI 智能体。反汇编器自带的 MCP 服务（例如 Binary Ninja 6.0 附带的那一个）提供“读一个程序”的能力，PatchLens 提供“读一次差异”的能力，两者互补。
 性能目标与评估方案
 性能以“补丁日当天能跑完”为准：分析结果已缓存时，中型驱动两分钟内出结果。准确性用公开的补丁基准集衡量，每次发布都跑回归。
@@ -550,6 +550,7 @@ PatchLens/
 │   ├── i18n/                 # zh-CN、en 文案
 │   └── bench/                # PatchBench 下载与运行
 ├── web/                      # React 前端
+├── plugins/                  # 反汇编器插件：common/ 共用客户端，ida/、binja/、ghidra/
 ├── rules/                    # 内置规则 YAML
 ├── schemas/                  # plx-v1.sql、pldb-v1.sql、JSON Schema
 ├── scripts/                  # install-ghidra.sh、check_commits.py 等
@@ -1138,6 +1139,22 @@ M3-08 MCP 约定
 - `explain_candidate(match_id, ask_model=false)` 返回 M3-06 发给模型的同一份证据（公告摘要、候选、规则命中、带行号的伪代码差异和行地址范围）、PatchLens 给模型的提示（`instructions`）、假设卡片的 JSON Schema（`card_schema`），以及该候选已保存的卡片。调用方可以据此自己写解释。只有以 `--llm` 启动时 `ask_model` 才可用：服务把这一个候选的请求发给配置的模型，用证据校验器检查回答后保存卡片，同一模型对同一请求已有卡片时不再发送；回答不可用或候选既没有规则命中也没有伪代码差异时，在 `model_error` 说明。不加 `--llm` 时服务不向任何地方发送数据；加了 `--llm` 却没有配置模型时以退出码 1 结束。
 - 每个工具都声明输入和输出 JSON Schema，结果同时以结构化内容和等价的 JSON 文本返回。块 ID 在 JSON 中是十进制字符串，与本地服务 API 一致，模式里也写明为字符串。工具注解标明 `get_session` 和 `get_function_diff` 只读，其余工具幂等且不破坏数据；`explain_candidate` 只在 `--llm` 时标为会访问外部。会话错误、不存在的 `match_id` 和参数错误都以 `isError` 结果返回，服务继续运行。
 - 测试用 SDK 的 `Client` 经内存传输调用每个工具：SDK 客户端按声明的输出模式校验结构化内容，测试再用 jsonschema 校验一次。另有一个测试经 stdio 启动 `patchlens mcp`，模型请求用 httpx2 的 MockTransport 回放。
+
+M3-09 反汇编器插件约定
+
+- 插件不直接读会话库。反汇编器自带的 Python 环境没有 PatchLens 的依赖（Rust 核心和 zstd），所以由 `patchlens serve` 打开会话库，插件通过本地服务的 `/api/link` 路由读取着色并同步光标。插件只接受 `http://127.0.0.1:<端口>` 形式的地址，请求带服务打印的同一个访问令牌，并且不走系统代理。
+- 插件按打开文件的 SHA-256 确定自己是会话中的哪一侧。`GET /api/link/sides` 列出会话的全部输入文件；同一文件出现在多个文件对时取第一个。`GET /api/link/coloring?sha256=` 返回这一侧要着色的内容：有变化的配对函数（matched、inlined、extracted、merged）、新侧的新增函数和旧侧的删除函数，以及有变化函数中新增、删除和修改的块。地址都用 RVA。保存了函数视图的函数给出全部分块范围，其他函数只标入口。函数带候选名次，未评分时为空。会话中没有该文件时返回 404。
+- 颜色：有变化函数为浅黄，新增函数为浅绿，删除函数为浅红；有变化函数中的修改块为橙黄，新增块为绿，删除块为红。色值定义在 `plugins/common/patchlens_link.py` 的 `PALETTE`。插件先画函数范围，再画块，块的颜色覆盖函数的颜色。有名次的函数在 Binary Ninja 中加标签，在 Ghidra 中加书签，内容为“PatchLens #名次”。
+- 光标：`POST /api/link/cursor` 接收两种移动。反汇编器发送 `{source, sha256, rva}`，服务找出地址所在的函数关系和另一侧的对应地址：地址落在对齐的块中时，未变化块按块内偏移对应，其他块对应到对方块首；块没有对应块或函数没有视图时，对应到另一侧的函数入口。Web 界面发送 `{source: "web", match_id, old_rva, new_rva}`，两个地址至少给一个。服务给每次移动编号，返回事件 `{seq, source, pair_id, match_id, targets}`；`targets` 按侧列出文件的 SHA-256 和 RVA，地址不在任何函数中时只含发送方自己这一侧，`match_id` 为空。
+- `GET /api/link/cursor?after=<序号>&wait=<秒>` 是长轮询：有比 `after` 新的移动时立即返回最新一次，否则最多等待 `wait` 秒（上限 30 秒）后返回 204。服务只在内存中保留最新一次移动，不保存历史，重启后序号重新计数。
+- 每个窗口有自己的来源名：Web 界面为 `web`，插件为 `ida-`、`binja-` 或 `ghidra-` 加随机后缀。窗口忽略自己发出的移动；因跟随而跳转造成的光标变化不再发回，避免两个窗口来回跳。开始跟随时跳过已经存在的最后一次移动。插件跳到“自己的映像基址 + RVA”。
+- Web 界面：在控制流图中选中块时，发送该块及其对应块的起始地址。控制流图对话框打开期间跟随反汇编器的移动：移动属于候选表中已加载的另一个候选时切换到该候选，再选中目标地址所在的块；对话框关闭后停止跟随。
+- IDA Pro 9：`plugins/ida/patchlens/` 是带 `ida-plugin.json` 的插件目录。选择 Edit > Plugins > PatchLens 连接，再选一次停止。插件给函数、指令和控制流图节点上色，用 `execute_sync` 在界面线程中跳转，屏幕地址变化时发送光标。
+- Binary Ninja 4.0 及以上：`plugins/binja/patchlens/` 是 Python 插件包。选择 Plugins > PatchLens > Connect 连接，再选一次停止。插件给基本块设置用户高亮、给函数加标签，在主线程中导航，并通过 `UIContextNotification` 的地址变化回调发送光标。
+- Ghidra：`plugins/ghidra/PatchLens/` 是 Ghidra 扩展。在 Script Manager 中运行 PatchLens 分类下的 `PatchLensFollow.py`（PyGhidra 运行时），在任务监视器中取消即停止跟随。脚本着色后立即提交事务，跟随期间仍可保存和撤销；无头模式下只提示需在图形界面运行。共用客户端放在扩展的 `data/` 目录，Script Manager 不会把它列为脚本。
+- 三个插件共用 `plugins/common/patchlens_link.py`。它只用标准库，语法兼容 Python 3.9。服务地址和令牌优先读取环境变量 `PATCHLENS_URL` 和 `PATCHLENS_TOKEN`，没有时弹框询问。服务不可达或令牌错误时，插件提示原因，不影响反汇编器继续使用。
+- 打包：`just package-plugins` 运行 `scripts/package_plugins.py`，在 `target/plugins/` 生成三个 zip，每个都带共用客户端的副本和许可证。版本取 `pyproject.toml`；Ghidra 只安装与自身版本一致的扩展，所以 Ghidra 包按 `--ghidra-version` 写入版本，默认取 `scripts/ghidra-version.env`。条目排序、时间和权限固定，同一提交两次打包结果逐字节相同。发布时上传这些包由 V1-04 接入。
+- 测试：pytest 覆盖着色和地址对应的纯 Python 部分、`/api/link` 路由、共用客户端连接真实的本地服务完成着色查询、发送和跟随、插件源码按 Python 3.9 语法解析，以及打包结果；Vitest 覆盖 Web 界面的发送和跟随，Playwright 测试在真实浏览器中检查选中块会发送光标、模拟插件的移动会让控制流图选中对应块且不回发。三个反汇编器中的着色和跳转按 `docs/human-todo.md` 人工验证。
 
 M2-01 本地服务约定
 
