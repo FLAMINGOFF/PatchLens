@@ -8,7 +8,7 @@ use crate::anchors::anchors;
 use crate::assignment::assign;
 use crate::names::canonical_name;
 use crate::propagation::{Graph, agreement, nearby};
-use crate::recall::recall;
+use crate::recall::RecallIndex;
 use crate::relations::{self, Context, RelationSide};
 use crate::similarity::similarity;
 use crate::{
@@ -258,30 +258,78 @@ impl<'a> Matcher<'a> {
     }
 
     fn assign_remaining(&mut self) -> Vec<Pair> {
-        let proposals = recall(
-            &self.old.features.functions,
-            &self.new.features.functions,
-            &self.matched_old,
-            &self.matched_new,
-            self.config.top_k,
-        )
-        .into_iter()
-        .flat_map(|(old, candidates)| candidates.into_iter().map(move |new| (old, new)))
-        .filter(|&pair| self.compatible(pair))
-        .map(|pair| (pair, vec![Evidence::FeatureSimilarity]))
-        .collect();
-        let mut candidates = self.score(proposals, Stage::Assignment, |_, _| self.threshold);
+        let remaining_old = self.old.ids.len() - self.matched_old.len();
+        if remaining_old == 0
+            || self.matched_new.len() == self.new.ids.len()
+            || self.config.top_k == 0
+        {
+            return Vec::new();
+        }
+        let index = RecallIndex::new(&self.new.features.functions, &self.matched_new);
+        let state = &*self;
+        let score_old = |(&old, function): (&FuncId, &features::FunctionFeatures)| {
+            let recalled = if state.matched_old.contains_key(&old) {
+                Vec::new()
+            } else {
+                index.candidates(function, state.config.top_k)
+            };
+            recalled.into_iter().filter_map(move |new| {
+                let pair = (old, new);
+                if state.compatible(pair) {
+                    state.score_pair(pair, Vec::new())
+                } else {
+                    None
+                }
+            })
+        };
+        // Consume one recall list per old function. The global endpoint
+        // alternatives below still include candidates below the threshold.
+        let scored = if remaining_old.saturating_mul(self.config.top_k) < 128 {
+            self.old
+                .features
+                .functions
+                .iter()
+                .flat_map(score_old)
+                .collect()
+        } else {
+            self.old
+                .features
+                .functions
+                .par_iter()
+                .flat_map_iter(score_old)
+                .collect()
+        };
+        let mut candidates = self.calibrate(scored, Stage::Assignment, |_, _| self.threshold);
         candidates.sort_by(|a, b| a.old.cmp(&b.old).then_with(|| prefer_confident(a, b)));
-        let mut counts = BTreeMap::<_, usize>::new();
+        let mut previous = None;
+        let mut count = 0;
         candidates.retain(|candidate| {
-            let count = counts.entry(candidate.old).or_default();
-            *count += 1;
-            *count <= self.config.top_k
+            if previous != Some(candidate.old) {
+                previous = Some(candidate.old);
+                count = 0;
+            }
+            count += 1;
+            count <= self.config.top_k
         });
         assign(candidates)
             .into_iter()
-            .map(|candidate| self.record(candidate, Stage::Assignment))
+            .map(|mut candidate| {
+                candidate.evidence.push(Evidence::FeatureSimilarity);
+                self.record(candidate, Stage::Assignment)
+            })
             .collect()
+    }
+
+    fn score_pair(&self, pair: Pair, evidence: Vec<Evidence>) -> Option<Candidate> {
+        let similarity = self.similarity(pair);
+        (similarity > 0.0).then_some(Candidate {
+            old: pair.0,
+            new: pair.1,
+            similarity,
+            confidence: 0.0,
+            inputs: ConfidenceInputs::default(),
+            evidence,
+        })
     }
 
     fn score(
@@ -290,22 +338,21 @@ impl<'a> Matcher<'a> {
         stage: Stage,
         minimum: impl Fn(Pair, &[Evidence]) -> f64,
     ) -> Vec<Candidate> {
-        let score_pair = |(pair @ (old, new), evidence): (_, Vec<_>)| {
-            let similarity = self.similarity(pair);
-            (similarity > 0.0).then_some(Candidate {
-                old,
-                new,
-                similarity,
-                confidence: 0.0,
-                inputs: ConfidenceInputs::default(),
-                evidence,
-            })
-        };
-        let mut candidates: Vec<_> = if proposals.len() < 128 {
+        let score_pair = |(pair, evidence)| self.score_pair(pair, evidence);
+        let candidates = if proposals.len() < 128 {
             proposals.into_iter().filter_map(score_pair).collect()
         } else {
             proposals.into_par_iter().filter_map(score_pair).collect()
         };
+        self.calibrate(candidates, stage, minimum)
+    }
+
+    fn calibrate(
+        &self,
+        mut candidates: Vec<Candidate>,
+        stage: Stage,
+        minimum: impl Fn(Pair, &[Evidence]) -> f64,
+    ) -> Vec<Candidate> {
         let mut old_scores = BestAlternatives::default();
         let mut new_scores = BestAlternatives::default();
         for candidate in &candidates {
@@ -566,6 +613,31 @@ mod tests {
         let single_thread = run_with_threads(1);
         assert_eq!(single_thread.stats.propagated, 16);
         assert_eq!(run_with_threads(8), single_thread);
+    }
+
+    #[test]
+    fn parallel_recall_preserves_assignment_scores_and_evidence() {
+        let entries = (4..52)
+            .map(|count| (None, "xor", count))
+            .collect::<Vec<_>>();
+        let old = Fixture::new(1, &entries);
+        let new = Fixture::new(101, &entries);
+        let config = MatchConfig::default();
+        let run_with_threads = |count| {
+            ThreadPoolBuilder::new()
+                .num_threads(count)
+                .build()
+                .unwrap()
+                .install(|| run(old.input(), new.input(), &config))
+        };
+        let expected = run_with_threads(1);
+        assert!(expected.stats.assigned > 0);
+        for matched in &expected.matches {
+            if matched.stage == Some(Stage::Assignment) {
+                assert_eq!(matched.evidence, vec![Evidence::FeatureSimilarity]);
+            }
+        }
+        assert_eq!(run_with_threads(4), expected);
     }
 
     proptest! {

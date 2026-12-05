@@ -1,7 +1,8 @@
 """Export local PatchLens comparison reports."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -26,7 +27,7 @@ def triage_payload(
     session: Session,
     candidates: Sequence[Candidate],
     *,
-    diffs: Sequence[FunctionDiff] | None = None,
+    diffs: Iterable[FunctionDiff] | None = None,
 ) -> dict[str, object]:
     """Build the shared v1 triage representation."""
     rows = [asdict(candidate) for candidate in candidates]
@@ -69,6 +70,12 @@ def _metadata(path: Path) -> tuple[_Identity, str | None, _Notes]:
     if any(not isinstance(value, str) for row in notes for value in row):
         raise _invalid(path, "invalid annotation data")
     return identity, advisory, notes
+
+
+def _check_identity(path: Path, identity: _Identity) -> None:
+    current, _, _ = _metadata(path)
+    if identity != current:
+        raise _invalid(path, "session changed while preparing the report")
 
 
 def _destination(out: str | Path, source: Path | None) -> Path:
@@ -139,7 +146,7 @@ def report(
     lang: str = "en",
 ) -> Path:
     """Write an HTML, JSON, Markdown, SARIF 2.1.0 or BinDiff 8 report."""
-    from patchlens.session._function_views import read_report_diffs
+    from patchlens.session._function_views import iter_report_diffs, read_report_diffs
 
     kind = report_format(fmt)
     _language(lang)
@@ -161,14 +168,10 @@ def report(
     identity, advisory, notes = _metadata(session.path)
     summary = session.summary()
     candidates = session.candidates(top=summary["changed"])
-    diffs = read_report_diffs(session, candidates, pseudocode=kind in ("html", "md"))
-    sides = _sides(session.path) if kind == "sarif" else ()
-    current, _, _ = _metadata(session.path)
-    if identity != current:
-        raise _invalid(session.path, "session changed while preparing the report")
-
     if kind == "json":
-        payload = triage_payload(session, candidates, diffs=diffs)
+        with closing(iter_report_diffs(session.path, candidates)) as views:
+            payload = triage_payload(session, candidates, diffs=views)
+        _check_identity(session.path, identity)
         payload["summary"] = summary
         if advisory is not None:
             payload["advisory"] = advisory
@@ -178,7 +181,12 @@ def report(
                 for target, kind, value in notes
             ]
         text = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
-    elif kind == "sarif":
+        return _write(target, text)
+
+    diffs = read_report_diffs(session, candidates, pseudocode=kind in ("html", "md"))
+    sides = _sides(session.path) if kind == "sarif" else ()
+    _check_identity(session.path, identity)
+    if kind == "sarif":
         from patchlens.reports._sarif import render_sarif
 
         log = render_sarif(

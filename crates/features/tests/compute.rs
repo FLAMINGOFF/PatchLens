@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use features::{FeatureConfig, FeatureError, compute, normalized_hash};
+use features::{FeatureConfig, FeatureError, compute, compute_for_matching, normalized_hash};
 use plx::{FuncId, Plx};
 use rayon::ThreadPoolBuilder;
 use rusqlite::Connection;
@@ -64,6 +64,60 @@ fn computes_ordered_features_from_a_plx_snapshot() {
     assert_eq!(caller.minhash.len(), 8);
     assert!(features.call_graph_md_index.is_finite());
     assert!(features.call_graph_md_index > 0.0);
+}
+
+#[test]
+fn matching_features_preserve_cross_batch_symbols_and_whole_program_graph() {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("sharded.plx");
+    let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(SCHEMA).unwrap();
+    connection.execute_batch(FIXTURE).unwrap();
+    connection
+        .execute_batch(
+            "WITH RECURSIVE ids(id) AS (
+                VALUES(4) UNION ALL SELECT id + 1 FROM ids WHERE id < 520
+             )
+             INSERT INTO function
+             SELECT id, id * 16 + 32, 'named_' || id, 'dwarf', NULL, 1, 1, 1, 0 FROM ids;
+             INSERT INTO function_chunk SELECT id, entry_rva, entry_rva + 1 FROM function WHERE id >= 4;
+             INSERT INTO block
+             SELECT id + 1, id, entry_rva, entry_rva + 1, 1, 3 FROM function WHERE id >= 4;
+             INSERT INTO insn
+             SELECT id, 0, start_rva, X'c3', 'ret', '', 'ret' FROM block WHERE function_id >= 4;
+             UPDATE program SET file_size = 8353, symbol_source = 'dwarf';
+             UPDATE call SET callee_id = 520 WHERE caller_id = 3;
+             UPDATE insn SET bytes = X'e88b200000', operands = '0x4020a0', norm = 'call fn:520'
+             WHERE block_id = 3;",
+        )
+        .unwrap();
+    drop(connection);
+
+    let plx = Plx::open(&path).unwrap();
+    let cfg = FeatureConfig::default();
+    let mut full = compute(&plx, &cfg).unwrap();
+    assert_eq!(full.functions.len(), 520);
+    let caller = &full.functions[&FuncId(3)];
+    assert_eq!(
+        caller.instructions.normalized_hash,
+        normalized_hash(
+            &["call fn:520", "ret"],
+            &BTreeMap::from([(520, "named_520".to_owned())])
+        ),
+    );
+    assert_eq!(caller.blocks.len(), 2);
+    assert!(full.call_graph_md_index > 0.0);
+    for function in full.functions.values_mut() {
+        function.blocks.clear();
+    }
+    for threads in [1, 3] {
+        let lean = ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap()
+            .install(|| compute_for_matching(&Plx::open(&path).unwrap(), &cfg).unwrap());
+        assert_eq!(lean, full);
+    }
 }
 
 #[test]

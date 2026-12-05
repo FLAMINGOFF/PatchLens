@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens cached PLX performance benchmark v1",
+  "type": "object",
+  "required": [
+    "schema", "patchlens_version", "old_functions", "new_functions", "candidates",
+    "peak_rss_bytes", "elapsed_seconds", "session_sha256", "report_sha256"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "patchlens.bench-performance/v1"},
+    "patchlens_version": {"type": "string", "minLength": 1},
+    "old_functions": {"$ref": "#/$defs/count"},
+    "new_functions": {"$ref": "#/$defs/count"},
+    "candidates": {"$ref": "#/$defs/count"},
+    "peak_rss_bytes": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "description": "Peak resident set of the isolated comparison worker, or null when unavailable."
+    },
+    "elapsed_seconds": {
+      "type": "object",
+      "required": [
+        "wall", "comparison", "validation_and_features", "matching", "diff", "write",
+        "triage", "report"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "wall": {
+          "$ref": "#/$defs/seconds",
+          "description": "Elapsed time from launching the comparison worker until it exits, excluding output fingerprinting."
+        },
+        "comparison": {"$ref": "#/$defs/seconds"},
+        "validation_and_features": {"$ref": "#/$defs/seconds"},
+        "matching": {"$ref": "#/$defs/seconds"},
+        "diff": {"$ref": "#/$defs/seconds"},
+        "write": {"$ref": "#/$defs/seconds"},
+        "triage": {"$ref": "#/$defs/seconds"},
+        "report": {"$ref": "#/$defs/seconds"}
+      }
+    },
+    "session_sha256": {
+      "$ref": "#/$defs/sha256",
+      "description": "Logical session contents, excluding the creation timestamp."
+    },
+    "report_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "seconds": {"type": "number", "minimum": 0},
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+  }
+}

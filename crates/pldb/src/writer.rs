@@ -5,7 +5,7 @@ use std::path::Component;
 
 use differ::{BlockStatus, CallSite, DiffSummary, EdgeChangeKind, EditKind, FunctionDiff};
 use matcher::{FunctionMatch, MatchKind, MatchResult, Stage};
-use plx::{Edge, FuncId, FunctionDetail};
+use plx::{Edge, FuncId, FunctionDetail, Pseudocode, PseudocodeLine};
 use rusqlite::{Statement, Transaction, params};
 use serde_json::Value;
 
@@ -52,32 +52,7 @@ pub(crate) fn populate(
     created_at: &str,
     evidence: WriteEvidence<'_>,
 ) -> Result<(), PldbError> {
-    let mut meta = tx.prepare("INSERT INTO meta (key, value) VALUES (?1, ?2)")?;
-    for (key, value) in [
-        ("schema_version", "1"),
-        ("patchlens_version", env!("CARGO_PKG_VERSION")),
-        ("matcher_version", env!("CARGO_PKG_VERSION")),
-        ("created_at", created_at),
-        ("config_json", config_json),
-        ("noise_version", "1"),
-    ] {
-        meta.execute(params![key, value])?;
-    }
-
-    let status = if pair.old.program.sha256 == pair.new.program.sha256 {
-        "same"
-    } else {
-        "changed"
-    };
-    tx.execute(
-        "INSERT INTO pair (id, path, status) VALUES (1, ?1, ?2)",
-        params![pair.path, status],
-    )?;
-    let old_functions = index_functions(pair.old.functions, Version::Old)?;
-    let new_functions = index_functions(pair.new.functions, Version::New)?;
-    write_side(tx, Version::Old, &pair.old, &old_functions)?;
-    write_side(tx, Version::New, &pair.new, &new_functions)?;
-
+    let mut writer = SessionWriter::new(tx, pair, config_json, created_at)?;
     let mut diffs_by_pair = BTreeMap::new();
     for diff in diffs {
         if diffs_by_pair.insert((diff.old, diff.new), diff).is_some() {
@@ -87,51 +62,163 @@ pub(crate) fn populate(
             )));
         }
     }
+    for row in sorted_matches(result) {
+        let old = writer.side(&pair.old, evidence.lines.old, Version::Old, row.old);
+        let new = writer.side(&pair.new, evidence.lines.new, Version::New, row.new);
+        let diff = if row.kind == MatchKind::Matched {
+            row.old
+                .zip(row.new)
+                .and_then(|pair| diffs_by_pair.remove(&pair))
+        } else {
+            None
+        };
+        writer.push(row, old, new, diff, evidence.inline)?;
+    }
+    if let Some((&(old, new), _)) = diffs_by_pair.first_key_value() {
+        return Err(PldbError::Input(format!(
+            "diff without a matched function pair: {} -> {}",
+            old.0, new.0
+        )));
+    }
+    writer.finish()
+}
 
+pub(crate) fn sorted_matches(result: &MatchResult) -> Vec<&FunctionMatch> {
     let mut rows: Vec<_> = result.matches.iter().collect();
     rows.sort_unstable_by_key(|row| match_order(row));
-    let mut previous = None;
-    let mut matched_old = BTreeSet::new();
-    let mut matched_new = BTreeSet::new();
-    let mut insert = tx.prepare(
-        "INSERT INTO function_match (
+    rows
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ViewSide<'a> {
+    pub(crate) body: &'a FunctionDetail,
+    pub(crate) code: Option<&'a Pseudocode>,
+    pub(crate) lines: &'a [PseudocodeLine],
+}
+
+pub(crate) struct SessionWriter<'tx, 'data> {
+    meta: Statement<'tx>,
+    insert: Statement<'tx>,
+    details: DetailRows<'tx>,
+    old_functions: Functions<'data>,
+    new_functions: Functions<'data>,
+    aggregate: noise::Coverage,
+    previous: Option<(bool, Option<FuncId>, Option<FuncId>, &'static str)>,
+    matched_old: BTreeSet<FuncId>,
+    matched_new: BTreeSet<FuncId>,
+    next_id: usize,
+}
+
+impl<'tx, 'data> SessionWriter<'tx, 'data> {
+    pub(crate) fn new(
+        tx: &'tx Transaction<'_>,
+        pair: &PairInput<'data>,
+        config_json: &str,
+        created_at: &str,
+    ) -> Result<Self, PldbError> {
+        let mut meta = tx.prepare("INSERT INTO meta (key, value) VALUES (?1, ?2)")?;
+        for (key, value) in [
+            ("schema_version", "1"),
+            ("patchlens_version", env!("CARGO_PKG_VERSION")),
+            ("matcher_version", env!("CARGO_PKG_VERSION")),
+            ("created_at", created_at),
+            ("config_json", config_json),
+            ("noise_version", "1"),
+        ] {
+            meta.execute(params![key, value])?;
+        }
+
+        let status = if pair.old.program.sha256 == pair.new.program.sha256 {
+            "same"
+        } else {
+            "changed"
+        };
+        tx.execute(
+            "INSERT INTO pair (id, path, status) VALUES (1, ?1, ?2)",
+            params![pair.path, status],
+        )?;
+        let old_functions = index_functions(pair.old.functions, Version::Old)?;
+        let new_functions = index_functions(pair.new.functions, Version::New)?;
+        write_side(tx, Version::Old, &pair.old, &old_functions)?;
+        write_side(tx, Version::New, &pair.new, &new_functions)?;
+
+        let insert = tx.prepare(
+            "INSERT INTO function_match (
             id, pair_id, old_fid, new_fid, old_rva, new_rva, old_name, new_name,
             kind, stage, similarity, confidence, changed, evidence
          ) VALUES (?1, 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-    )?;
-    let mut details = DetailRows::new(tx)?;
-    let mut aggregate = noise::resources(pair.old.program, pair.new.program);
-    for (index, row) in rows.into_iter().enumerate() {
-        let id = sql_integer(index + 1)?;
+        )?;
+        Ok(Self {
+            meta,
+            insert,
+            details: DetailRows::new(tx)?,
+            old_functions,
+            new_functions,
+            aggregate: noise::resources(pair.old.program, pair.new.program),
+            previous: None,
+            matched_old: BTreeSet::new(),
+            matched_new: BTreeSet::new(),
+            next_id: 1,
+        })
+    }
+
+    fn side(
+        &self,
+        side: &SideInput<'data>,
+        lines: &'data crate::PseudocodeLines,
+        version: Version,
+        id: Option<FuncId>,
+    ) -> Option<ViewSide<'data>> {
+        let id = id?;
+        let functions = version.endpoint(&self.old_functions, &self.new_functions);
+        Some(ViewSide {
+            body: functions.get(&id).copied()?,
+            code: side.pseudocode.get(&id),
+            lines: lines.get(&id).map_or(&[], Vec::as_slice),
+        })
+    }
+
+    pub(crate) fn push(
+        &mut self,
+        row: &FunctionMatch,
+        old_view: Option<ViewSide<'_>>,
+        new_view: Option<ViewSide<'_>>,
+        diff: Option<&FunctionDiff>,
+        inline: &noise::InlineCoverage,
+    ) -> Result<(), PldbError> {
+        let id = sql_integer(self.next_id)?;
+        self.next_id += 1;
         let key = match_order(row);
-        if previous == Some(key) {
+        if self.previous == Some(key) {
             return Err(PldbError::Input(format!(
                 "duplicate {} relation {:?} -> {:?}",
                 key.3, row.old, row.new
             )));
         }
-        previous = Some(key);
+        self.previous = Some(key);
         check_match(row)?;
-        let old = endpoint(&old_functions, Version::Old, row.old)?;
-        let new = endpoint(&new_functions, Version::New, row.new)?;
-        let diff = if let (MatchKind::Matched, Some(old), Some(new)) = (row.kind, row.old, row.new)
-        {
-            if !matched_old.insert(old) || !matched_new.insert(new) {
+        let old = endpoint(&self.old_functions, Version::Old, row.old)?;
+        let new = endpoint(&self.new_functions, Version::New, row.new)?;
+        if let (MatchKind::Matched, Some(old), Some(new)) = (row.kind, row.old, row.new) {
+            if !self.matched_old.insert(old) || !self.matched_new.insert(new) {
                 return Err(PldbError::Input(
                     "matched function IDs must be one-to-one".into(),
                 ));
             }
-            Some(diffs_by_pair.remove(&(old, new)).ok_or_else(|| {
-                PldbError::Input(format!(
+            if diff.is_none() {
+                return Err(PldbError::Input(format!(
                     "missing diff for matched function IDs {} and {}",
                     old.0, new.0
-                ))
-            })?)
-        } else {
-            None
-        };
+                )));
+            }
+        }
+        if old.is_some() != old_view.is_some() || new.is_some() != new_view.is_some() {
+            return Err(PldbError::Input(
+                "Missing detail for a function relation".into(),
+            ));
+        }
         let changed = diff.is_none_or(|diff| diff.changed);
-        insert.execute(params![
+        self.insert.execute(params![
             id,
             row.old.map(|fid| fid.0),
             row.new.map(|fid| fid.0),
@@ -147,66 +234,64 @@ pub(crate) fn populate(
             serde_json::to_string(&view::match_evidence(&row.evidence, row.inputs))?,
         ])?;
 
+        let old = old_view.map(|side| side.body);
+        let new = new_view.map(|side| side.body);
         let coverage = if let (Some(diff), Some(old), Some(new)) = (diff, old, new) {
-            let coverage = noise::matched(
-                diff,
-                old,
-                new,
-                evidence.inline.hosts.contains(&(diff.old, diff.new)),
-            );
-            details.matched(id, diff, old, new, &coverage)?;
+            let coverage =
+                noise::matched(diff, old, new, inline.hosts.contains(&(diff.old, diff.new)));
+            self.details.matched(id, diff, old, new, &coverage)?;
             coverage
         } else if let (Some(old), None) = (old, new) {
             let coverage = noise::one_sided(old);
-            details.one_sided(id, Version::Old, old, &old_functions, &coverage)?;
+            self.details
+                .one_sided(id, Version::Old, old, &self.old_functions, &coverage)?;
             coverage
         } else if let (None, Some(new)) = (old, new) {
             let coverage = noise::one_sided(new);
-            details.one_sided(id, Version::New, new, &new_functions, &coverage)?;
+            self.details
+                .one_sided(id, Version::New, new, &self.new_functions, &coverage)?;
             coverage
         } else {
             let expanded = matches!(row.kind, MatchKind::Inlined | MatchKind::Extracted)
                 && row
                     .old
                     .zip(row.new)
-                    .is_some_and(|ids| evidence.inline.relations.contains(&ids));
+                    .is_some_and(|ids| inline.relations.contains(&ids));
             let coverage = if expanded {
                 noise::Coverage::classified("inlining", 1)
             } else {
                 noise::Coverage::unclassified(1)
             };
-            details.summary(id, &DiffSummary::default(), &coverage)?;
+            self.details
+                .summary(id, &DiffSummary::default(), &coverage)?;
             coverage
         };
-        aggregate.merge(&coverage);
+        self.aggregate.merge(&coverage);
 
         if changed || diff.is_some_and(|diff| diff.layout_only) {
-            let old_code = row.old.and_then(|fid| pair.old.pseudocode.get(&fid));
-            let new_code = row.new.and_then(|fid| pair.new.pseudocode.get(&fid));
-            let old_lines = row.old.and_then(|fid| evidence.lines.old.get(&fid));
-            let new_lines = row.new.and_then(|fid| evidence.lines.new.get(&fid));
-            details.view.execute(params![
+            self.details.view.execute(params![
                 id,
                 view::encode(
                     old,
                     new,
                     diff,
-                    old_code,
-                    new_code,
-                    old_lines.map_or(&[], Vec::as_slice),
-                    new_lines.map_or(&[], Vec::as_slice),
+                    old_view.and_then(|side| side.code),
+                    new_view.and_then(|side| side.code),
+                    old_view.map_or(&[], |side| side.lines),
+                    new_view.map_or(&[], |side| side.lines),
                 )?
             ])?;
         }
+        Ok(())
     }
-    if let Some((&(old, new), _)) = diffs_by_pair.first_key_value() {
-        return Err(PldbError::Input(format!(
-            "diff without a matched function pair: {} -> {}",
-            old.0, new.0
-        )));
+
+    pub(crate) fn finish(mut self) -> Result<(), PldbError> {
+        self.meta.execute(params![
+            "noise_summary",
+            serde_json::to_string(&self.aggregate)?
+        ])?;
+        Ok(())
     }
-    meta.execute(params!["noise_summary", serde_json::to_string(&aggregate)?])?;
-    Ok(())
 }
 
 fn write_side(

@@ -17,9 +17,11 @@ from patchlens import _core
 from patchlens.cli import app
 from patchlens.errors import PatchLensError
 from patchlens.plx import create_plx
-from patchlens.reports import _html
+from patchlens.reports import _html, triage_payload
 from patchlens.server import create_app
 from patchlens.session import Session
+from patchlens.session._function_views import read_report_diffs
+from patchlens.session._views import decode_function_view
 from typer.testing import CliRunner
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -133,9 +135,53 @@ def test_report_json_has_structural_counts_and_repeats_exactly(
         "removed": len(changes.removed),
         "modified": len(changes.modified),
     }
+    candidates = session.candidates(top=session.summary()["changed"])
+    batched = triage_payload(
+        session,
+        candidates,
+        diffs=read_report_diffs(session, candidates, pseudocode=False),
+    )
+    batched["summary"] = session.summary()
+    assert first == (
+        json.dumps(batched, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    ).encode("utf-8")
     reopened = patchlens.open(session.path)
     assert patchlens.report(reopened, fmt="json", out=output) == output
     assert output.read_bytes() == first
+
+
+@pytest.mark.parametrize("malformed", ["structure", "provenance"])
+def test_json_report_failure_leaves_destination_and_closes_snapshot(
+    session: Session, tmp_path: Path, malformed: str
+) -> None:
+    output = patchlens.report(session, fmt="json", out=tmp_path / "report.json")
+    first = output.read_bytes()
+    candidates = session.candidates(top=session.summary()["changed"])
+    assert len(candidates) > 1
+    match_id = candidates[-1].match_id
+    with closing(sqlite3.connect(session.path)) as db, db:
+        (payload,) = db.execute(
+            "SELECT view_zst FROM function_view WHERE match_id = ?", (match_id,)
+        ).fetchone()
+        view = decode_function_view(payload)
+        if malformed == "structure":
+            view["diff"]["edges"].append({"kind": "invalid"})
+            detail = "invalid edge change"
+        else:
+            view["old"]["function"]["name"] = "different_fixture_function"
+            detail = "does not match relation"
+        db.execute(
+            "UPDATE function_view SET view_zst = ? WHERE match_id = ?",
+            (zstandard.compress(json.dumps(view).encode("utf-8")), match_id),
+        )
+
+    with pytest.raises(PatchLensError, match=detail) as caught:
+        patchlens.report(session, fmt="json", out=output)
+    assert caught.value.exit_code == 5
+    assert output.read_bytes() == first
+    # A leaked read snapshot in rollback-journal mode would block this lock.
+    with closing(sqlite3.connect(session.path, timeout=0)) as db:
+        db.execute("BEGIN EXCLUSIVE")
 
 
 def test_measured_noise_is_shared_by_reports_and_the_web_api(

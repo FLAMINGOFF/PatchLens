@@ -389,6 +389,16 @@ proptest! {
         prop_assert_eq!(read.call_graph().unwrap(), graph);
         let bulk = read.all_details().unwrap();
         prop_assert_eq!(&bulk, &expected);
+        let selection: Vec<_> = expected.iter().rev()
+            .filter(|detail| detail.function.id.0 % 2 == 1)
+            .map(|detail| detail.function.id)
+            .chain([FuncId(1), FuncId(99)])
+            .collect();
+        let selected: Vec<_> = expected.iter()
+            .filter(|detail| detail.function.id.0 % 2 == 1)
+            .cloned()
+            .collect();
+        prop_assert_eq!(read.details_for_ids(&selection).unwrap(), selected);
         for detail in expected {
             prop_assert_eq!(read.detail(detail.function.id).unwrap(), detail);
         }
@@ -422,6 +432,59 @@ fn reads_the_handwritten_three_function_fixture() {
     let bulk = plx.all_details().unwrap();
     assert_eq!(bulk.len(), 3);
     assert_eq!(bulk[2], detail);
+    assert!(plx.details_for_ids(&[]).unwrap().is_empty());
+    assert_eq!(plx.details_for_ids(&[FuncId(3)]).unwrap(), [detail]);
+}
+
+#[test]
+fn sparse_reads_cross_batch_boundaries_and_keep_entry_order() {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("sparse.plx");
+    let writer = write_minimal_fixture(&path);
+    writer
+        .execute_batch(
+            "INSERT INTO function VALUES (2048, 12, 'sample', 'inferred', NULL, 1, 1, 1, 0);
+             INSERT INTO function_chunk VALUES (2048, 12, 13);
+             INSERT INTO block VALUES (5, 2048, 12, 13, 1, 3);
+             INSERT INTO insn VALUES (5, 0, 12, X'c3', 'ret', '', 'ret');
+             INSERT INTO ref VALUES (2, 2, 4, 'const', '0x1'),
+                                    (2, 2, 4, 'func_ptr', '0xc');
+             INSERT INTO pseudocode VALUES (1, 'timeout', NULL), (2048, 'ok', X'01');
+             INSERT INTO ast_node VALUES (2048, 0, NULL, 'token', 'return', 1, 12, 12);",
+        )
+        .unwrap();
+    let plx = Plx::open(&path).unwrap();
+    let ids: Vec<_> = (0..=520).rev().chain([2048, 3, 2, 1]).map(FuncId).collect();
+    assert_eq!(
+        plx.details_for_ids(&ids).unwrap(),
+        plx.all_details().unwrap()
+    );
+    assert_eq!(
+        plx.details_for_ids(&ids)
+            .unwrap()
+            .into_iter()
+            .map(|detail| detail.function.id)
+            .collect::<Vec<_>>(),
+        [FuncId(1), FuncId(2), FuncId(2048), FuncId(3)]
+    );
+    assert_eq!(
+        plx.pseudocode_for_ids(&ids).unwrap(),
+        plx.pseudocode().unwrap()
+    );
+    assert_eq!(
+        plx.pseudocode_lines_for_ids(&ids).unwrap(),
+        plx.pseudocode_lines().unwrap()
+    );
+    assert_eq!(
+        plx.function_pointer_refs().unwrap(),
+        [Reference {
+            function_id: FuncId(2),
+            block_id: 2,
+            insn_rva: 4,
+            kind: "func_ptr".to_owned(),
+            value: "0xc".to_owned(),
+        }]
+    );
 }
 
 #[test]
@@ -472,9 +535,30 @@ fn reads_only_unique_valid_addressed_ast_leaves_with_pseudocode() {
             },
         ],
     );
+    let selected = plx
+        .pseudocode_for_ids(&[FuncId(2), FuncId(2), FuncId(99)])
+        .unwrap();
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[&FuncId(2)].status, "timeout");
+    assert!(plx.pseudocode_for_ids(&[]).unwrap().is_empty());
+    assert!(
+        plx.pseudocode_lines_for_ids(&[FuncId(2), FuncId(3)])
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        plx.pseudocode_lines_for_ids(&[FuncId(3), FuncId(1)])
+            .unwrap(),
+        lines
+    );
 
     writer.execute_batch("DROP TABLE ast_node").unwrap();
     assert!(plx.pseudocode_lines().unwrap().is_empty());
+    assert!(
+        plx.pseudocode_lines_for_ids(&[FuncId(1)])
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -535,6 +619,7 @@ fn snapshot_retains_previous_rows_when_a_wal_writer_commits() {
 
         assert_eq!(reader.detail(FuncId(3))?, before);
         assert_eq!(reader.all_details()?, bulk_before);
+        assert_eq!(reader.details_for_ids(&[FuncId(3)])?, [before]);
         assert!(reader.validate().is_empty());
         Ok(())
     })

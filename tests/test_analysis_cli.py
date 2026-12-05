@@ -2,8 +2,11 @@ import hashlib
 import json
 import os
 import sqlite3
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
+from threading import Barrier, Event
 
 import patchlens
 import pytest
@@ -11,9 +14,10 @@ from jsonschema import Draft202012Validator
 from patchlens import _core, api
 from patchlens.backends.base import BackendError, SymbolConfig
 from patchlens.cli import app
-from patchlens.config import Settings
+from patchlens.config import Settings, resolve_settings
 from patchlens.plx import create_plx
 from patchlens.plx.cache import export_cached
+from patchlens.session._pseudocode_projects import ProjectReference
 from typer.testing import CliRunner
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -256,9 +260,9 @@ def test_diff_json_writes_session_and_turns_off_symbols(
     assert (
         summary["old_functions"] == summary["new_functions"] == summary["anchors"] == 3
     )
-    assert backend.exports == [
+    assert Counter(backend.exports) == Counter(
         (binary, SymbolConfig(enabled=False), 1800) for binary in binaries
-    ]
+    )
     _assert_session(destination)
 
 
@@ -281,9 +285,9 @@ def test_diff_plain_accepts_a_symbol_directory(
     )
     assert result.exit_code == 0, result.output
     assert result.stdout.splitlines() == [str(destination)]
-    assert backend.exports == [
+    assert Counter(backend.exports) == Counter(
         (binary, SymbolConfig(directory=symbols), 1800) for binary in binaries
-    ]
+    )
     _assert_session(destination)
 
 
@@ -337,8 +341,134 @@ def test_python_diff_uses_default_session_location_and_open_round_trips(
     assert session.path.suffix == ".pldb"
     assert patchlens.open(session.path).path == session.path
     assert patchlens.diff(*binaries).path == session.path
-    assert backend.exports == [(binary, SymbolConfig(), 1800) for binary in binaries]
+    assert Counter(backend.exports) == Counter(
+        (binary, SymbolConfig(), 1800) for binary in binaries
+    )
     _assert_session(session.path)
+
+
+def test_diff_exports_distinct_inputs_concurrently_and_reuses_the_cache(
+    binaries: tuple[Path, Path],
+    backend: LocalBackend,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gate = Barrier(2, timeout=10)
+    export = backend.export
+
+    def wait_for_other_export(
+        binary: Path, out_plx: Path, *, symbols: SymbolConfig, timeout_s: int
+    ) -> None:
+        gate.wait()
+        export(binary, out_plx, symbols=symbols, timeout_s=timeout_s)
+
+    monkeypatch.setattr(backend, "export", wait_for_other_export)
+    settings = resolve_settings(cache_dir=tmp_path / "cache")
+    cold, _ = api.diff_files(*binaries, settings, out=tmp_path / "cold.pldb")
+    warm, _ = api.diff_files(*binaries, settings, out=tmp_path / "warm.pldb")
+
+    assert Counter(backend.exports) == Counter(
+        (binary, SymbolConfig(), 1800) for binary in binaries
+    )
+    for session in (cold, warm):
+        _assert_session(session.path)
+        with closing(sqlite3.connect(session.path)) as db:
+            assert db.execute(
+                "SELECT old_text, new_text FROM insn_edit"
+            ).fetchall() == [("mov eax, 1", "mov eax, 2")]
+    assert not list(settings.cache_dir.glob(".patchlens-diff-*"))
+
+
+def test_repeated_input_path_exports_only_once(
+    binaries: tuple[Path, Path], backend: LocalBackend, tmp_path: Path
+) -> None:
+    source = binaries[0]
+    settings = resolve_settings(cache_dir=tmp_path / "cache")
+    session, _ = api.diff_files(source, source, settings)
+    assert backend.exports == [(source, SymbolConfig(), 1800)]
+    assert session.summary()["changed"] == 0
+
+
+def test_parallel_export_failures_keep_old_error_and_preserve_output(
+    binaries: tuple[Path, Path],
+    backend: LocalBackend,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gate = Barrier(2, timeout=10)
+    new_failed = Event()
+    old, new = binaries
+
+    def fail_export(
+        binary: Path, out_plx: Path, *, symbols: SymbolConfig, timeout_s: int
+    ) -> None:
+        assert symbols == SymbolConfig() and timeout_s == 1800
+        _write_plx(binary, out_plx)
+        gate.wait()
+        if binary == new:
+            new_failed.set()
+            raise BackendError("new export failed", exit_code=5)
+        assert new_failed.wait(timeout=10)
+        raise BackendError("old export failed", exit_code=3)
+
+    monkeypatch.setattr(backend, "export", fail_export)
+    settings = resolve_settings(cache_dir=tmp_path / "cache")
+    output = tmp_path / "already.pldb"
+    previous = b"previous output stays untouched"
+    output.write_bytes(previous)
+    with pytest.raises(BackendError, match="old export failed") as caught:
+        api.diff_files(old, new, settings, out=output)
+    assert caught.value.exit_code == 3
+    assert output.read_bytes() == previous
+    assert not list(settings.cache_dir.glob(".patchlens-diff-*"))
+    assert not list(settings.cache_dir.rglob(".patchlens-export-*"))
+    assert not list(settings.cache_dir.rglob("*.plx"))
+
+
+def test_concurrent_diffs_keep_each_symbols_configuration(
+    binaries: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for binary, value in zip(binaries, (5, 9), strict=True):
+        binary.with_suffix(".pdb").write_text(str(value), encoding="ascii")
+    gate = Barrier(2, timeout=10)
+    compare = api._compare
+
+    def compare_after_both_diffs_pin_exports(
+        old: Path,
+        new: Path,
+        output: Path,
+        config_json: str,
+        projects: dict[str, ProjectReference],
+    ) -> dict[str, object]:
+        gate.wait()
+        return compare(old, new, output, config_json, projects)
+
+    monkeypatch.setattr(api, "_compare", compare_after_both_diffs_pin_exports)
+    cache = tmp_path / "shared-cache"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(
+            api.diff_files,
+            *binaries,
+            resolve_settings(cache_dir=cache, symbols="auto"),
+            out=tmp_path / "symbols.pldb",
+        )
+        second = pool.submit(
+            api.diff_files,
+            *binaries,
+            resolve_settings(cache_dir=cache, symbols="none"),
+            out=tmp_path / "no-symbols.pldb",
+        )
+        (with_symbols, _), (without_symbols, _) = first.result(), second.result()
+
+    for session, edits in (
+        (with_symbols, ("mov eax, 5", "mov eax, 9")),
+        (without_symbols, ("mov eax, 1", "mov eax, 2")),
+    ):
+        _assert_session(session.path)
+        with closing(sqlite3.connect(session.path)) as db:
+            assert db.execute(
+                "SELECT old_text, new_text FROM insn_edit"
+            ).fetchall() == [edits]
 
 
 @pytest.mark.parametrize("warm_cache", [False, True], ids=["cache-miss", "cache-hit"])
