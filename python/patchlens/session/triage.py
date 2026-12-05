@@ -474,9 +474,11 @@ def _candidate_rows(
     rows = db.execute(
         """WITH ranked AS (
                SELECT f.id, f.rank, f.score, f.match_id, f.breakdown, f.cwe,
-                      fm.old_name, fm.old_rva, fm.new_name, fm.new_rva, ds.noise_ratio
+                      fm.old_name, fm.old_rva, fm.new_name, fm.new_rva, ds.noise_ratio,
+                      p.path AS pair_path
                FROM finding AS f JOIN function_match AS fm ON fm.id = f.match_id
                LEFT JOIN diff_summary AS ds ON ds.match_id = fm.id
+               LEFT JOIN pair AS p ON p.id = fm.pair_id
                ORDER BY f.rank, f.match_id LIMIT ? OFFSET ?
            )
            SELECT ranked.*, rh.rule_id, rh.strength, rh.evidence
@@ -507,6 +509,9 @@ def _candidate_rows(
                 noise_ratio = _finite(first["noise_ratio"], "noise ratio")
                 if not 0 <= noise_ratio <= 1:
                     raise ValueError("noise ratio must be between zero and one")
+            file = first["pair_path"]
+            if file is not None and not isinstance(file, str):
+                raise ValueError("invalid file pair path")
             candidates.append(
                 Candidate(
                     rank=first["rank"],
@@ -520,6 +525,7 @@ def _candidate_rows(
                         term: _finite(breakdown[term], term) for term in _SCORE_TERMS
                     },
                     noise_ratio=noise_ratio,
+                    file=file,
                 )
             )
     except (TypeError, ValueError, OverflowError, RecursionError) as error:

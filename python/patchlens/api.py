@@ -4,12 +4,12 @@ import hashlib
 import json
 import os
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import ExitStack, closing
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Protocol
+from typing import BinaryIO, Protocol
 
 from patchlens import _core
 from patchlens.backends.base import SymbolConfig
@@ -75,15 +75,10 @@ def _identify(value: str | Path) -> _Input:
         if not path.is_file():
             raise PatchLensError(f"Input is not a regular file: {path}", exit_code=2)
         with path.open("rb") as source:
-            header = source.read(64)
-            if header.startswith(b"\x7fELF"):
+            if _executable(source):
                 return _Input(path, is_plx=False)
-            if header.startswith(b"MZ") and len(header) == 64:
-                offset = int.from_bytes(header[60:64], "little")
-                if offset >= 64:
-                    source.seek(offset)
-                    if source.read(4) == b"PE\0\0":
-                        return _Input(path, is_plx=False)
+            source.seek(0)
+            header = source.read(64)
     except (OSError, RuntimeError) as error:
         if isinstance(error, PatchLensError):
             raise
@@ -102,6 +97,19 @@ def _identify(value: str | Path) -> _Input:
     if is_sqlite and _has_plx_tables(path):
         return _Input(path, is_plx=True)
     raise PatchLensError(f"Unsupported input format: {path}", exit_code=2)
+
+
+def _executable(source: BinaryIO) -> bool:
+    """Return whether a stream starts with an ELF or PE header."""
+    header = source.read(64)
+    if header.startswith(b"\x7fELF"):
+        return True
+    if header.startswith(b"MZ") and len(header) == 64:
+        offset = int.from_bytes(header[60:64], "little")
+        if offset >= 64:
+            source.seek(offset)
+            return source.read(4) == b"PE\0\0"
+    return False
 
 
 def _has_plx_tables(path: Path) -> bool:
@@ -267,6 +275,30 @@ def _compare(
         ) from error
 
 
+def _projects(
+    settings: Settings, sides: Iterable[tuple[str, _Input, Path]]
+) -> dict[str, ProjectReference]:
+    """Remember the saved analysis project of each side, when there is one."""
+    projects: dict[str, ProjectReference] = {}
+    for side, source, plx in sides:
+        try:
+            reference = capture_project(
+                None if source.is_plx or source.is_binexport else source.path,
+                plx,
+                cache_dir=settings.cache_dir,
+                install_dir=settings.ghidra_install_dir,
+                symbols=_symbol_config(settings),
+            )
+        except sqlite3.Error as error:
+            raise PatchLensError(
+                f"Cannot read analysis project metadata for {plx}: {error}",
+                exit_code=5,
+            ) from error
+        if reference is not None:
+            projects[side] = reference
+    return projects
+
+
 def core_config(core: Mapping[str, object]) -> dict[str, object]:
     """Add the shipped confidence weights under any configured ones."""
     matcher = core.get("matcher", {})
@@ -344,26 +376,9 @@ def diff_files(
                 raise PatchLensError(
                     f"Cannot read PLX input: {error}", exit_code=2
                 ) from error
-        projects: dict[str, ProjectReference] = {}
-        for side, source, plx in (
-            ("old", previous, old_plx),
-            ("new", current, new_plx),
-        ):
-            try:
-                reference = capture_project(
-                    None if source.is_plx or source.is_binexport else source.path,
-                    plx,
-                    cache_dir=settings.cache_dir,
-                    install_dir=settings.ghidra_install_dir,
-                    symbols=_symbol_config(settings),
-                )
-            except sqlite3.Error as error:
-                raise PatchLensError(
-                    f"Cannot read analysis project metadata for {plx}: {error}",
-                    exit_code=5,
-                ) from error
-            if reference is not None:
-                projects[side] = reference
+        projects = _projects(
+            settings, (("old", previous, old_plx), ("new", current, new_plx))
+        )
         stats = _compare(old_plx, new_plx, output, config_json, projects)
     try:
         session = open_session(

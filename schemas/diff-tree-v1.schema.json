@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchLens directory comparison result v1",
+  "description": "Printed by `patchlens diff-tree --json`. The session's pair table holds every file, including unchanged ones; this result lists the files that changed, were added or were removed.",
+  "type": "object",
+  "required": ["schema", "patchlens_version", "session", "summary", "files"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "patchlens.diff-tree/v1"},
+    "patchlens_version": {"type": "string", "minLength": 1},
+    "session": {"type": "string", "minLength": 1, "description": "Path to the resulting PLDB file."},
+    "summary": {
+      "type": "object",
+      "required": ["changed", "same", "added", "removed", "compared", "ignored"],
+      "additionalProperties": false,
+      "properties": {
+        "changed": {"$ref": "#/$defs/Count"},
+        "same": {"$ref": "#/$defs/Count"},
+        "added": {"$ref": "#/$defs/Count"},
+        "removed": {"$ref": "#/$defs/Count"},
+        "compared": {"$ref": "#/$defs/Count", "description": "Changed files that are ELF or PE in both versions."},
+        "ignored": {"$ref": "#/$defs/Count", "description": "Links, special files and names that are not valid UTF-8."}
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["pair_id", "path", "status", "compared"],
+        "additionalProperties": false,
+        "properties": {
+          "pair_id": {"type": "integer", "minimum": 1},
+          "path": {"type": "string", "minLength": 1, "description": "Relative path with / separators."},
+          "status": {"enum": ["changed", "added", "removed"]},
+          "compared": {"type": "boolean"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "Count": {"type": "integer", "minimum": 0}
+  }
+}

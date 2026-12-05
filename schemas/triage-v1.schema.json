@@ -109,7 +109,12 @@
         "cwe": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
         "breakdown": { "$ref": "#/$defs/breakdown" },
         "noise_ratio": { "$ref": "#/$defs/noise_ratio" },
-        "blocks": { "$ref": "#/$defs/blocks" }
+        "blocks": { "$ref": "#/$defs/blocks" },
+        "file": {
+          "description": "Relative path of the file pair in a diff-tree session.",
+          "type": "string",
+          "minLength": 1
+        }
       }
     }
   }

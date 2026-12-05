@@ -104,6 +104,21 @@ patchlens fetch firmware --old router-1.0.bin --new router-1.1.bin -o work/
 
 The command runs [unblob](https://github.com/onekey-sec/unblob) on both images and copies every extracted regular file under `work/old/` and `work/new/`. Install unblob and its extractors, such as sasquatch for SquashFS, as its documentation describes. The command uses `--unblob`, then `PATCHLENS_UNBLOB`, then `unblob` on `PATH`. unblob names carved chunks after their byte ranges, which usually differ between versions, so the ranges are removed from the copied paths and the same file gets the same path in both versions. Links and special files are skipped. `work/fetch.json` counts unchanged, changed, added and removed files by SHA-256 and lists the ELF files that changed or exist in only one version; the command also prints them. The images can be https URLs, which are downloaded through the cache; `--old-sha256` and `--new-sha256` check them. When unblob cannot run or fails, the command exits with code 3. When unblob reports errors but extracts files, that side is marked incomplete. [Firmware conventions](docs/design/patchlens-design.md)
 
+## Compare two directory trees
+
+```sh
+patchlens diff-tree work/old work/new -o fw.pldb
+patchlens triage fw.pldb --top 10
+```
+
+`diff-tree` pairs files by their relative path, for example the two trees that `fetch firmware` or `fetch linux` writes. Files with the same content, and files that exist in only one tree, are recorded but not analyzed. Each changed pair of ELF or PE files is analyzed and compared like `diff`, several pairs at once (`-j` sets how many, 4 at most by default), and all pairs go into one session. Triage then ranks the changes of every file together, and each candidate names its file. Links and special files are ignored. When a pair fails, the command stops and reports that file. [Directory comparison result schema](schemas/diff-tree-v1.schema.json)
+
+```python
+session = patchlens.diff_tree("work/old", "work/new", out="fw.pldb")
+for candidate in session.candidates(top=5):
+    print(candidate.rank, candidate.file, candidate.new.name)
+```
+
 ## Rank changes in a session
 
 ```sh

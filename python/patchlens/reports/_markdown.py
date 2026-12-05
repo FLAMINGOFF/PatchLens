@@ -49,6 +49,7 @@ def render_markdown(
 
     lines += ["", f"## {text['candidates']}", ""]
     measured = any(candidate.noise_ratio is not None for candidate, _ in entries)
+    files = any(candidate.file is not None for candidate, _ in entries)
     if entries:
         header = [
             text["rank"],
@@ -59,6 +60,9 @@ def render_markdown(
             text["changed_blocks"],
         ]
         align = ["---:", "---", "---", "---:", "---", "---:"]
+        if files:
+            header.insert(1, text["file"])
+            align.insert(1, "---")
         if measured:
             header.append(text["noise_ratio"])
             align.append("---:")
@@ -73,6 +77,11 @@ def render_markdown(
                 or "—",
                 str(_changed_blocks(diff)),
             ]
+            if files:
+                cells.insert(
+                    1,
+                    "—" if candidate.file is None else _code(candidate.file, cell=True),
+                )
             if measured:
                 cells.append(
                     text["noise_unmeasured"]
@@ -105,6 +114,8 @@ def _function(
     name = candidate.new.name or candidate.old.name
     title = _code(name) if name else f"{text['function']} #{diff.match_id}"
     lines = ["", f"### {candidate.rank}. {title}", ""]
+    if candidate.file is not None:
+        lines.append(f"- {text['file']}: {_code(candidate.file)}")
     lines.append(f"- {text['old_function']}: {_endpoint(candidate.old, text)}")
     lines.append(f"- {text['new_function']}: {_endpoint(candidate.new, text)}")
     lines.append(f"- {text['score']}: {candidate.score:.4g}")

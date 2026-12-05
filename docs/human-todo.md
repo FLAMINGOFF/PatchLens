@@ -94,6 +94,14 @@ On a machine with IDA Pro or Binary Ninja and its BinExport plugin, build the sy
 2. Run `patchlens fetch linux --package libcurl4 --old 7.88.1-10 --new 7.88.1-10+deb12u4 --cve CVE-2023-38545 -o work/` by hand. Confirm that `work/fetch.json` lists `dwarf` as `separate` for both `libcurl.so.4.8.0` files, and that the same command still completes with the network disconnected.
 3. Run `patchlens diff work/old/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 work/new/usr/lib/x86_64-linux-gnu/libcurl.so.4.8.0 -o curl.pldb`, then `patchlens triage curl.pldb --advisory work/fetch.json`. Confirm that the analysis uses the function names from the debug files and that the SOCKS5 handshake function in `lib/socks.c` (`do_SOCKS5`), where the fix lands, is among the candidates. The development proxy blocks these sites, so this step needs a local machine. [Linux fetch conventions](design/patchlens-design.md)
 
+## M3-05 · 真实固件的目录树对比 / Directory comparison of a real firmware update
+
+1. 选一个公开的路由器或摄像头固件更新（两个相邻版本，修复了一个已公开的 CVE），在装好 unblob 与 Ghidra 的机器上运行 `patchlens fetch firmware --old <旧镜像> --new <新镜像> -o fw/`，再运行 `patchlens -v diff-tree fw/old fw/new -o fw.pldb`。记录对比的文件对数、总耗时和峰值内存；内存不够时用 `-j 1` 或 `-j 2` 重试，并记下哪个值可用。
+2. 运行 `patchlens triage fw.pldb --advisory <CVE 编号> --top 10`，确认修复所在的文件和函数进入前十，并在 `serve` 界面里打开它的伪代码差异。固件多为 MIPS 或 ARM，自动测试只用 x86-64 合成样本，因此这一步要在本机完成。[目录树对比约定](design/patchlens-design.md)
+
+1. Pick a public router or camera firmware update (two neighboring versions that fix a published CVE). On a machine with unblob and Ghidra, run `patchlens fetch firmware --old <old image> --new <new image> -o fw/`, then `patchlens -v diff-tree fw/old fw/new -o fw.pldb`. Record the number of compared pairs, the total time and the peak memory. If memory runs short, retry with `-j 1` or `-j 2` and note which value works.
+2. Run `patchlens triage fw.pldb --advisory <CVE ID> --top 10`. Confirm that the file and function with the fix are in the top ten, and open its pseudocode difference in the `serve` workbench. Firmware is mostly MIPS or ARM while the automated tests only use x86-64 synthetic samples, so this step needs a local machine. [Directory comparison conventions](design/patchlens-design.md)
+
 ## M1-17 · PatchBench 对比表复核 / PatchBench comparison review
 
 准备可在本机复核的 PatchBench v0 清单与真值标签。当前 `bench run` 读取合成清单，真实输入的适配和复跑等清单齐备后验收。复跑时对三种工具使用同一组输入与标签，记录版本、输入哈希、匹配 F1、Top-1/5/25、MRR 和耗时。[合成样本指标口径](bench/README.md)

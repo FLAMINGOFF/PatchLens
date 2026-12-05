@@ -90,6 +90,7 @@
         <table class="ranking" aria-labelledby="candidates-title">
           <thead><tr>
             <th scope="col" class="number">{{ text.rank }}</th>
+            {% if candidate_files %}<th scope="col">{{ text.file }}</th>{% endif %}
             <th scope="col">{{ text.old_function }}</th>
             <th scope="col">{{ text.new_function }}</th>
             <th scope="col" class="number">{{ text.score }}</th>
@@ -104,6 +105,7 @@
             {% set has_new = candidate.new.rva is not none or candidate.new.name is not none %}
             <tr>
               <th scope="row" class="number">{{ candidate.rank }}</th>
+              {% if candidate_files %}<td>{% if candidate.file is not none %}<code>{{ candidate.file|forceescape }}</code>{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
               <td>{{ endpoint(candidate.old, none if has_new else anchor) }}</td>
               <td>{{ endpoint(candidate.new, anchor if has_new else none) }}</td>
               <td class="number score">{{ '%.4g'|format(candidate.score) }}</td>
@@ -155,6 +157,7 @@
             </dl>
             {% endif %}
             {% if candidate is not none %}
+            {% if candidate.file is not none %}<p class="function-file"><strong>{{ text.file }}</strong> <code>{{ candidate.file|forceescape }}</code></p>{% endif %}
             <section class="detail-section" aria-labelledby="{{ body_id }}-score">
               <h3 id="{{ body_id }}-score">{{ text.breakdown }}</h3>
               <dl class="score-terms">
